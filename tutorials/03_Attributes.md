@@ -145,7 +145,7 @@ Checking and remembering values:
 - Create a new account
 - Set Account Name to "Contoso"
 - Account Name is "Contoso"
-- Credit Limit is required
+- Account Name is required
 - Main Phone is empty
 - Account Name is not "Fabrikam"
 - Remember the value of Account Name as company
@@ -165,5 +165,5 @@ In Spanish:
 - Establecer Contacto principal a "Jane Doe"
 - Vaciar Teléfono principal
 - Nombre de cuenta es "Contoso {{aleatorio}}"
-- Límite de crédito es obligatorio
+- Nombre de cuenta es obligatorio
 ```

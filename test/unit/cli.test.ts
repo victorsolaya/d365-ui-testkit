@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { main } from "../../src/cli";
+import { resolveConfig } from "../../src/cli/config";
 
 const root = path.resolve(__dirname, "..", "..");
 
@@ -153,6 +154,45 @@ describe("d365-test command line", () => {
         finally {
             if (saved.url !== undefined) {
                 process.env.D365_UI_TEST_URL = saved.url;
+            }
+        }
+    });
+
+    test("refuses a password or MFA secret in the config file", async () => {
+        await writeFile("ok.d365.md", "# Ok\n\n## One\n- Save\n");
+        await writeFile("d365-test.config.json", JSON.stringify({ url: "https://example.crm4.dynamics.com", password: "not-a-real-one", mfaSecret: "JBSWY3DPEHPK3PXP" }));
+
+        const result = await run("run", "ok.d365.md");
+
+        expect(result.code).toBe(1);
+        expect(result.err).toContain("\"password\" and \"mfaSecret\"");
+        expect(result.err).toContain("D365_UI_TEST_PASSWORD");
+        expect(result.err).not.toContain("not-a-real-one");
+        expect(result.err).not.toContain("JBSWY3DPEHPK3PXP");
+    });
+
+    test("secrets are only taken from the environment, never from arguments", () => {
+        const saved = { password: process.env.D365_UI_TEST_PASSWORD, mfaSecret: process.env.D365_UI_TEST_MFA_SECRET };
+
+        delete process.env.D365_UI_TEST_PASSWORD;
+        delete process.env.D365_UI_TEST_MFA_SECRET;
+
+        try {
+            expect(resolveConfig({ password: "from-code", mfaSecret: "from-code" })).not.toHaveProperty("password");
+            expect(resolveConfig({ password: "from-code", mfaSecret: "from-code" })).not.toHaveProperty("mfaSecret");
+
+            process.env.D365_UI_TEST_PASSWORD = "from-environment";
+
+            expect(resolveConfig({ password: "from-code" }).password).toBe("from-environment");
+        }
+        finally {
+            for (const [key, name] of [["password", "D365_UI_TEST_PASSWORD"], ["mfaSecret", "D365_UI_TEST_MFA_SECRET"]] as const) {
+                if (saved[key] === undefined) {
+                    delete process.env[name];
+                }
+                else {
+                    process.env[name] = saved[key];
+                }
             }
         }
     });

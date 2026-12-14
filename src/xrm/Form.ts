@@ -220,9 +220,26 @@ export class Form extends XrmModule {
      * This is what the natural language steps use for finding fields by their label. It is also very handy for exploring a form when writing tests.
      */
     describe = async (): Promise<FormDescription> => {
+        let formOpen: boolean;
+
         try {
             await EnsureXrmGetter(this._page);
 
+            formOpen = await this._page.evaluate(() => {
+                const page = window.oss_FindXrm().Page as any;
+
+                return !!(page && page.data && page.data.entity);
+            });
+        }
+        catch (e) {
+            throw new RethrownError("Error when describing the current form. Is a form open?", e);
+        }
+
+        if (!formOpen) {
+            throw new Error("No form is open. Open a record or the form for a new one first, e.g. with the step \"Create a new account\" or Navigation.openCreateForm(\"account\").");
+        }
+
+        try {
             return await this._page.evaluate(() => {
                 const xrm = window.oss_FindXrm();
                 const page = xrm.Page as any;

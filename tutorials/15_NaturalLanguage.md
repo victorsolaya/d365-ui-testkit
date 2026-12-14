@@ -57,7 +57,7 @@ Scenario outlines with example tables do not exist. Write each scenario out.
 
 ### Front matter
 
-```markdown
+```yaml
 ---
 app: Sales Hub
 tags: smoke, regression
@@ -111,6 +111,7 @@ Some steps need rows of data: `Fill in the form`, and `Create ... via API`. Give
 
 ```markdown
 ## Rows as a nested list
+- Create a new account
 - Fill in the form:
   - Account Name: Contoso {{random}}
   - Main Phone: 555 0100
@@ -121,6 +122,7 @@ Or as a Markdown table below the step. Add the header and the separator row:
 
 ```markdown
 ## Rows as a table
+- Create a new account
 - Fill in the form
 
   | Field | Value |
@@ -150,6 +152,7 @@ Write names and values in double quotes when they have several words next to wor
 
 ```markdown
 ## Quotes
+- Create a new account
 - Set "Number of Employees" to 25
 - Set Description to "Prefers delivery to the warehouse"
 - Select "Preferred Customer" in Relationship Type
@@ -213,6 +216,7 @@ A date without a time is midnight in the time zone of the machine. Checks compar
 
 ```markdown
 ## Dates
+- Create a new account
 - Set Last On Hold Time to 2026-12-31
 - Last On Hold Time is "31/12/2026"
 - Set Last On Hold Time to today + 7 days
@@ -223,6 +227,7 @@ A date without a time is midnight in the time zone of the machine. Checks compar
 
 ```markdown
 ## Lookups
+- Create a new account
 - Set Primary Contact to "Jane Doe"
 - Primary Contact is "Jane Doe"
 - Primary Contact is not "John Smith"
@@ -313,7 +318,8 @@ Every check waits until the expected state is reached, or until `assertTimeout` 
 - Credit Limit is locked
 - Credit Limit is not required
 - Main Phone is empty
-- Number of Employees is at least 0
+- Set "Number of Employees" to 25
+- Number of Employees is at least 20
 - The tab Details is expanded
 - The section Billing of tab Details is visible
 - The button "Save" is visible
@@ -388,9 +394,9 @@ app: Centro de ventas
 
 ## El límite de crédito se bloquea con la suspensión de crédito @smoke
 - Abrir la pestaña Detalles
+- Establecer Límite de crédito a "1.500,50"
 - Establecer Suspensión de crédito a Sí
 - Límite de crédito está bloqueado
-- Establecer Límite de crédito a "1.500,50"
 
 ## Crear una cuenta
 - Rellenar el formulario:

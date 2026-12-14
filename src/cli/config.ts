@@ -111,6 +111,17 @@ export const resolveConfig = (flags: D365TestConfig = {}, configFile?: string): 
     const file = configFile ?? (existsSync(CONFIG_FILE) ? CONFIG_FILE : undefined);
     const fromFile = file ? readConfigFile(file) : {};
     const env = process.env;
+    const secretsInFile = (["password", "mfaSecret"] as const).filter(key => fromFile[key] !== undefined);
+
+    if (file && secretsInFile.length) {
+        throw new Error(`The config file ${file} contains ${secretsInFile.map(key => `"${key}"`).join(" and ")}. This file is meant to be committed, so passwords and MFA secrets are only read from the environment variables D365_UI_TEST_PASSWORD and D365_UI_TEST_MFA_SECRET, which can also be set in a .env file. Remove ${secretsInFile.length > 1 ? "them" : "it"} from ${file}, and change the secret if the file was already committed.`);
+    }
+
+    // Secrets come from the environment only, also when this function is called from code
+    const fromFlags: D365TestConfig = { ...flags };
+
+    delete fromFlags.password;
+    delete fromFlags.mfaSecret;
 
     const fromEnv: D365TestConfig = defined({
         url: env.D365_UI_TEST_URL || undefined,
@@ -121,5 +132,5 @@ export const resolveConfig = (flags: D365TestConfig = {}, configFile?: string): 
         headless: parseBoolean(env.D365_UI_TEST_HEADLESS)
     });
 
-    return { ...DEFAULT_CONFIG, ...defined(fromFile), ...fromEnv, ...defined(flags) };
+    return { ...DEFAULT_CONFIG, ...defined(fromFile), ...fromEnv, ...defined(fromFlags) };
 };

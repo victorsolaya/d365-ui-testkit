@@ -330,7 +330,7 @@ export class NaturalRunner {
     }
 
     /**
-     * Runs all scenarios of a feature, respecting the tags @skip and @only
+     * Runs all scenarios of a feature, respecting the tags `@skip` and `@only`
      */
     async runFeature(feature: Feature, filter: ScenarioFilter = {}): Promise<FeatureResult> {
         const start = Date.now();

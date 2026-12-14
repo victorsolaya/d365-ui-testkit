@@ -99,7 +99,7 @@
             primaryId: "contactid",
             forms: [{ id: "1fed44d1-ae68-4a41-bd2b-f13acac4acfa", label: { en: "Contact", es: "Contacto" } }],
             attributes: {
-                firstname: { type: "string", label: { en: "First Name", es: "Nombre de pila" } },
+                firstname: { type: "string", required: "recommended", label: { en: "First Name", es: "Nombre de pila" } },
                 lastname: { type: "string", required: "required", label: { en: "Last Name", es: "Apellidos" } },
                 fullname: { type: "string", label: { en: "Full Name", es: "Nombre completo" }, readOnly: true },
                 emailaddress1: { type: "string", format: "email", label: { en: "Email", es: "Correo electrónico" } },

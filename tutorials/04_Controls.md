@@ -31,12 +31,17 @@ const options = await xrmTest.Control.getOptions("industrycode");
 - Set Credit Hold to Yes
 - Credit Limit is locked
 - Main Phone is visible
-- Check that Credit Limit is not visible
+- Main Phone is not locked
 - Account Name is required
 - Main Phone is optional
-- Main Phone is recommended
 - Shipping Method has the options "DHL", "FedEx"
 - Shipping Method does not have the option "UPS"
+
+## Required levels
+- Create a new contact
+- Last Name is required
+- First Name is recommended
+- Email is optional
 ```
 
 All checks wait until the expected state is reached, see [15_NaturalLanguage.md](./15_NaturalLanguage.md).
@@ -46,8 +51,9 @@ In Spanish:
 ```markdown
 ## Estados de controles
 - Crear una nueva cuenta
-- Límite de crédito está bloqueado
 - Límite de crédito es editable
+- Establecer Suspensión de crédito a Sí
+- Límite de crédito está bloqueado
 - Nombre de cuenta es obligatorio
 - Teléfono principal es opcional
 - Método de envío tiene las opciones "DHL", "FedEx"

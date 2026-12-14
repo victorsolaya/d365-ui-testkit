@@ -251,7 +251,7 @@ Passwords, MFA secrets and API keys have no option. They are only read from envi
 | `viewport` | Size of the browser window | `1600` x `900` | |
 | `variables` | Variables for all scenarios, as `{{name}}` | | |
 
-The password and the MFA secret are not keys of this file. The file is meant to be committed, so they are read from the environment only:
+The password and the MFA secret are not keys of this file. The file is meant to be committed, so they are read from the environment only. If the file contains `password` or `mfaSecret`, every command stops with a message which says so:
 
 | Environment variable | Meaning |
 | --- | --- |

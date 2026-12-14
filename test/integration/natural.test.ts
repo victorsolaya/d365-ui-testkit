@@ -244,6 +244,8 @@ app: Sales Hub
     test("runs steps straight from code", async () => {
         await session.xrmTest.runSteps(`
             Create a new contact
+            First Name is recommended
+            Last Name is not recommended
             Fill in the form:
                 First Name: Ada
                 Last Name: Lovelace
@@ -259,6 +261,13 @@ app: Sales Hub
         expect((error as Error).message).toBe("Step failed: Full Name is \"Somebody else\"\nExpected \"Full Name\" to be \"Somebody else\", but it is \"Ada Lovelace\"");
 
         await session.xrmTest.Form.noSubmit();
+    });
+
+    test("tells that no form is open when a step needs one", async () => {
+        await session.xrmTest.runSteps("Open the list of accounts");
+
+        await expect(session.xrmTest.runSteps("Set Account Name to \"Contoso\"")).rejects.toThrow(/No form is open\. Open a record or the form for a new one first/);
+        await expect(session.xrmTest.Form.describe()).rejects.toThrow(/No form is open/);
     });
 });
 

@@ -1,72 +1,155 @@
 # Entity
-These are functions for dealing with the entity data on a form.
 
-## No Submit
-When just opening a create form and entering data, you might not even want to save your data.
-If you just try to navigate away without saving, then a confirm message will appear, reminding you that you have unsaved data.
-
-
-```javascript
-await xrmTest.Entity.noSubmit();
-``` 
-
-If you really want to navigate to a different page without saving, call the `xrmTest.Entity.noSubmit` function for setting all attributes to submitMode `never`, so that none would be saved and thus CRM does not show the prompt.
+These are functions for dealing with the record on the form which is open.
 
 ## Save
-Saves the data on your current form.
 
-```javascript
-await xrmTest.Entity.save();
-``` 
+Saves the record and returns its id. This works for normal forms and for quick create forms.
 
-> This does not use the save button, but the SDK function for saving
+```ts
+const id = await xrmTest.Entity.save();
+```
 
-## Get Id
-Gets the ID of the current record.
+> This does not click the save button. It calls the save function of the client API, so business rules and plugins run as usual.
 
-```javascript
+If Dynamics 365 finds duplicates, the duplicate detection dialog is closed and an error is thrown. To ignore duplicates and save anyway, pass `true`:
+
+```ts
+const id = await xrmTest.Entity.save(true);
+```
+
+## Get the id
+
+Gets the id of the record. Xrm returns it as it is, usually with curly braces.
+
+```ts
 const id = await xrmTest.Entity.getId();
-``` 
+```
 
-## Get Entity Name
-Gets the logical name of the current record (entity)
+## Get the table name
 
-```javascript
-await xrmTest.Entity.getEntityName();
-``` 
+Gets the logical name of the table of the record.
 
-## Get Entity Reference
-Gets an entity reference pointing to the current record.
+```ts
+const logicalName = await xrmTest.Entity.getEntityName();
+```
 
-```javascript
-const { id, entityName, name } = await xrmTest.Entity.getEntityReference();
-``` 
+## Get an entity reference
 
-> The return object has the schema { id: string, entityName: string, name: string }
+Gets a reference to the record.
+
+```ts
+const { entityType, id, name } = await xrmTest.Entity.getEntityReference();
+```
+
+The returned object has the shape `{ entityType: string, id: string, name: string }`. `name` is the value of the primary name column.
+
+## Refresh
+
+Reloads the data of the form. Pass `true` to save unsaved changes first:
+
+```ts
+await xrmTest.Entity.refresh(false);
+```
+
+The second parameter is `ignoreDuplicateCheck`, as for `save`.
 
 ## Delete
-Deletes the current record.
 
-```javascript
+Deletes the record.
+
+```ts
 await xrmTest.Entity.delete();
-``` 
+```
 
-> This function uses the delete button of the form.
+> This uses the delete button of the form and confirms the dialog. The user needs permission to delete.
 
-## Activate
-Activates the current record
+To delete without the form, for example in a cleanup, use the Web API: `await xrmTest.WebApi.deleteRecord("account", id)`.
 
-```javascript
+## Activate and deactivate
+
+```ts
+await xrmTest.Entity.deactivate();
 await xrmTest.Entity.activate();
 ```
 
-> This function uses the activate button of the form
+> These use the buttons of the form and accept the dialog which asks for confirmation.
 
-## Deactivate
-Deactivates the current record
+## No submit
 
-```javascript
-await xrmTest.Entity.deactivate();
+If you only open a create form and type data, you may not want to save it. When you then navigate away, Dynamics 365 asks whether to leave the page with unsaved data.
+
+```ts
+await xrmTest.Form.noSubmit();
 ```
 
-> This function uses the deactivate button of the form
+This sets the submit mode of all attributes to `never`, so nothing would be saved and Dynamics 365 shows no prompt. `xrmTest.Entity.noSubmit()` does the same, but is deprecated. The navigation functions also handle the prompt, see [02_Navigation.md](./02_Navigation.md).
+
+## The form
+
+The `Form` module knows more about the form which is open:
+
+```ts
+// Is there unsaved data?
+const dirty = await xrmTest.Form.isDirty();
+
+// Which forms does the table have, and which is open?
+const forms = await xrmTest.Form.getAvailableFormSelectorItems();
+const current = await xrmTest.Form.getCurrentFormSelectorItem();
+
+// Switch to another form, by name or by id
+await xrmTest.Form.switch({ byName: "Account for Interactive experience" });
+
+// Everything on the form: attributes with types, values and options, controls, tabs and sections
+const description = await xrmTest.Form.describe();
+```
+
+`Form.describe` is what the plain language steps use for finding fields by their label.
+
+## In plain language
+
+```markdown
+## Records
+- Create a new account
+- Set Account Name to "Contoso {{random}}"
+- The form has unsaved changes
+- Save
+- The record is saved
+- Remember the record as customer
+- Refresh the form
+- Deactivate the record
+- Activate the record
+- Open the record {{customer}}
+- Delete the record
+```
+
+Saving while ignoring duplicates, and expecting that saving is refused:
+
+```markdown
+## Saving
+- Create a new account
+- Saving fails with "Account Name"
+- Set Account Name to "Contoso {{random}}"
+- Save the record ignoring duplicates
+- The record is saved
+- Remember the record as customer
+
+### Cleanup
+- Delete {{customer}} via API
+```
+
+In Spanish:
+
+```markdown
+## Registros
+- Crear una nueva cuenta
+- Establecer Nombre de cuenta a "Contoso {{aleatorio}}"
+- El formulario tiene cambios sin guardar
+- Guardar
+- El registro está guardado
+- Recordar el registro como cliente
+- Actualizar el formulario
+- Desactivar el registro
+- Activar el registro
+- Eliminar el registro
+```

@@ -117,11 +117,12 @@ The second parameter takes the navigation options of Xrm, the third one the `pop
 - Open the quick create for contact
 - Open the list of accounts
 - Show all accounts
-- Open the account "Contoso"
-- Open the contact named "Jane Doe"
-- Open the first record
-- Open record 2 of the list
 - Select record 2 of the list
+- Open record 2 of the list
+- Open the list of accounts
+- Open the first record
+- Open the contact named "Jane Doe"
+- Open the account "Contoso"
 - Switch to the form "Account for Interactive experience"
 - Open the tab Details
 ```
@@ -137,8 +138,8 @@ In Spanish:
 - Abrir un nuevo contacto
 - Abrir la lista de cuentas
 - Mostrar todas las cuentas
-- Abrir la cuenta "Contoso"
-- Abrir el contacto llamado "Jane Doe"
 - Abrir el primer registro
+- Abrir el contacto llamado "Jane Doe"
+- Abrir la cuenta "Contoso"
 - Ir a la pestaña Detalles
 ```

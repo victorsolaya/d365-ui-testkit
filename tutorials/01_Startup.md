@@ -237,7 +237,7 @@ app: Sales Hub
 
 ## The app opens
 - Create a new account
-- The form has unsaved changes
+- Account Name is required
 ```
 
 Run it with `npx d365-test run`. To open another app in the middle of a scenario:

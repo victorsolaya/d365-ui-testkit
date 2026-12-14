@@ -4,6 +4,8 @@
 
 End-to-end UI tests for **Dynamics 365 CE / Power Apps model-driven apps** and Power Pages, written in **plain language** (English or Spanish) or TypeScript, and run in a real browser with [Playwright](https://playwright.dev).
 
+[Versión en español](./README.es.md)
+
 ```markdown
 # Accounts
 
@@ -223,7 +225,7 @@ npx d365-test init --lang es      # crear el proyecto con un escenario de ejempl
 npx d365-test steps --lang es     # todas las frases disponibles
 ```
 
-Los ejemplos están en [examples/scenarios/es](./examples/scenarios/es).
+Guía completa en español: [README.es.md](./README.es.md). Los ejemplos están en [examples/scenarios/es](./examples/scenarios/es).
 
 ## Development
 

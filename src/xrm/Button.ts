@@ -1,5 +1,7 @@
-import * as playwright from "playwright";
-import { XrmUiTest } from "./XrmUITest";
+import type * as playwright from "playwright";
+import { D365Selectors } from "../domain/D365Selectors";
+import { cssEscapeValue } from "../domain/SharedLogic";
+import { XrmModule } from "./Global";
 
 /**
  * Scheme to define how to access a button
@@ -31,42 +33,83 @@ export interface ButtonIdentifier {
 /**
  * Module for interacting with D365 Buttons
  */
-export class Button {
-    private _page: playwright.Page;
-
-    constructor(private xrmUiTest: XrmUiTest) {
-        this._page = xrmUiTest.page;
-        this.xrmUiTest = xrmUiTest;
-    }
-
+export class Button extends XrmModule {
     /**
      * Expands the more commands ribbon menu
      *
-     * @returns Promise which resolves once more commands was clicked
+     * @returns Promise which resolves with true once more commands was clicked, or false if there is no such button
      */
-    expandMoreCommands = async(): Promise<boolean> => {
+    expandMoreCommands = async (): Promise<boolean> => {
         try {
-            await this.click({ byDataId: "OverflowButton" }, false);
+            const overflowButton = this._page.locator(D365Selectors.CommandBar.overflowButton).first();
+
+            if (!(await overflowButton.isVisible())) {
+                return false;
+            }
+
+            await overflowButton.click();
             await this.xrmUiTest.waitForIdleness();
             return true;
         }
         catch {
             return false;
         }
-    }
+    };
 
-    private buildSelector = (identifier: ButtonIdentifier) => {
+    private buildSelector = (identifier: ButtonIdentifier): string => {
         if (identifier.byDataId) {
-            return `button[data-id='${identifier.byDataId}']`;
+            return `button[data-id='${cssEscapeValue(identifier.byDataId)}']`;
         }
 
         if (identifier.byLabel) {
-            return `button[aria-label='${identifier.byLabel}']`;
+            const label = cssEscapeValue(identifier.byLabel);
+
+            // Labels of some buttons are followed by their keyboard shortcut, e.g. "Save (CTRL+S)"
+            return `button[aria-label='${label}'], button[aria-label^='${label} ('], button[title='${label}']`;
         }
 
         if (identifier.custom) {
             return identifier.custom;
         }
+
+        throw new Error("Pass one of byDataId, byLabel or custom for identifying the button");
+    };
+
+    private findButton = async (identifier: ButtonIdentifier, openMoreCommands: boolean): Promise<playwright.Locator | undefined> => {
+        const selector = this.buildSelector(identifier);
+        const candidates = this._page.locator(selector);
+
+        const firstVisible = async () => {
+            const count = await candidates.count();
+
+            for (let i = 0; i < count; i++) {
+                if (await candidates.nth(i).isVisible()) {
+                    return candidates.nth(i);
+                }
+            }
+
+            return undefined;
+        };
+
+        const button = await firstVisible();
+
+        if (button) {
+            return button;
+        }
+
+        // Commands which do not fit into the command bar are only rendered once the overflow menu is open
+        if (openMoreCommands && await this.expandMoreCommands()) {
+            const overflowButton = await firstVisible();
+
+            if (!overflowButton) {
+                // Close the menu again, as it would cover the form otherwise
+                await this._page.keyboard.press("Escape");
+            }
+
+            return overflowButton;
+        }
+
+        return undefined;
     };
 
     /**
@@ -76,21 +119,16 @@ export class Button {
      * @param openMoreCommands [true] Whether more commands has to be clicked for finding the button. Will be used automatically if button is not found on first try
      * @returns Promise which resolves once button was clicked
      */
-    click = async(buttonIdentifier: ButtonIdentifier, openMoreCommands = true): Promise<void> => {
-        const selector = this.buildSelector(buttonIdentifier);
-        const button = await this._page.$(selector);
-
-        if (!button && openMoreCommands && await this.expandMoreCommands()) {
-            return this.click(buttonIdentifier, false);
-        }
+    click = async (buttonIdentifier: ButtonIdentifier, openMoreCommands = true): Promise<void> => {
+        const button = await this.findButton(buttonIdentifier, openMoreCommands);
 
         if (!button) {
-            throw new Error("Failed to find button");
+            throw new Error(`Failed to find button ${JSON.stringify(buttonIdentifier)}. Check the label / data-id, the permissions of the user and whether display rules hide the button.`);
         }
 
         await button.click();
         return this.xrmUiTest.waitForIdleness();
-    }
+    };
 
     /**
      * Checks if a button is visible
@@ -99,14 +137,29 @@ export class Button {
      * @param openMoreCommands [true] Whether more commands has to be clicked for finding the button. Will be used automatically if button is not found on first try
      * @returns Promise which resolves with a boolean value indicating if the button was visible
      */
-    isVisible = async(buttonIdentifier: ButtonIdentifier, openMoreCommands = true): Promise<boolean> => {
-        const selector = this.buildSelector(buttonIdentifier);
-        const button = await this._page.$(selector);
+    isVisible = async (buttonIdentifier: ButtonIdentifier, openMoreCommands = true): Promise<boolean> => {
+        const button = await this.findButton(buttonIdentifier, openMoreCommands);
+        const isVisible = !!button;
 
-        if (!button && openMoreCommands && await this.expandMoreCommands()) {
-            return this.isVisible(buttonIdentifier, false);
+        // If we had to open more commands for finding it, close the menu again
+        if (isVisible && openMoreCommands && await this._page.locator(D365Selectors.CommandBar.overflowFlyout).first().isVisible().catch(() => false)) {
+            await this._page.keyboard.press("Escape");
         }
 
-        return button?.isVisible() ?? false;
-    }
+        return isVisible;
+    };
+
+    /**
+     * Lists the labels of all buttons which are currently visible. Useful for finding out how a button is called.
+     *
+     * @returns Labels and data-ids of the visible buttons of all command bars on the page
+     */
+    list = async (): Promise<Array<{ label: string; dataId: string }>> => {
+        return this._page.evaluate(() => {
+            return Array.from(document.querySelectorAll<HTMLElement>("ul[data-lp-id*='commandbar'] button, [data-id='CommandBar'] button, ul[role='menubar'] button, ul[data-id*='OverflowFlyout'] button, #__flyoutRootNode button"))
+                .filter(b => b.offsetParent !== null)
+                .map(b => ({ label: (b.getAttribute("aria-label") ?? b.textContent ?? "").trim(), dataId: b.getAttribute("data-id") ?? "" }))
+                .filter(b => b.label || b.dataId);
+        });
+    };
 }

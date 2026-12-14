@@ -1,23 +1,37 @@
 import * as playwright from "playwright";
 
 /**
- * Main class for testing in Portals
+ * Selectors of the default Power Pages sign in page. Override them if your portal uses a customized sign in page.
+ */
+export const PortalSelectors = {
+    userName: "#Username",
+    password: "#PasswordValue, #Password",
+    signInPath: "/SignIn"
+};
+
+/**
+ * Main class for testing in Portals / Power Pages
  */
 export class PortalUiTest {
-    private _browser: playwright.Browser;
-    private _context: playwright.BrowserContext;
-    private _page: playwright.Page;
-    private _portalUrl: string;
+    private _browser?: playwright.Browser;
+    private _context?: playwright.BrowserContext;
+    private _page?: playwright.Page;
+    private _portalUrl?: string;
+    private _ownsBrowser = false;
 
     get browser() {
-        return this._browser;
+        return this._browser as playwright.Browser;
     }
 
     get context() {
-        return this._context;
+        return this._context as playwright.BrowserContext;
     }
 
-    get page() {
+    get page(): playwright.Page {
+        if (!this._page) {
+            throw new Error("There is no browser page yet. Call 'launch' first, or 'attach' to use an existing page.");
+        }
+
         return this._page;
     }
 
@@ -31,15 +45,37 @@ export class PortalUiTest {
      */
     launch = async (browser: "chromium" | "firefox" | "webkit" = "chromium",
         launchOptions?: playwright.LaunchOptions,
-        contextOptions?: playwright.BrowserContextOptions,
+        contextOptions?: playwright.BrowserContextOptions
     ): Promise<[playwright.Browser, playwright.BrowserContext, playwright.Page]> => {
-        this._browser = await playwright[browser].launch(launchOptions);
-        // tslint:disable-next-line:no-null-keyword
+        const channel = process.env.D365_UI_TEST_BROWSER_CHANNEL;
+        const executablePath = process.env.D365_UI_TEST_BROWSER_PATH;
+
+        this._browser = await playwright[browser].launch({
+            ...(channel ? { channel } : {}),
+            ...(executablePath ? { executablePath } : {}),
+            ...launchOptions
+        });
+
         this._context = await this._browser.newContext({ viewport: null, ...contextOptions });
         this._page = await this._context.newPage();
+        this._ownsBrowser = true;
 
         return [this._browser, this._context, this._page];
-    }
+    };
+
+    /**
+     * Use an existing page instead of launching a browser, e.g. the page fixture of Playwright Test
+     *
+     * @param page The page to use for all further actions
+     */
+    attach = (page: playwright.Page): this => {
+        this._page = page;
+        this._context = page.context();
+        this._browser = this._context.browser() ?? undefined;
+        this._ownsBrowser = false;
+
+        return this;
+    };
 
     /**
      * Open the portals instance by url
@@ -47,39 +83,52 @@ export class PortalUiTest {
      * @param {string} [url] Url of the portal you wish to open
      */
     open = async (url: string) => {
-        this._portalUrl = url;
+        this._portalUrl = url.replace(/\/+$/, "");
 
-        await Promise.all([
-            this.page.goto(`${this._portalUrl}`),
-            this.page.waitForNavigation({ waitUntil: "networkidle" })
-        ]);
-    }
+        await this.page.goto(this._portalUrl, { waitUntil: "networkidle" });
+    };
 
     /**
      * Log in as portal user
      *
-     * @param {string} user User name of the user to log in
+     * @param {string} userName User name of the user to log in
      * @param {string} password Password of the user to log in
      */
-    login = async(userName: string, password: string) => {
-        await this.page.goto(`${this._portalUrl}/signIn`);
-        await this.page.waitForNavigation({ waitUntil: "networkidle" });
+    login = async (userName: string, password: string) => {
+        if (!this._portalUrl) {
+            throw new Error("Call 'open' with the url of your portal before logging in");
+        }
 
-        const userNameField = await this.page.waitForSelector("#Username");
-        await userNameField.type(userName);
+        await this.page.goto(`${this._portalUrl}${PortalSelectors.signInPath}`, { waitUntil: "networkidle" });
 
-        const passwordField = await this.page.waitForSelector("#Password");
-        await passwordField.type(password);
+        await this.page.locator(PortalSelectors.userName).first().fill(userName);
 
-        await this.page.keyboard.press("enter");
+        const passwordField = this.page.locator(PortalSelectors.password).first();
+        await passwordField.fill(password);
 
-        await this.page.waitForNavigation({ waitUntil: "networkidle" });
-    }
+        await passwordField.press("Enter");
+
+        try {
+            // A successful login always leaves the sign in page
+            await this.page.waitForURL(url => !url.pathname.toLowerCase().includes(PortalSelectors.signInPath.toLowerCase()), { waitUntil: "networkidle" });
+        }
+        catch (e) {
+            const validation = await this.page.locator(".validation-summary-errors, .alert-danger").first().textContent({ timeout: 1000 }).catch(() => undefined);
+
+            throw new Error(`Portal login failed${validation ? `: ${validation.trim()}` : ", the sign in page did not redirect"}`, { cause: e });
+        }
+    };
 
     /**
      * Shut down
      */
     close = async () => {
-        await this.browser.close();
-    }
+        if (this._ownsBrowser && this._browser) {
+            await this._browser.close();
+        }
+
+        this._browser = undefined;
+        this._context = undefined;
+        this._page = undefined;
+    };
 }

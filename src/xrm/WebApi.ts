@@ -1,19 +1,10 @@
-import * as playwright from "playwright";
 import { RethrownError } from "../utils/RethrownError";
-import { EnsureXrmGetter } from "./Global";
-import { XrmUiTest } from "./XrmUITest";
+import { EnsureXrmGetter, XrmModule } from "./Global";
 
 /**
  * Module for interacting with D365 Web API
  */
-export class WebApi {
-    private _page: playwright.Page;
-
-    constructor(private xrmUiTest: XrmUiTest) {
-        this._page = xrmUiTest.page;
-        this.xrmUiTest = xrmUiTest;
-    }
-
+export class WebApi extends XrmModule {
     /**
      * Create a single record
      *
@@ -22,14 +13,20 @@ export class WebApi {
      * @returns Promise which fulfills once the record has been created
      */
     createRecord = async (entityLogicalName: string, data: any): Promise<Xrm.CreateResponse> => {
-        await EnsureXrmGetter(this._page);
+        try {
+            await EnsureXrmGetter(this._page);
 
-        return this._page.evaluate(([entityLogicalName, data]) => {
-            const xrm = window.oss_FindXrm();
+            return await this._page.evaluate(async ([entityLogicalName, data]) => {
+                const xrm = window.oss_FindXrm();
+                const result = await xrm.WebApi.createRecord(entityLogicalName, data);
 
-            return xrm.WebApi.createRecord(entityLogicalName, data);
-        }, [entityLogicalName, data]);
-    }
+                return { entityType: result.entityType, id: result.id } as Xrm.CreateResponse;
+            }, [entityLogicalName, data] as [string, any]);
+        }
+        catch (e) {
+            throw new RethrownError(`Error when creating '${entityLogicalName}' record`, e);
+        }
+    };
 
     /**
      * Retrieves a single record
@@ -40,14 +37,19 @@ export class WebApi {
      * @returns Promise which fulfills with the requested record data
      */
     retrieveRecord = async (entityLogicalName: string, id: string, options?: string): Promise<any> => {
-        await EnsureXrmGetter(this._page);
+        try {
+            await EnsureXrmGetter(this._page);
 
-        return this._page.evaluate(([entityLogicalName, id, options]) => {
-            const xrm = window.oss_FindXrm();
+            return await this._page.evaluate(([entityLogicalName, id, options]) => {
+                const xrm = window.oss_FindXrm();
 
-            return xrm.WebApi.retrieveRecord(entityLogicalName, id, options);
-        }, [entityLogicalName, id, options]);
-    }
+                return xrm.WebApi.retrieveRecord(entityLogicalName, id, options);
+            }, [entityLogicalName, id, options] as [string, string, string | undefined]);
+        }
+        catch (e) {
+            throw new RethrownError(`Error when retrieving '${entityLogicalName}' record ${id}`, e);
+        }
+    };
 
     /**
      * Retrieves multiple records
@@ -58,14 +60,19 @@ export class WebApi {
      * @returns Promise which fulfills with the data once the retrieval succeeds
      */
     retrieveMultipleRecords = async (entityLogicalName: string, options?: string, maxPageSize?: number): Promise<Xrm.RetrieveMultipleResult> => {
-        await EnsureXrmGetter(this._page);
+        try {
+            await EnsureXrmGetter(this._page);
 
-        return this._page.evaluate(([entityLogicalName, options, maxPageSize]) => {
-            const xrm = window.oss_FindXrm();
+            return await this._page.evaluate(([entityLogicalName, options, maxPageSize]) => {
+                const xrm = window.oss_FindXrm();
 
-            return xrm.WebApi.retrieveMultipleRecords(entityLogicalName, options, maxPageSize);
-        }, [entityLogicalName, options, maxPageSize] as [string, string?, number?]);
-    }
+                return xrm.WebApi.retrieveMultipleRecords(entityLogicalName, options, maxPageSize);
+            }, [entityLogicalName, options, maxPageSize] as [string, string | undefined, number | undefined]);
+        }
+        catch (e) {
+            throw new RethrownError(`Error when retrieving '${entityLogicalName}' records`, e);
+        }
+    };
 
     /**
      * Updates a single record
@@ -76,14 +83,19 @@ export class WebApi {
      * @returns Promise which fulfills once the update succeeds
      */
     updateRecord = async (entityLogicalName: string, id: string, data: any): Promise<any> => {
-        await EnsureXrmGetter(this._page);
+        try {
+            await EnsureXrmGetter(this._page);
 
-        return this._page.evaluate(([entityLogicalName, id, data]) => {
-            const xrm = window.oss_FindXrm();
+            return await this._page.evaluate(([entityLogicalName, id, data]) => {
+                const xrm = window.oss_FindXrm();
 
-            return xrm.WebApi.updateRecord(entityLogicalName, id, data);
-        }, [entityLogicalName, id, data]);
-    }
+                return xrm.WebApi.updateRecord(entityLogicalName, id, data);
+            }, [entityLogicalName, id, data] as [string, string, any]);
+        }
+        catch (e) {
+            throw new RethrownError(`Error when updating '${entityLogicalName}' record ${id}`, e);
+        }
+    };
 
     /**
      * Delete a single record
@@ -93,12 +105,17 @@ export class WebApi {
      * @returns Promise which fulfills once the deletion succeeds
      */
     deleteRecord = async (entityLogicalName: string, id: string): Promise<any> => {
-        await EnsureXrmGetter(this._page);
+        try {
+            await EnsureXrmGetter(this._page);
 
-        return this._page.evaluate(([entityLogicalName, id]) => {
-            const xrm = window.oss_FindXrm();
+            return await this._page.evaluate(([entityLogicalName, id]) => {
+                const xrm = window.oss_FindXrm();
 
-            return xrm.WebApi.deleteRecord(entityLogicalName, id);
-        }, [entityLogicalName, id]);
-    }
+                return xrm.WebApi.deleteRecord(entityLogicalName, id);
+            }, [entityLogicalName, id] as [string, string]);
+        }
+        catch (e) {
+            throw new RethrownError(`Error when deleting '${entityLogicalName}' record ${id}`, e);
+        }
+    };
 }

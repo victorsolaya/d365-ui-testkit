@@ -1,44 +1,27 @@
+# Dependencies and build output
+node_modules/
+dist/
+# Generated API reference (npm run docs)
+docs/
 
-#ignore thumbnails created by windows
-Thumbs.db
-#Ignore files build by Visual Studio
-*.obj
-*.exe
-*.pdb
-*.user
-*.aps
-*.pch
-*.vspscc
-*_i.c
-*_p.c
-*.ncb
-*.suo
-*.tlb
-*.tlh
-*.bak
-*.cache
-*.ilk
+# Test output
+reports/
+test-results/
+playwright-report/
+blob-report/
 *.log
-[Bb]in
-[Dd]ebug*/
-*.lib
-*.sbr
-obj/
-[Rr]elease*/
-_ReSharper*/
-[Tt]est[Rr]esult*
-packages/*
-tools/*
-build/*
-*.sln.DotSettings
-*.sln.ide/*
-nuget/*
-Publish/*
-test/*
-.fake/*
-paket-files/*
-.vs/*
-**/node_modules/*
-**/dist/*
-temp/*
-reports/*
+
+# Credentials and saved sessions. Never commit these.
+.env
+.env.*
+!.env.example
+.auth/
+settings.txt
+
+# OS / editor noise
+Thumbs.db
+.DS_Store
+.vs/
+*.suo
+*.user
+temp/

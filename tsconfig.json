@@ -1,23 +1,20 @@
 {
     "compilerOptions": {
+        "target": "es2023",
+        "lib": ["es2023", "dom", "dom.iterable"],
+        "module": "node16",
+        "moduleResolution": "node16",
+        "types": ["node", "xrm"],
+        "strict": true,
+        "noImplicitOverride": true,
+        "noFallthroughCasesInSwitch": true,
+        "esModuleInterop": true,
+        "forceConsistentCasingInFileNames": true,
+        "skipLibCheck": true,
         "declaration": true,
-        "declarationDir": "./dist/",
-        "outDir": "./dist/",
         "sourceMap": true,
-        "noImplicitAny": true,
-        "module": "commonjs",
-        "moduleResolution": "node",
-        "baseUrl": ".",
-        "target": "es2018",
-        "jsx": "react",
-        "paths": {
-            "*": [
-                "./node_modules/*",
-                "./types/*"
-            ]
-        }
+        "outDir": "./dist",
+        "noEmit": true
     },
-    "include": [
-        "./src/**/*",
-    ]
+    "include": ["./src/**/*", "./test/**/*", "./vitest.config.mts"]
 }

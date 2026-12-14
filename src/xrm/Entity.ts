@@ -1,20 +1,12 @@
-import * as playwright from "playwright";
 import { D365Selectors } from "../domain/D365Selectors";
-import { EnsureXrmGetter } from "./Global";
-import { XrmUiTest } from "./XrmUITest";
+import { sleep } from "../domain/SharedLogic";
+import { EnsureXrmGetter, XrmModule } from "./Global";
 import { RethrownError } from "../utils/RethrownError";
 
 /**
  * Module for interacting with D365 entity records
  */
-export class Entity {
-    private _page: playwright.Page;
-
-    constructor(private xrmUiTest: XrmUiTest) {
-        this._page = xrmUiTest.page;
-        this.xrmUiTest = xrmUiTest;
-    }
-
+export class Entity extends XrmModule {
     /**
      * Sets all attributes to submit mode none. This is useful if you don't want to save and just change the page. No prompt for unsaved data will open.
      *
@@ -22,56 +14,76 @@ export class Entity {
      * @deprecated Use Form.noSubmit instead
      */
     noSubmit = async () => {
-        await EnsureXrmGetter(this._page);
-
-        return this._page.evaluate(() => {
-            const xrm = window.oss_FindXrm();
-
-            const attributes = xrm.Page.getAttribute();
-
-            attributes.forEach(a => a.setSubmitMode("never"));
-        });
-    }
+        return this.xrmUiTest.Form.noSubmit();
+    };
 
     /**
      * Refreshes the current form record
      *
      * @param saveData Whether to save any unsubmitted data
+     * @param ignoreDuplicateCheck [false] Whether to automatically ignore duplicate check warnings
      */
     refresh = async (saveData: boolean, ignoreDuplicateCheck = false) => {
-        await EnsureXrmGetter(this._page);
+        try {
+            await EnsureXrmGetter(this._page);
 
-        const refreshPromise = this._page.evaluate(([ save ]) => {
-            const xrm = window.oss_FindXrm();
+            const refreshPromise = this._page.evaluate(([save]) => {
+                const xrm = window.oss_FindXrm();
 
-            return xrm.Page.data.refresh(save);
-        }, [ saveData ]);
+                return new Promise<void>((resolve, reject) => {
+                    xrm.Page.data.refresh(save).then(() => resolve(), reject);
+                });
+            }, [saveData]);
 
-        const promises = [
-            refreshPromise,
-            this.xrmUiTest.waitForIdleness()
-        ];
+            await this.handleDuplicateCheck([refreshPromise], ignoreDuplicateCheck);
+            await this.xrmUiTest.waitForIdleness();
+        }
+        catch (e) {
+            throw new RethrownError("Error while refreshing the record", e);
+        }
+    };
 
-        return this.handleDuplicateCheck(promises, ignoreDuplicateCheck);
-    }
-
+    /**
+     * Waits for one of the passed operations to finish and handles the duplicate detection dialog if it shows up in the meantime
+     *
+     * @param promises Operations which might trigger the duplicate detection, e.g. saving
+     * @param ignoreDuplicateCheck [false] Whether to ignore duplicates and save anyway. If false, the dialog is closed and an error is thrown
+     */
     handleDuplicateCheck = async (promises: Array<Promise<any>>, ignoreDuplicateCheck = false) => {
-        await Promise.race([
-            ...promises,
-            // Wait for duplicate dialog
-            this._page.waitForSelector(D365Selectors.DuplicateDetection.ignore, { timeout: this.xrmUiTest.settings.timeout })
-        ]);
+        const ignoreButton = this._page.locator(D365Selectors.DuplicateDetection.ignore).first();
 
-        const duplicateCheckButton = await this._page.$(D365Selectors.DuplicateDetection.ignore);
+        let settled = false;
+        const operation = Promise.race(promises).finally(() => { settled = true; });
 
-        if (duplicateCheckButton) {
-            if (ignoreDuplicateCheck) {
-                await Promise.all([duplicateCheckButton.click(), Promise.race(promises)]);
+        // While the duplicate dialog is open, the operation stays pending. It must never surface as unhandled rejection.
+        operation.catch(() => undefined);
+
+        const watchForDialog = async (): Promise<boolean> => {
+            while (!settled) {
+                if (await ignoreButton.isVisible().catch(() => false)) {
+                    return true;
+                }
+
+                await sleep(100);
             }
-            else {
-                await this._page.click(D365Selectors.DuplicateDetection.abort);
-                throw new Error("Duplicate records found. Pass true for save parameter 'ignoreDuplicateCheck' for ignore and saving");
-            }
+
+            return false;
+        };
+
+        // Whichever happens first: the operation finishes, or the duplicate dialog blocks it
+        const duplicateShown = await Promise.race([operation.then(() => false), watchForDialog()]);
+
+        if (!duplicateShown) {
+            return;
+        }
+
+        if (ignoreDuplicateCheck) {
+            await ignoreButton.click();
+            await operation;
+        }
+        else {
+            await this._page.locator(D365Selectors.DuplicateDetection.abort).first().click();
+            throw new Error("Duplicate records found. Pass true for save parameter 'ignoreDuplicateCheck' for ignore and saving");
         }
     };
 
@@ -81,47 +93,47 @@ export class Entity {
      * @param ignoreDuplicateCheck [false] Whether to automatically ignore duplicate check warnings
      * @returns The id of the record
      */
-    save = async (ignoreDuplicateCheck = false) => {
+    save = async (ignoreDuplicateCheck = false): Promise<string> => {
         try {
             await EnsureXrmGetter(this._page);
 
-            const waitSelectors = [
-                // This is the id of the notification that gets shown once a quick create record is saved
-                this._page.waitForSelector("div[id^=quickcreate_]", { timeout: this.xrmUiTest.settings.timeout })
-            ];
+            const quickCreateNotification = this._page.locator(D365Selectors.QuickCreate.savedNotification).first();
 
             const saveResult = this._page.evaluate(() => {
                 const xrm = window.oss_FindXrm();
 
-                return new Promise((resolve, reject) => {
-                    xrm.Page.data.save().then(resolve, reject);
+                return new Promise<void>((resolve, reject) => {
+                    xrm.Page.data.save().then(() => resolve(), reject);
                 });
             });
 
             const promises = [
-                ...waitSelectors,
-                saveResult,
-                // Normal page should switch to idle again
-                this.xrmUiTest.waitForIdleness()
+                // This is the id of the notification that gets shown once a quick create record is saved
+                quickCreateNotification.waitFor({ state: "attached", timeout: this.xrmUiTest.settings.timeout }),
+                saveResult
             ];
 
+            // The notification never shows up for normal forms, its timeout must not surface as unhandled rejection
+            promises[0].catch(() => undefined);
+
             await this.handleDuplicateCheck(promises, ignoreDuplicateCheck);
+            // Normal page should switch to idle again
+            await this.xrmUiTest.waitForIdleness();
 
-            const quickCreate = await this._page.$("div[id^=quickcreate_]");
+            if (await quickCreateNotification.count()) {
+                const id = await quickCreateNotification.getAttribute("id");
 
-            if (quickCreate) {
-                const handle = await quickCreate.getProperty("id");
-                const id: string = await handle.jsonValue();
-
-                return id.substr(12);
+                if (id) {
+                    return id.slice("quickcreate_".length);
+                }
             }
 
-            return this.getId();
+            return await this.getId();
         }
         catch (e) {
-            throw new RethrownError(`Error while saving, message: ${(e as any).title} - ${(e as any).message}`, e);
+            throw new RethrownError("Error while saving", e);
         }
-    }
+    };
 
     /**
      * Get the id of the currently opened record
@@ -136,7 +148,7 @@ export class Entity {
 
             return xrm.Page.data.entity.getId();
         });
-    }
+    };
 
     /**
      * Get the logical name of the currently opened record
@@ -151,7 +163,7 @@ export class Entity {
 
             return xrm.Page.data.entity.getEntityName();
         });
-    }
+    };
 
     /**
      * Get the entity reference of the currently opened record
@@ -163,10 +175,11 @@ export class Entity {
 
         return this._page.evaluate(() => {
             const xrm = window.oss_FindXrm();
+            const reference = xrm.Page.data.entity.getEntityReference();
 
-            return xrm.Page.data.entity.getEntityReference();
+            return { entityType: reference.entityType, id: reference.id, name: reference.name };
         });
-    }
+    };
 
     /**
      * Delete the current record
@@ -174,16 +187,15 @@ export class Entity {
      * @returns Promise which resolves once deletion is done
      * @remarks Delete button on form will be used
      */
-    delete = async() => {
-        await this.xrmUiTest.Button.click({ custom: "li[id*='DeletePrimaryRecord']" });
-
-        await Promise.all([
-            this._page.waitForNavigation({ waitUntil: "load", timeout: this.xrmUiTest.settings.timeout }),
-            this._page.click(D365Selectors.PopUp.confirm, { timeout: this.xrmUiTest.settings.timeout })
-        ]);
-
-        await this.xrmUiTest.waitForIdleness();
-    }
+    delete = async () => {
+        try {
+            await this.xrmUiTest.Button.click({ custom: D365Selectors.CommandBar.delete });
+            await this.xrmUiTest.Dialog.confirm();
+        }
+        catch (e) {
+            throw new RethrownError("Error while deleting the record", e);
+        }
+    };
 
     /**
      * Deactivate the current record
@@ -191,12 +203,15 @@ export class Entity {
      * @returns Promise which resolves once deactivation is done
      * @remarks Deactivate button on form will be used
      */
-    deactivate = async() => {
-        await this.xrmUiTest.Button.click({ custom: "li[id*='Mscrm.Form.Deactivate']" });
-
-        await this._page.click("button[data-id='ok_id']", { timeout: this.xrmUiTest.settings.timeout });
-        await this.xrmUiTest.waitForIdleness();
-    }
+    deactivate = async () => {
+        try {
+            await this.xrmUiTest.Button.click({ custom: D365Selectors.CommandBar.deactivate });
+            await this.confirmStateChange();
+        }
+        catch (e) {
+            throw new RethrownError("Error while deactivating the record", e);
+        }
+    };
 
     /**
      * Activate the current record
@@ -204,10 +219,18 @@ export class Entity {
      * @returns Promise which resolves once activation is done
      * @remarks Activate button on form will be used
      */
-    activate = async() => {
-        await this.xrmUiTest.Button.click({ custom: "li[id*='Mscrm.Form.Activate']" });
+    activate = async () => {
+        try {
+            await this.xrmUiTest.Button.click({ custom: D365Selectors.CommandBar.activate });
+            await this.confirmStateChange();
+        }
+        catch (e) {
+            throw new RethrownError("Error while activating the record", e);
+        }
+    };
 
-        await this._page.click("button[data-id='ok_id']", { timeout: this.xrmUiTest.settings.timeout });
+    private confirmStateChange = async () => {
+        await this._page.locator(`${D365Selectors.SetStateDialog.ok}, ${D365Selectors.PopUp.confirm}`).filter({ visible: true }).first().click({ timeout: this.xrmUiTest.settings.timeout });
         await this.xrmUiTest.waitForIdleness();
-    }
+    };
 }

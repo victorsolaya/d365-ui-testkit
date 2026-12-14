@@ -1,30 +1,23 @@
-import * as playwright from "playwright";
+import { D365Selectors } from "../domain/D365Selectors";
+import { cssEscapeValue } from "../domain/SharedLogic";
 import { RethrownError } from "../utils/RethrownError";
-import { EnsureXrmGetter } from "./Global";
-import { XrmUiTest } from "./XrmUITest";
+import { EnsureXrmGetter, XrmModule } from "./Global";
 
 /**
  * Module for interacting with D365 Subgrids
  */
-export class SubGrid {
-    private _page: playwright.Page;
-
-    constructor(private xrmUiTest: XrmUiTest) {
-        this._page = xrmUiTest.page;
-        this.xrmUiTest = xrmUiTest;
-    }
-
+export class SubGrid extends XrmModule {
     /**
      * Gets the record count of the specified subgrid
      *
      * @param {String} subgridName The control name of the subgrid to use
      * @returns {Promise<number>} Promise which fulfills with the total record count
      */
-    getRecordCount = async(subgridName: string ) => {
+    getRecordCount = async (subgridName: string) => {
         try {
             await EnsureXrmGetter(this._page);
 
-            return this._page.evaluate((name) => {
+            return await this._page.evaluate((name) => {
                 const xrm = window.oss_FindXrm();
                 const control = xrm.Page.getControl<Xrm.Controls.GridControl>(name);
 
@@ -38,7 +31,7 @@ export class SubGrid {
         catch (e) {
             throw new RethrownError(`Error when getting record count of subgrid '${subgridName}'`, e);
         }
-    }
+    };
 
     /**
      * Opens the record in the subgrid at the n-th index
@@ -47,7 +40,7 @@ export class SubGrid {
      * @param {Number} recordNumber Index of the record to open, zero based
      * @returns {Promise<void>} Promise which fulfills when record is opened
      */
-    openNthRecord = async(subgridName: string, recordNumber: number ) => {
+    openNthRecord = async (subgridName: string, recordNumber: number) => {
         try {
             await EnsureXrmGetter(this._page);
 
@@ -56,81 +49,83 @@ export class SubGrid {
                 const control = xrm.Page.getControl<Xrm.Controls.GridControl>(name);
 
                 if (!control) {
-                    return undefined;
+                    throw new Error(`Subgrid '${name}' was not found on the form`);
                 }
 
-                const grid = control.getGrid();
-                const record = grid.getRows().get(position).getData();
+                const rows = control.getGrid().getRows();
 
-                return record.getEntity().getEntityReference();
-            }, [subgridName, recordNumber]);
+                if (position < 0 || position >= rows.getLength()) {
+                    throw new Error(`Subgrid '${name}' only contains ${rows.getLength()} record(s)`);
+                }
 
-            return this.xrmUiTest.Navigation.openUpdateForm(recordReference.entityType, recordReference.id);
+                const reference = rows.get(position)!.getData().getEntity().getEntityReference();
+
+                return { entityType: reference.entityType, id: reference.id };
+            }, [subgridName, recordNumber] as [string, number]);
+
+            return await this.xrmUiTest.Navigation.openUpdateForm(recordReference.entityType, recordReference.id);
         }
         catch (e) {
-            throw new RethrownError(`Error when setting opening record ${recordNumber} of subgrid '${subgridName}'`, e);
+            throw new RethrownError(`Error when opening record ${recordNumber} of subgrid '${subgridName}'`, e);
         }
-    }
+    };
 
     /**
      * Opens the create record form by using this subgrid "Add New" button
      * @param {String} subgridName The control name of the subgrid to use
      */
-    createNewRecord = async(subgridName: string) => {
+    createNewRecord = async (subgridName: string) => {
         try {
             await EnsureXrmGetter(this._page);
 
-            const parentTab = await this._page.evaluate(([name]: [string]) => {
+            const { parentTab, subgridEntity } = await this._page.evaluate(([name]: [string]) => {
                 const xrm = window.oss_FindXrm();
                 const control = xrm.Page.getControl<Xrm.Controls.GridControl>(name);
 
                 if (!control) {
-                    return undefined;
+                    throw new Error(`Subgrid '${name}' was not found on the form`);
                 }
 
-                return control.getParent().getParent().getName();
-            }, [subgridName]);
+                return {
+                    parentTab: (control as any).getParent()?.getParent()?.getName() as string | undefined,
+                    subgridEntity: control.getEntityName()
+                };
+            }, [subgridName] as [string]);
 
-            await this.xrmUiTest.Tab.open(parentTab);
-
-            const subgridEntity = await this._page.evaluate(([name]: [string]) => {
-                const xrm = window.oss_FindXrm();
-                const control = xrm.Page.getControl<Xrm.Controls.GridControl>(name);
-
-                if (!control) {
-                    return undefined;
-                }
-
-                return control.getEntityName();
-            }, [subgridName]);
+            if (parentTab) {
+                await this.xrmUiTest.Tab.open(parentTab);
+            }
 
             await this.xrmUiTest.waitForIdleness();
 
-            // Normal selector for button inside this subgrid's command bar
-            const addNewButton = await this._page.$(`div[data-control-name='${subgridName}'] button[data-id*='Mscrm.SubGrid.${subgridEntity}.AddNewStandard']`);
+            const container = `div[data-control-name='${cssEscapeValue(subgridName)}']`;
+            const addNewSelector = `button[data-id*='Mscrm.SubGrid.${cssEscapeValue(subgridEntity)}.AddNewStandard']`;
 
-            if (addNewButton) {
+            // Normal selector for button inside this subgrid's command bar
+            const addNewButton = this._page.locator(`${container} ${addNewSelector}`).first();
+
+            if (await addNewButton.isVisible()) {
                 await addNewButton.click();
             }
             else {
                 // Find this subgrid's overflow button for expanding additional commands
-                const overflowButton = await this._page.$(`div[data-control-name='${subgridName}'] button[data-id*='OverflowButton']`);
+                const overflowButton = this._page.locator(`${container} ${D365Selectors.CommandBar.overflowButton}`).first();
 
-                if (!overflowButton) {
+                if (!(await overflowButton.isVisible())) {
                     throw new Error("Failed to find the add new button on your subgrid as well as the overflow button. Please check user permissions, button hide rules and whether you use custom create buttons, as we search for the default create button");
                 }
 
                 await overflowButton.click();
                 // Ribbon button inside the overflow flyout is not child of the subgrid anymore, but of the overflowflyout. Adapted selector
-                await this._page.click(`ul[data-id='OverflowFlyout'] button[data-id*='Mscrm.SubGrid.${subgridEntity}.AddNewStandard']`);
+                await this._page.locator(D365Selectors.CommandBar.overflowFlyout).locator(addNewSelector).first().click({ timeout: this.xrmUiTest.settings.timeout });
             }
 
-            return this.xrmUiTest.waitForIdleness();
+            return await this.xrmUiTest.waitForIdleness();
         }
         catch (e) {
             throw new RethrownError(`Error when trying to create new record in subgrid '${subgridName}'`, e);
         }
-    }
+    };
 
     /**
      * Refreshes the specified subgrid
@@ -138,23 +133,25 @@ export class SubGrid {
      * @param {String} subgridName The control name of the subgrid to refresh
      * @returns {Promise<void>} Promise which fulfills once refreshing is done
      */
-    refresh = async(subgridName: string) => {
+    refresh = async (subgridName: string) => {
         try {
             await EnsureXrmGetter(this._page);
 
-            return this._page.evaluate((name) => {
+            await this._page.evaluate((name) => {
                 const xrm = window.oss_FindXrm();
                 const control = xrm.Page.getControl<Xrm.Controls.GridControl>(name);
 
                 if (!control) {
-                    return;
+                    throw new Error(`Subgrid '${name}' was not found on the form`);
                 }
 
-                return control.refresh();
+                control.refresh();
             }, subgridName);
+
+            await this.xrmUiTest.waitForIdleness();
         }
         catch (e) {
             throw new RethrownError(`Error when refreshing subgrid '${subgridName}'`, e);
         }
-    }
+    };
 }

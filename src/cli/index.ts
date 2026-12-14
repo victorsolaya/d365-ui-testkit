@@ -1,0 +1,539 @@
+#!/usr/bin/env node
+import { existsSync } from "node:fs";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import * as path from "node:path";
+import { parseArgs } from "node:util";
+import { defaultRegistry } from "../natural/defaults";
+import { consoleReporter, formatSummary, summarize, writeJUnit } from "../natural/reporters";
+import { FeatureResult, NaturalRunner } from "../natural/runner";
+import { Feature, findScenarioFiles, loadFeature, ScenarioProblem, validateFeature } from "../natural/scenario";
+import { startFakeUci } from "../testing/FakeUci";
+import type { BrowserName } from "../xrm/XrmUITest";
+import { catalogAsMarkdown, catalogAsText } from "../natural/catalog";
+import { CONFIG_FILE, D365TestConfig, resolveConfig, ResolvedConfig } from "./config";
+import { formatDescription } from "./describe";
+import { openSession } from "./session";
+
+export interface CliIo {
+    out: (text: string) => void;
+    err: (text: string) => void;
+}
+
+const defaultIo: CliIo = { out: text => console.log(text), err: text => console.error(text) };
+
+const packageRoot = path.resolve(__dirname, "..", "..");
+
+const HELP = `d365-test · end-to-end tests for Dynamics 365 in plain language
+
+Usage: d365-test <command> [options]
+
+Commands
+  run [files|folders...]    Run scenarios (*.d365.md). Defaults to the "scenarios" folder.
+  check [files|folders...]  Check scenarios without opening a browser: is every sentence understood?
+  steps                     List all sentences which are understood  (--lang es, --search text, --json, --markdown)
+  describe [table]          Show fields, tabs, subgrids and buttons of a form, with the names to use in scenarios
+  login                     Sign in by hand once (also with MFA) and save the session for later runs
+  init                      Create a config file and an example scenario in this folder  (--lang es)
+  demo                      Run the example scenarios against the simulated environment which ships with this package
+  fake                      Serve the simulated environment for trying things out  (--port 4173, --lang es)
+  generate "<description>"  Let Claude write a scenario from a description  (--table account, --out file, --model name)
+  mcp                       Start the MCP server, which lets AI agents write and run scenarios
+
+Options
+  --url <url>               Environment to test, e.g. https://contoso.crm4.dynamics.com  (D365_UI_TEST_URL)
+  --app <name>              App to open, by name, unique name or id  (D365_UI_TEST_APP)
+  --user <name>             User for signing in  (D365_UI_TEST_USERNAME, password only via D365_UI_TEST_PASSWORD)
+  --fake                    Use the simulated environment instead of a real one
+  --headed                  Show the browser
+  --slow-mo <ms>            Slow down every action, for watching
+  --browser <name>          chromium (default), firefox or webkit
+  --channel <name>          Use an installed browser, e.g. msedge or chrome
+  --tags <a,b>              Only run scenarios with one of these tags
+  --exclude-tags <a,b>      Skip scenarios with one of these tags
+  --name <text>             Only run scenarios whose name contains this text
+  --artifacts <folder>      Folder for screenshots and reports  (default: reports)
+  --junit <file>            JUnit report file  (default: reports/junit_d365.xml, --no-junit for none)
+  --session <file>          Saved session to use  (default: .auth/d365.json)
+  --timeout <ms>            Timeout for navigation  (default: 60000)
+  --assert-timeout <ms>     How long checks wait for the expected state  (default: 5000)
+  --lang <en|es>            Language of messages and examples
+  --config <file>           Config file  (default: ${CONFIG_FILE})
+  -h, --help                Show this help
+  -v, --version             Show the version
+
+Settings can also live in ${CONFIG_FILE} and in a .env file. Documentation: https://github.com/victorsolaya/d365-ui-testkit`;
+
+const OPTIONS = {
+    url: { type: "string" },
+    app: { type: "string" },
+    user: { type: "string" },
+    fake: { type: "boolean" },
+    headed: { type: "boolean" },
+    headless: { type: "boolean" },
+    "slow-mo": { type: "string" },
+    browser: { type: "string" },
+    channel: { type: "string" },
+    tags: { type: "string" },
+    "exclude-tags": { type: "string" },
+    name: { type: "string" },
+    artifacts: { type: "string" },
+    junit: { type: "string" },
+    "no-junit": { type: "boolean" },
+    session: { type: "string" },
+    timeout: { type: "string" },
+    "assert-timeout": { type: "string" },
+    lang: { type: "string" },
+    config: { type: "string" },
+    json: { type: "boolean" },
+    markdown: { type: "boolean" },
+    search: { type: "string" },
+    port: { type: "string" },
+    record: { type: "string" },
+    out: { type: "string" },
+    model: { type: "string" },
+    table: { type: "string" },
+    force: { type: "boolean" },
+    help: { type: "boolean", short: "h" },
+    version: { type: "boolean", short: "v" }
+} as const;
+
+type Flags = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"];
+
+class UsageError extends Error { }
+
+const toNumber = (value: string | undefined, name: string): number | undefined => {
+    if (value === undefined) {
+        return undefined;
+    }
+
+    const number = Number(value);
+
+    if (!Number.isFinite(number) || number < 0) {
+        throw new UsageError(`--${name} needs a number, but got "${value}"`);
+    }
+
+    return number;
+};
+
+const toList = (value: string | undefined) => value?.split(",").map(v => v.trim()).filter(Boolean);
+
+const configFromFlags = (flags: Flags): ResolvedConfig => {
+    if (flags.lang && flags.lang !== "en" && flags.lang !== "es") {
+        throw new UsageError(`--lang has to be en or es, but got "${flags.lang}"`);
+    }
+
+    if (flags.browser && !["chromium", "firefox", "webkit"].includes(flags.browser)) {
+        throw new UsageError(`--browser has to be chromium, firefox or webkit, but got "${flags.browser}"`);
+    }
+
+    const fromFlags: D365TestConfig = {
+        url: flags.url,
+        app: flags.app,
+        userName: flags.user,
+        browser: flags.browser as BrowserName | undefined,
+        channel: flags.channel,
+        headless: flags.headed ? false : flags.headless ? true : undefined,
+        slowMo: toNumber(flags["slow-mo"], "slow-mo"),
+        artifactsDir: flags.artifacts,
+        junit: flags["no-junit"] ? false : flags.junit,
+        session: flags.session,
+        timeout: toNumber(flags.timeout, "timeout"),
+        assertTimeout: toNumber(flags["assert-timeout"], "assert-timeout"),
+        language: flags.lang as "en" | "es" | undefined
+    };
+
+    return resolveConfig(fromFlags, flags.config);
+};
+
+const loadFeatures = async (paths: Array<string>): Promise<Array<Feature>> => {
+    const files = await findScenarioFiles(paths);
+
+    if (!files.length) {
+        throw new UsageError(`No scenario files (*.d365.md) found in: ${paths.join(", ")}. Create one with "npx d365-test init".`);
+    }
+
+    const isTableStep = (text: string) => !!defaultRegistry.match(text)?.step.needsTable;
+
+    return Promise.all(files.map(file => loadFeature(file, isTableStep)));
+};
+
+const formatProblems = (problems: Array<ScenarioProblem>): string => problems.map(problem => {
+    const lines = [`${problem.file ?? "scenario"}:${problem.line}  ${problem.message}${problem.step ? `: ${problem.step}` : ""}`];
+
+    if (problem.suggestions.length) {
+        lines.push(...problem.suggestions.map(s => `      did you mean: ${s}`));
+    }
+
+    return lines.join("\n");
+}).join("\n");
+
+const validateAll = (features: Array<Feature>, config: ResolvedConfig) => features.flatMap(feature => validateFeature(feature, defaultRegistry, Object.keys(config.variables ?? {})));
+
+const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = !!flags.fake): Promise<number> => {
+    const config = configFromFlags(flags);
+    const features = await loadFeatures(paths.length ? paths : config.scenarios);
+    const problems = validateAll(features, config);
+
+    // Typos are reported before a browser is started, which saves a lot of waiting
+    if (problems.length) {
+        io.err(formatProblems(problems));
+        io.err(`\n${problems.length} problem(s) found, nothing was run. See "npx d365-test steps" for all sentences.`);
+        return 1;
+    }
+
+    const session = await openSession(config, { fake, skipApp: true });
+    const results: Array<FeatureResult> = [];
+
+    try {
+        const runner = new NaturalRunner(session.xrm, {
+            assertTimeout: config.assertTimeout,
+            artifactsDir: config.artifactsDir,
+            variables: config.variables,
+            listener: consoleReporter({ write: io.out }),
+            log: message => io.out(`      ${message}`)
+        });
+
+        for (const feature of features) {
+            if (!feature.meta.app && config.app && !fake) {
+                feature.meta.app = config.app;
+            }
+
+            results.push(await runner.runFeature(feature, { tags: toList(flags.tags), excludeTags: toList(flags["exclude-tags"]), name: flags.name }));
+        }
+    }
+    finally {
+        await session.close();
+    }
+
+    io.out(formatSummary(results));
+
+    if (config.junit !== false) {
+        const file = config.junit ?? path.join(config.artifactsDir, "junit_d365.xml");
+
+        await writeJUnit(results, file);
+        io.out(`JUnit report: ${file}`);
+    }
+
+    const summary = summarize(results);
+
+    if (!summary.total) {
+        io.err("No scenario matched the filters.");
+        return 1;
+    }
+
+    return summary.failed ? 1 : 0;
+};
+
+const checkCommand = async (paths: Array<string>, flags: Flags, io: CliIo): Promise<number> => {
+    const config = configFromFlags(flags);
+    const features = await loadFeatures(paths.length ? paths : config.scenarios);
+    const problems = validateAll(features, config);
+    const scenarios = features.reduce((sum, f) => sum + f.scenarios.length, 0);
+
+    if (problems.length) {
+        io.err(formatProblems(problems));
+        io.err(`\n${problems.length} problem(s) in ${features.length} file(s).`);
+        return 1;
+    }
+
+    io.out(`✓ ${scenarios} scenario(s) in ${features.length} file(s): every sentence is understood.`);
+    return 0;
+};
+
+const stepsCommand = (flags: Flags, io: CliIo): number => {
+    const config = configFromFlags(flags);
+
+    if (flags.json) {
+        io.out(JSON.stringify({ en: defaultRegistry.catalog("en"), es: defaultRegistry.catalog("es") }, undefined, 2));
+    }
+    else if (flags.markdown) {
+        io.out(catalogAsMarkdown(defaultRegistry));
+    }
+    else {
+        io.out(catalogAsText(defaultRegistry, config.language, flags.search));
+    }
+
+    return 0;
+};
+
+const EXAMPLE_SCENARIO = {
+    en: `# Accounts
+
+A scenario file is plain Markdown. Every second level heading is a scenario, every list item is a step.
+Run it with: npx d365-test run
+
+## Create an account @smoke
+- Create a new account
+- Fill in the form:
+  - Account Name: Test {{random}}
+  - Main Phone: 555 0100
+- Save
+- The record is saved
+- Remember the record as account
+- Account Name is "Test {{random}}"
+
+### Cleanup
+- Delete {{account}} via API
+`,
+    es: `# Cuentas
+
+Un archivo de escenarios es Markdown normal. Cada título de segundo nivel es un escenario y cada elemento de lista es un paso.
+Ejecútalo con: npx d365-test run
+
+## Crear una cuenta @smoke
+- Crear una nueva cuenta
+- Rellenar el formulario:
+  - Nombre de cuenta: Prueba {{aleatorio}}
+  - Teléfono principal: 555 0100
+- Guardar
+- El registro está guardado
+- Recordar el registro como cuenta
+- Nombre de cuenta es "Prueba {{aleatorio}}"
+
+### Limpieza
+- Eliminar {{cuenta}} por API
+`
+};
+
+const ENV_EXAMPLE = `# Copy this file to .env and fill it in. Never commit .env.
+D365_UI_TEST_URL=https://yourorg.crm4.dynamics.com
+D365_UI_TEST_APP=
+# Leave user and password empty if you sign in once with "npx d365-test login"
+D365_UI_TEST_USERNAME=
+D365_UI_TEST_PASSWORD=
+# TOTP secret of the test user, only if MFA is enforced
+D365_UI_TEST_MFA_SECRET=
+# Set to false for watching the browser
+D365_UI_TEST_HEADLESS=true
+# Only for "npx d365-test generate", unless you signed in with "ant auth login"
+# ANTHROPIC_API_KEY=
+`;
+
+const initCommand = async (flags: Flags, io: CliIo): Promise<number> => {
+    const language = flags.lang === "es" ? "es" : "en";
+    const scenario = path.join("scenarios", language === "es" ? "cuentas.d365.md" : "accounts.d365.md");
+
+    const skill = path.join("skills", "d365-test-writer", "SKILL.md");
+
+    const files: Array<[string, string]> = [
+        [CONFIG_FILE, `${JSON.stringify({ url: flags.url ?? "https://yourorg.crm4.dynamics.com", app: flags.app ?? "", language, scenarios: ["scenarios"], artifactsDir: "reports" }, undefined, 4)}\n`],
+        [".env.example", ENV_EXAMPLE],
+        [scenario, EXAMPLE_SCENARIO[language]],
+        // For AI agents: the MCP server which lets them try steps in a browser, and the instructions for writing scenarios
+        [".mcp.json", `${JSON.stringify({ mcpServers: { d365: { command: "npx", args: ["d365-test", "mcp"] } } }, undefined, 4)}\n`],
+        [path.join(".claude", skill), await readFile(path.join(packageRoot, skill), "utf8")]
+    ];
+
+    for (const [file, content] of files) {
+        if (existsSync(file) && !flags.force) {
+            io.out(`  exists   ${file}`);
+            continue;
+        }
+
+        await mkdir(path.dirname(path.resolve(file)), { recursive: true });
+        await writeFile(file, content, "utf8");
+        io.out(`  created  ${file}`);
+    }
+
+    // Sessions and credentials must never end up in git
+    const ignored = existsSync(".gitignore") ? await readFile(".gitignore", "utf8") : "";
+    const missing = [".env", ".auth/", "reports/"].filter(entry => !ignored.split(/\r?\n/).some(line => line.trim() === entry || line.trim() === entry.replace(/\/$/, "")));
+
+    if (missing.length) {
+        await appendFile(".gitignore", `${ignored && !ignored.endsWith("\n") ? "\n" : ""}${missing.join("\n")}\n`, "utf8");
+        io.out(`  updated  .gitignore (${missing.join(", ")})`);
+    }
+
+    io.out(language === "es"
+        ? `\nSiguientes pasos:\n  1. Pon la URL de tu entorno en ${CONFIG_FILE}\n  2. npx d365-test login      (inicia sesión una vez, también con MFA)\n  3. npx d365-test run        (ejecuta los escenarios)\n\nSin entorno a mano: npx d365-test demo --lang es\nCon un agente de IA (Claude Code, etc.): pídele en tus palabras qué quieres probar, ya tiene las herramientas (.mcp.json) y las instrucciones (.claude/skills).`
+        : `\nNext steps:\n  1. Put the URL of your environment into ${CONFIG_FILE}\n  2. npx d365-test login      (sign in once, also with MFA)\n  3. npx d365-test run        (run the scenarios)\n\nNo environment at hand? Try: npx d365-test demo\nWith an AI agent (Claude Code etc.): tell it in your own words what to test, it has the tools (.mcp.json) and the instructions (.claude/skills).`);
+
+    return 0;
+};
+
+const loginCommand = async (flags: Flags, io: CliIo): Promise<number> => {
+    const config = configFromFlags({ ...flags, headed: true });
+
+    if (!config.url) {
+        throw new UsageError(`No environment configured. Pass --url https://yourorg.crm4.dynamics.com or set "url" in ${CONFIG_FILE}.`);
+    }
+
+    const { XrmUiTest } = await import("../xrm/XrmUITest.js");
+    const xrm = new XrmUiTest({ timeout: config.timeout });
+    const host = new URL(config.url).host;
+
+    try {
+        const [, , page] = await xrm.launch(config.browser, { headless: false, ...(config.channel ? { channel: config.channel } : {}) });
+
+        io.out(`A browser opens ${config.url}. Sign in as the test user. The session is saved as soon as Dynamics 365 has loaded.`);
+        await page.goto(config.url);
+        await page.waitForURL(url => url.host === host && /main\.aspx|\/apps/i.test(url.pathname), { timeout: 10 * 60 * 1000 });
+        await page.waitForLoadState("networkidle", { timeout: 60_000 }).catch(() => undefined);
+        await xrm.saveSession(config.session);
+    }
+    finally {
+        await xrm.close();
+    }
+
+    io.out(`✓ Session saved to ${config.session}. It is used automatically by "d365-test run". Keep this file secret, it grants access as this user.`);
+    return 0;
+};
+
+const fakeCommand = async (flags: Flags, io: CliIo): Promise<number> => {
+    const config = configFromFlags(flags);
+    const fake = await startFakeUci({ port: toNumber(flags.port, "port") ?? 4173, language: config.language });
+
+    io.out(`Simulated Dynamics 365 environment is running at ${fake.url}\nPress Ctrl+C to stop.`);
+
+    await new Promise<void>(resolve => {
+        process.once("SIGINT", resolve);
+        process.once("SIGTERM", resolve);
+    });
+
+    await fake.close();
+    return 0;
+};
+
+const describeCommand = async (positionals: Array<string>, flags: Flags, io: CliIo): Promise<number> => {
+    const config = configFromFlags(flags);
+    const table = positionals[0] ?? flags.table;
+    const session = await openSession(config, { fake: !!flags.fake });
+
+    try {
+        if (table) {
+            const info = await session.xrm.Metadata.resolveEntity(table);
+
+            if (flags.record) {
+                await session.xrm.Navigation.openRecordByName(info.logicalName, flags.record);
+            }
+            else {
+                await session.xrm.Navigation.openCreateForm(info.logicalName);
+            }
+        }
+
+        const description = { form: await session.xrm.Form.describe(), buttons: await session.xrm.Button.list() };
+
+        io.out(flags.json ? JSON.stringify(description, undefined, 2) : formatDescription(description));
+    }
+    finally {
+        await session.close();
+    }
+
+    return 0;
+};
+
+const generateCommand = async (positionals: Array<string>, flags: Flags, io: CliIo): Promise<number> => {
+    const description = positionals.join(" ").trim();
+
+    if (!description) {
+        throw new UsageError("Describe what to test, e.g.: d365-test generate \"Create an account, check that the credit limit gets locked when credit hold is set\"");
+    }
+
+    const config = configFromFlags(flags);
+    const { generateScenario } = await import("../ai/generate.js");
+    let formDescription: string | undefined;
+
+    // Knowing the real labels of the form makes the result a lot better
+    if (flags.table) {
+        const session = await openSession(config, { fake: !!flags.fake });
+
+        try {
+            const info = await session.xrm.Metadata.resolveEntity(flags.table);
+
+            await session.xrm.Navigation.openCreateForm(info.logicalName);
+            formDescription = formatDescription({ form: await session.xrm.Form.describe(), buttons: await session.xrm.Button.list() });
+        }
+        finally {
+            await session.close();
+        }
+    }
+
+    const result = await generateScenario({ description, language: config.language, formDescription, model: flags.model });
+
+    if (flags.out) {
+        await mkdir(path.dirname(path.resolve(flags.out)), { recursive: true });
+        await writeFile(flags.out, result.markdown, "utf8");
+        io.out(`✓ Scenario written to ${flags.out}`);
+    }
+    else {
+        io.out(result.markdown);
+    }
+
+    if (result.problems.length) {
+        io.err(`\nThe generated scenario still has ${result.problems.length} problem(s), please review:\n${formatProblems(result.problems)}`);
+        return 1;
+    }
+
+    return 0;
+};
+
+/**
+ * Runs the command line
+ *
+ * @param argv Arguments without node and script, e.g. ["run", "scenarios", "--headed"]
+ * @returns The exit code
+ */
+export const main = async (argv: Array<string>, io: CliIo = defaultIo): Promise<number> => {
+    try {
+        let parsed: ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>;
+
+        try {
+            parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
+        }
+        catch (e) {
+            throw new UsageError((e as Error).message);
+        }
+
+        const { values: flags, positionals } = parsed;
+        const [command, ...rest] = positionals;
+
+        if (flags.version) {
+            io.out((JSON.parse(await readFile(path.join(packageRoot, "package.json"), "utf8")) as { version: string }).version);
+            return 0;
+        }
+
+        if (flags.help || !command || command === "help") {
+            io.out(HELP);
+            return 0;
+        }
+
+        switch (command) {
+            case "run": return await runCommand(rest, flags, io);
+            case "check": return await checkCommand(rest, flags, io);
+            case "steps": return stepsCommand(flags, io);
+            case "init": return await initCommand(flags, io);
+            case "login": return await loginCommand(flags, io);
+            case "fake": return await fakeCommand(flags, io);
+            case "describe": return await describeCommand(rest, flags, io);
+            case "generate": return await generateCommand(rest, flags, io);
+            case "demo": {
+                const language = flags.lang === "es" ? "es" : "en";
+
+                return await runCommand(rest.length ? rest : [path.join(packageRoot, "examples", "scenarios", language)], { ...flags, lang: language, "no-junit": !flags.junit }, io, true);
+            }
+            case "mcp": {
+                const { serveMcp } = await import("../mcp/server.js");
+
+                await serveMcp();
+                return 0;
+            }
+            default:
+                throw new UsageError(`Unknown command "${command}".`);
+        }
+    }
+    catch (e) {
+        if (e instanceof UsageError) {
+            io.err(`${e.message}\nRun "d365-test --help" for usage.`);
+            return 2;
+        }
+
+        io.err(e instanceof Error ? e.message : String(e));
+        return 1;
+    }
+};
+
+if (require.main === module) {
+    void main(process.argv.slice(2)).then(code => {
+        process.exitCode = code;
+    });
+}

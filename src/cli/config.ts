@@ -1,0 +1,125 @@
+import { existsSync, readFileSync } from "node:fs";
+import * as path from "node:path";
+import type { BrowserName } from "../xrm/XrmUITest";
+
+export const CONFIG_FILE = "d365-test.config.json";
+
+/**
+ * Settings of the d365-test command line. They are read from d365-test.config.json, from environment variables (also from a .env file)
+ * and from command line flags, the later ones winning.
+ */
+export interface D365TestConfig {
+    /** URL of the environment, e.g. https://contoso.crm4.dynamics.com. Environment variable: D365_UI_TEST_URL */
+    url?: string;
+    /** Name, unique name or id of the app to open. Environment variable: D365_UI_TEST_APP */
+    app?: string;
+    /** User for signing in. Environment variable: D365_UI_TEST_USERNAME */
+    userName?: string;
+    /** Password. Only read from the environment variable D365_UI_TEST_PASSWORD, never store it in the config file. */
+    password?: string;
+    /** TOTP secret of the user, if MFA is enforced. Only read from the environment variable D365_UI_TEST_MFA_SECRET. */
+    mfaSecret?: string;
+    /** [chromium] chromium, firefox or webkit */
+    browser?: BrowserName;
+    /** Browser channel, e.g. msedge or chrome, for using the installed browser */
+    channel?: string;
+    /** [true] Run without showing the browser. Environment variable: D365_UI_TEST_HEADLESS */
+    headless?: boolean;
+    /** Slows every browser action down by this many milliseconds, for watching what happens */
+    slowMo?: number;
+    /** [scenarios] Files or folders with scenarios (*.d365.md) */
+    scenarios?: Array<string>;
+    /** [reports] Folder for screenshots and reports */
+    artifactsDir?: string;
+    /** [reports/junit_d365.xml] JUnit report file. Set to false for writing none. */
+    junit?: string | false;
+    /** [.auth/d365.json] File with the saved sign in session, see "d365-test login" */
+    session?: string;
+    /** [60000] Timeout for navigation and for D365 becoming idle, in ms */
+    timeout?: number;
+    /** [2000] Time to wait after navigations for scripts to settle, in ms */
+    settleTime?: number;
+    /** [5000] How long checks wait for the expected state, in ms */
+    assertTimeout?: number;
+    /** [en] Language for messages which have a translation, and of the example files */
+    language?: "en" | "es";
+    /** Size of the browser window */
+    viewport?: { width: number; height: number };
+    /** Variables which are available in every scenario as {{name}} */
+    variables?: Record<string, unknown>;
+}
+
+type Defaulted = "browser" | "headless" | "scenarios" | "artifactsDir" | "session" | "timeout" | "settleTime" | "assertTimeout" | "language" | "viewport";
+
+export type ResolvedConfig = D365TestConfig & Required<Pick<D365TestConfig, Defaulted>>;
+
+export const DEFAULT_CONFIG: Required<Pick<D365TestConfig, Defaulted>> = {
+    browser: "chromium",
+    headless: true,
+    scenarios: ["scenarios"],
+    artifactsDir: "reports",
+    session: path.join(".auth", "d365.json"),
+    timeout: 60_000,
+    settleTime: 2000,
+    assertTimeout: 5000,
+    language: "en",
+    viewport: { width: 1600, height: 900 }
+};
+
+const parseBoolean = (value: string | undefined): boolean | undefined => {
+    if (value === undefined || value === "") {
+        return undefined;
+    }
+
+    return !["false", "0", "no", "off"].includes(value.toLowerCase());
+};
+
+const defined = <T extends object>(values: T): Partial<T> => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as Partial<T>;
+
+/**
+ * Loads the .env file of the working directory, if there is one. Variables which are already set win.
+ */
+export const loadEnvFile = (directory = process.cwd()): boolean => {
+    const file = path.join(directory, ".env");
+
+    if (!existsSync(file)) {
+        return false;
+    }
+
+    process.loadEnvFile(file);
+    return true;
+};
+
+export const readConfigFile = (file: string): D365TestConfig => {
+    try {
+        return JSON.parse(readFileSync(file, "utf8")) as D365TestConfig;
+    }
+    catch (e) {
+        throw new Error(`The config file ${file} can't be read: ${(e as Error).message}`, { cause: e });
+    }
+};
+
+/**
+ * Merges defaults, config file, environment variables and command line flags
+ *
+ * @param flags Settings from the command line
+ * @param configFile Path of the config file. If left out, d365-test.config.json of the working directory is used when it exists.
+ */
+export const resolveConfig = (flags: D365TestConfig = {}, configFile?: string): ResolvedConfig => {
+    loadEnvFile();
+
+    const file = configFile ?? (existsSync(CONFIG_FILE) ? CONFIG_FILE : undefined);
+    const fromFile = file ? readConfigFile(file) : {};
+    const env = process.env;
+
+    const fromEnv: D365TestConfig = defined({
+        url: env.D365_UI_TEST_URL || undefined,
+        app: env.D365_UI_TEST_APP || undefined,
+        userName: env.D365_UI_TEST_USERNAME || undefined,
+        password: env.D365_UI_TEST_PASSWORD || undefined,
+        mfaSecret: env.D365_UI_TEST_MFA_SECRET || undefined,
+        headless: parseBoolean(env.D365_UI_TEST_HEADLESS)
+    });
+
+    return { ...DEFAULT_CONFIG, ...defined(fromFile), ...fromEnv, ...defined(flags) };
+};

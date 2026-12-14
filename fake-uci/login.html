@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Sign in to your account (fake)</title>
+    <link rel="stylesheet" href="/fake-uci.css">
+</head>
+<body>
+    <!-- Mimics the ids and names of the Microsoft Entra ID sign in page, so the login logic can be tested offline -->
+    <div class="login" id="lightbox">
+        <div id="view-picker" hidden>
+            <h1>Pick an account</h1>
+            <div class="tile" data-test-id="someone.else@example.com">someone.else@example.com</div>
+            <div class="tile" id="otherTile"><span id="otherTileText">Use another account</span></div>
+        </div>
+
+        <div id="view-username" hidden>
+            <h1>Sign in</h1>
+            <input type="email" name="loginfmt" id="i0116" placeholder="Email, phone, or Skype" autocomplete="off">
+            <div class="error" id="usernameError" hidden></div>
+            <div class="buttons"><button class="primary" id="idSIButton9" data-step="username">Next</button></div>
+        </div>
+
+        <div id="view-password" hidden>
+            <h1>Enter password</h1>
+            <input type="password" name="passwd" id="i0118" placeholder="Password" autocomplete="off">
+            <div class="error" id="passwordError" hidden></div>
+            <div class="buttons"><button class="primary" data-step="password">Sign in</button></div>
+        </div>
+
+        <div id="view-mfa-push" hidden>
+            <h1>Approve sign in request</h1>
+            <p>Open your Authenticator app and approve the request.</p>
+            <a href="#" id="signInAnotherWay">I can't use my Microsoft Authenticator app right now</a>
+        </div>
+
+        <div id="view-mfa-methods" hidden>
+            <h1>Verify your identity</h1>
+            <div class="tile" data-value="PhoneAppOTP">Use a verification code</div>
+            <div class="tile" data-value="PhoneAppNotification">Approve a request on my Microsoft Authenticator app</div>
+        </div>
+
+        <div id="view-otp" hidden>
+            <h1>Enter code</h1>
+            <input type="tel" name="otc" id="idTxtBx_SAOTCC_OTC" placeholder="Code" autocomplete="off">
+            <div class="error" id="idSpan_SAOTCC_Error_OTC" hidden></div>
+            <div class="buttons"><button class="primary" id="idSubmit_SAOTCC_Continue" data-step="otp">Verify</button></div>
+        </div>
+
+        <div id="view-kmsi" hidden>
+            <h1>Stay signed in?</h1>
+            <p id="KmsiDescription">Do this to reduce the number of times you are asked to sign in.</p>
+            <div class="buttons">
+                <button id="idBtn_Back" data-kmsi="no">No</button>
+                <button class="primary" data-testid="primaryButton" data-kmsi="yes">Yes</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            const options = /*__CONFIG__*/{};
+            const state = { userName: "", password: "", otc: "" };
+            const views = Array.from(document.querySelectorAll("[id^='view-']"));
+
+            // Real sign in pages take a moment to switch between their steps
+            const show = (name) => setTimeout(() => views.forEach(v => { v.hidden = v.id !== `view-${name}`; }), options.transitionDelay ?? 150);
+
+            const verify = async (step) => {
+                const response = await fetch("/login/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step, ...state }) });
+                return response.json();
+            };
+
+            const fail = (id, message) => { const node = document.getElementById(id); node.textContent = message; node.hidden = false; };
+
+            const submit = async (step) => {
+                if (step === "username") {
+                    state.userName = document.querySelector("[name=loginfmt]").value;
+                    const result = await verify("username");
+                    return result.ok ? show("password") : fail("usernameError", result.error);
+                }
+
+                if (step === "password") {
+                    state.password = document.querySelector("[name=passwd]").value;
+                    const result = await verify("password");
+                    if (!result.ok) { return fail("passwordError", result.error); }
+                    return go(result.next);
+                }
+
+                if (step === "otp") {
+                    state.otc = document.querySelector("[name=otc]").value;
+                    const result = await verify("otp");
+                    return result.ok ? go(result.next) : fail("idSpan_SAOTCC_Error_OTC", result.error);
+                }
+            };
+
+            const go = (next) => next === "complete" ? complete(false) : show(next);
+
+            async function complete(staySignedIn) {
+                await fetch("/login/complete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...state, staySignedIn }) });
+                location.href = new URLSearchParams(location.search).get("redirect") || "/main.aspx";
+            }
+
+            document.querySelectorAll("[data-step]").forEach(button => button.addEventListener("click", () => void submit(button.dataset.step)));
+            document.querySelectorAll("input").forEach(input => input.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") { void submit(input.closest("[id^='view-']").querySelector("[data-step]").dataset.step); }
+            }));
+            document.querySelectorAll("[data-kmsi]").forEach(button => button.addEventListener("click", () => void complete(button.dataset.kmsi === "yes")));
+            document.getElementById("otherTile").addEventListener("click", () => show("username"));
+            document.getElementById("signInAnotherWay").addEventListener("click", (e) => { e.preventDefault(); show("mfa-methods"); });
+            document.querySelector("[data-value='PhoneAppOTP']").addEventListener("click", () => show("otp"));
+
+            show(options.accountPicker ? "picker" : "username");
+        })();
+    </script>
+</body>
+</html>

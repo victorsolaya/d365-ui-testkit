@@ -14,6 +14,13 @@ export interface TestSettings {
     settleTime?: number;
 
     /**
+     * Interval in milliseconds for polling the idle state of the page
+     *
+     * @default 200
+     */
+    pollInterval?: number;
+
+    /**
      * Debug mode prints more information on what is going on
      *
      * @default false
@@ -24,4 +31,11 @@ export interface TestSettings {
      * If performance mode is enabled, &perf=true is added into the Dynamics URL, for showing the MS performance overlay on all pages
      */
     performanceMode?: boolean;
+
+    /**
+     * How often logging in is retried if it fails due to timeouts or network errors. Wrong credentials are never retried.
+     *
+     * @default 3
+     */
+    loginRetries?: number;
 }

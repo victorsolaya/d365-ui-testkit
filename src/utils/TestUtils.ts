@@ -1,7 +1,31 @@
-import * as fs from "fs";
-import * as path from "path";
-import * as playwright from "playwright";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type * as playwright from "playwright";
+import { sleep } from "../domain/SharedLogic";
+import { generateTotp, TotpOptions } from "./Totp";
 
+class InflightRequests {
+    private readonly _requests = new Set<playwright.Request>();
+
+    constructor(private readonly _page: playwright.Page) {
+        this._page.on("request", this._onStarted);
+        this._page.on("requestfinished", this._onFinished);
+        this._page.on("requestfailed", this._onFinished);
+    }
+
+    private readonly _onStarted = (request: playwright.Request) => { this._requests.add(request); };
+    private readonly _onFinished = (request: playwright.Request) => { this._requests.delete(request); };
+
+    inflightRequests() { return Array.from(this._requests); }
+
+    dispose() {
+        this._page.off("request", this._onStarted);
+        this._page.off("requestfinished", this._onFinished);
+        this._page.off("requestfailed", this._onFinished);
+    }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-namespace
 export namespace TestUtils {
     /**
      * Clear all files in a folder (or matching a specified file ending)
@@ -10,128 +34,111 @@ export namespace TestUtils {
      * @param fileEndings Endings which determine which files to delete. Leave empty to delete all. @default undefined
      * @param createIfNotFound Create folder if not found. @default false
      */
-    export const clearFiles = async (pathName: string, fileEndings: Array<string> = undefined, createIfNotFound = false): Promise<void> => {
-        const exists = await new Promise((resolve, reject) => fs.exists(pathName, (exists) => resolve(exists)));
+    export const clearFiles = async (pathName: string, fileEndings?: Array<string>, createIfNotFound = false): Promise<void> => {
+        if (!fs.existsSync(pathName)) {
+            if (createIfNotFound) {
+                await fs.promises.mkdir(pathName, { recursive: true });
+            }
 
-        if (!exists && createIfNotFound) {
-            fs.mkdirSync(pathName);
+            return;
         }
 
-        return new Promise((resolve, reject) => fs.readdir(pathName, (err, files) => err ? reject(err) : resolve(files.filter(f => !fileEndings || fileEndings.some(e => f.endsWith(e))).forEach(f => fs.unlinkSync(path.resolve(pathName, f))))));
+        const entries = await fs.promises.readdir(pathName, { withFileTypes: true });
+
+        await Promise.all(entries
+            .filter(e => e.isFile())
+            .filter(e => !fileEndings || fileEndings.some(ending => e.name.endsWith(ending)))
+            .map(e => fs.promises.unlink(path.resolve(pathName, e.name)))
+        );
     };
 
     /**
      * Take screenshots on function failure. Useful for taking screenshots for failed tests. Will rethrow the error.
      *
-     * @param page Page object of current playwright session
+     * @param pageGetter Function returning the page object of the current playwright session
      * @param filePath Path where the screenshot should be saved on failure. Has to include file ending such as .png.
      * @param func Your actual test
      * @example
-     * test("Open UCI", takeScreenShotOnFailure("OpenUCI", async () => {
+     * test("Open UCI", TestUtils.takeScreenShotOnFailure(() => page, "./reports/openUci.png", async () => {
      *     return xrmTest.Navigation.openAppById("default365");
      * }));
      */
-    export const takeScreenShotOnFailure = (pageGetter: () => playwright.Page, filePath: string, func: () => void | Promise<void>): any => {
+    export const takeScreenShotOnFailure = (pageGetter: () => playwright.Page | undefined, filePath: string, func: () => void | Promise<void>): (() => Promise<void>) => {
         return async () => {
             try {
-                await Promise.resolve(func());
+                await func();
             }
             catch (e) {
-                const page = pageGetter();
+                // Page can be undefined in case playwright fails to start. Accessing it to take a screenshot would fail and overwrite the root exception
+                try {
+                    const page = pageGetter();
 
-                // Page can be null in case playwright fails to start. Accessing it to take a screenshot would fail and overwrite the root exception
-                if (page) {
-                    const dirName = path.dirname(filePath);
-                    const folderExists = fs.existsSync(dirName);
-
-                    if (!folderExists) {
-                        fs.mkdirSync(dirName);
+                    if (page && !page.isClosed()) {
+                        await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+                        console.log("Saving error screenshot to " + filePath);
+                        await page.screenshot({ path: filePath });
                     }
-
-                    console.log("Saving error screenshot to " + filePath);
-
-                    await page.screenshot({ path: filePath });
+                }
+                catch (screenshotError) {
+                    console.log(`Failed to save error screenshot: ${(screenshotError as Error)?.message}`);
                 }
 
-                throw(e);
+                throw e;
             }
         };
-    };
-
-    const checkForFileInternal = async (page: playwright.Page, pathName: string, fileEndings: Array<string>, sleepTime: number, numberOfTries: number, tries = 0): Promise<boolean> => {
-        if (tries >= numberOfTries) {
-            return Promise.reject(`Tried ${numberOfTries} times, aborting`);
-        }
-
-        const found = await new Promise((resolve, reject) => fs.readdir(pathName, (err, files) => err ? reject(err) : resolve(files.some(f => fileEndings.some(e => f.endsWith(e))))));
-
-        if (found) {
-            return true;
-        }
-
-        await page.waitForTimeout(sleepTime);
-        return checkForFileInternal(page, pathName, fileEndings, sleepTime, numberOfTries, ++tries);
     };
 
     /**
      * Checks for a file to exist. Useful for validating if playwright downloads succeeded.
      *
-     * @param page playwright page object for current session
+     * @param page playwright page object for current session. Not needed anymore, pass undefined if you have none at hand.
      * @param pathName Folder path to search
      * @param fileEndings File ending to search for. Can be full name as well
      * @param sleepTime [500] Time to wait between checks
      * @param numberOfTries [10] Number of tries to do
      */
-    export const checkForFile = async (page: playwright.Page, pathName: string, fileEndings: Array<string>, sleepTime = 500, numberOfTries = 10): Promise<boolean> => {
-        return checkForFileInternal(page, pathName, fileEndings, sleepTime, numberOfTries);
+    export const checkForFile = async (page: playwright.Page | undefined, pathName: string, fileEndings: Array<string>, sleepTime = 500, numberOfTries = 10): Promise<boolean> => {
+        for (let tries = 0; tries < numberOfTries; tries++) {
+            const files = fs.existsSync(pathName) ? await fs.promises.readdir(pathName) : [];
+
+            if (files.some(f => fileEndings.some(e => f.endsWith(e)))) {
+                return true;
+            }
+
+            await sleep(sleepTime);
+        }
+
+        throw new Error(`Tried ${numberOfTries} times to find a file ending with ${fileEndings.join(", ")} in ${pathName}, aborting`);
     };
-
-    class InflightRequests {
-        _page: playwright.Page;
-        _requests: Set<Request>;
-
-        constructor(page: playwright.Page) {
-          this._page = page;
-          this._requests = new Set();
-          this._onStarted = this._onStarted.bind(this);
-          this._onFinished = this._onFinished.bind(this);
-          this._page.on("request", this._onStarted);
-          this._page.on("requestfinished", this._onFinished);
-          this._page.on("requestfailed", this._onFinished);
-        }
-
-        _onStarted(request: any) { this._requests.add(request); }
-        _onFinished(request: any) { this._requests.delete(request); }
-
-        inflightRequests() { return Array.from(this._requests); }
-
-        dispose() {
-          this._page.removeListener("request", this._onStarted);
-          this._page.removeListener("requestfinished", this._onFinished);
-          this._page.removeListener("requestfailed", this._onFinished);
-        }
-    }
 
     /**
      * If you come across network timeouts when using this library, you can use this function for finding out which requests were causing this.
      *
      * @param page The page object for the current session
      * @param func The function call that causes the navigation timeout
-     * @example await trackTimedOutRequest(page, () => xrmTest.Navigation.openAppById("d365default"));
+     * @example await TestUtils.trackTimedOutRequest(page, () => xrmTest.Navigation.openAppById("d365default"));
      */
-    export const trackTimedOutRequest = async (page: playwright.Page, func: () => void | Promise<void>) => {
+    export const trackTimedOutRequest = async <T>(page: playwright.Page, func: () => T | Promise<T>): Promise<T> => {
         const tracker = new InflightRequests(page);
 
         try {
-            await Promise.resolve(func());
+            return await func();
         }
         catch (e) {
-            console.log("Navigation failed: " + e.message);
-            const inflight = tracker.inflightRequests();
-            console.log(inflight.map((request: any) => "  " + request.url()).join("\n"));
-            tracker.dispose();
+            console.log("Navigation failed: " + (e as Error)?.message);
+            console.log(tracker.inflightRequests().map(request => "  " + request.url()).join("\n"));
 
-            throw(e);
+            throw e;
+        }
+        finally {
+            tracker.dispose();
         }
     };
+
+    /**
+     * Generates the current one time password for an authenticator secret. This is what D365-UI-Test uses for MFA logins.
+     *
+     * @param secret Base32 secret of the authenticator registration
+     */
+    export const generateOtp = (secret: string, options?: TotpOptions): string => generateTotp(secret, options);
 }

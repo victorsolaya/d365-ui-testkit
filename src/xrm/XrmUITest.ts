@@ -10,93 +10,53 @@ import { Form } from "./Form";
 import { Button } from "./Button";
 import { Tab } from "./Tab";
 import { TestSettings } from "../domain/TestSettings";
-import * as speakeasy from "speakeasy";
-import { D365Selectors } from "../domain/D365Selectors";
 import { Section } from "./Section";
-import { isPageElement } from "../domain/SharedLogic";
+import { sleep } from "../domain/SharedLogic";
 import { WebApi } from "./WebApi";
+import { Metadata } from "./Metadata";
+import { LoginError, OpenProperties, performLogin } from "./Login";
+
+import type { NaturalRunner } from "../natural/runner";
+
+export { OpenProperties, LoginError } from "./Login";
+
+export type BrowserName = "chromium" | "firefox" | "webkit";
 
 /**
- * Parameters for opening Dynamics
+ * Settings after applying the defaults
  */
-export interface OpenProperties {
-    /**
-     * ID of the Dynamics app to open after login
-     */
-    appId?: string;
-
-    /**
-     * Username / email to use for logging in. If left out, it is assumed that CRM does not need explicit authentication (i.e. SSO)
-     */
-    userName?: string;
-
-    /**
-     * Password to use for logging in. If left out, SSO is assumed.
-     */
-    password?: string;
-
-    /**
-     * CSS selector for typing user name / email on login page. Needed for custom authentication pages of ADFS only.
-     */
-    userNameFieldSelector?: string;
-
-    /**
-     * CSS selector for typing password on login page. Needed for custom authentication pages of ADFS only.
-     */
-    passwordFieldSelector?: string;
-
-    /**
-     * Secret which you generated for using MFA. Only needed if you actually use MFA
-     */
-    mfaSecret?: string;
-
-    /**
-     * Enter css selector for mfaInput, if you use a non MS default MFA provider. If none provided, we will try finding the MS token input
-     */
-    mfaFieldSelector?: string;
-
-    /**
-     * If you use a non MS MFA provider and need to switch a toggle first before being able to insert token, specify the toggle field selector that has to be clicked before entering the MFA token here
-     */
-    mfaToggleFieldSelector?: string;
-}
+export type ResolvedTestSettings = TestSettings & Required<Pick<TestSettings, "timeout" | "settleTime" | "pollInterval" | "loginRetries">>;
 
 /**
  * Main class for testing in D365
  */
 export class XrmUiTest {
-    private _browser: playwright.Browser;
-    private _context: playwright.BrowserContext;
+    private _browser?: playwright.Browser;
+    private _context?: playwright.BrowserContext;
+    private _page?: playwright.Page;
+    private _ownsBrowser = false;
 
-    private _page: playwright.Page;
-    private _crmUrl: string;
-    private _appId: string;
+    private _crmUrl?: string;
+    private _appId?: string;
 
-    private _navigation: Navigation;
-    private _entity: Entity;
-    private _dialog: Dialog;
-    private _control: Control;
-    private _attribute: Attribute;
-    private _form: Form;
-    private _grid: Grid;
-    private _subGrid: SubGrid;
-    private _button: Button;
-    private _tab: Tab;
-    private _section: Section;
-    private _webApi: WebApi;
-
-    /**
-     * Construct a new instance of XrmUiTest
-     * @param settings Define certain behaviour settings optionally. If not passed, defaults will be used
-     */
-    constructor(settings?: TestSettings) {
-        this.settings = settings;
-    }
+    private _navigation?: Navigation;
+    private _entity?: Entity;
+    private _dialog?: Dialog;
+    private _control?: Control;
+    private _attribute?: Attribute;
+    private _form?: Form;
+    private _grid?: Grid;
+    private _subGrid?: SubGrid;
+    private _button?: Button;
+    private _tab?: Tab;
+    private _section?: Section;
+    private _webApi?: WebApi;
+    private _metadata?: Metadata;
 
     /**
      * Settings for D365-UI-Test behavior
      */
-    private _settings: TestSettings = {
+    private _settings: ResolvedTestSettings = {
         /**
          * Default navigation timeout to use on operations
          *
@@ -108,45 +68,77 @@ export class XrmUiTest {
          * Default settle time to use for waiting until an idle page becomes settled
          * @default 2000 (2 seconds)
          */
-        settleTime: 2 * 1000
+        settleTime: 2 * 1000,
+
+        pollInterval: 200,
+
+        loginRetries: 3
     };
+
+    /**
+     * Construct a new instance of XrmUiTest
+     * @param settings Define certain behaviour settings optionally. If not passed, defaults will be used
+     */
+    constructor(settings?: TestSettings) {
+        if (settings) {
+            this.settings = settings;
+        }
+    }
+
+    /**
+     * Creates an instance which uses a page you already have, e.g. the `page` fixture of Playwright Test.
+     *
+     * @param page Page to run D365 in
+     * @param settings Define certain behaviour settings optionally
+     * @example const xrmTest = XrmUiTest.fromPage(page);
+     */
+    static fromPage(page: playwright.Page, settings?: TestSettings): XrmUiTest {
+        return new XrmUiTest(settings).attach(page);
+    }
 
     /**
      * Default settings for various actions such as navigation
      */
-    get settings() {
+    get settings(): ResolvedTestSettings {
         return this._settings;
     }
 
     /**
      * Update settings
      */
-    set settings(value: TestSettings) {
+    set settings(value: TestSettings | undefined) {
         if (!value) {
             return;
         }
 
-        this._settings = { ...this._settings, ...value };
+        // Explicit undefined values must not overwrite our defaults
+        const defined = Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined));
+
+        this._settings = { ...this._settings, ...defined };
     }
 
     /**
      * Gets the browser object that was generated when launching playwright
      */
     get browser() {
-        return this._browser;
+        return this._browser as playwright.Browser;
     }
 
     /**
      * Gets the browser context object
      */
     get context() {
-        return this._context;
+        return this._context as playwright.BrowserContext;
     }
 
     /**
      * Gets the page object that was generated when connecting to D365
      */
-    get page() {
+    get page(): playwright.Page {
+        if (!this._page) {
+            throw new Error("There is no browser page yet. Call 'launch' first, or 'attach' to use an existing page.");
+        }
+
         return this._page;
     }
 
@@ -154,128 +146,98 @@ export class XrmUiTest {
      * Gets the D365 base URL
      */
     get crmUrl() {
-        return this._crmUrl;
+        return this._crmUrl as string;
     }
 
     /**
      * Gets the subfunctions for navigating in D365
      */
     get Navigation() {
-        if (!this._navigation) {
-            this._navigation = new Navigation(this);
-        }
-
-        return this._navigation;
+        return this._navigation ??= new Navigation(this);
     }
 
     /**
      * Gets the subfunctions for using ribbon buttons in D365
      */
     get Button() {
-        if (!this._button) {
-            this._button = new Button(this);
-        }
-
-        return this._button;
+        return this._button ??= new Button(this);
     }
 
     /**
      * Gets the subfunctions for interacting with the record in D365
      */
     get Entity() {
-        if (!this._entity) {
-            this._entity = new Entity(this);
-        }
-
-        return this._entity;
+        return this._entity ??= new Entity(this);
     }
 
     /**
      * Gets the subfunctions for interacting with attributes in D365, for example getting or setting values
      */
     get Attribute() {
-        if (!this._attribute) {
-            this._attribute = new Attribute(this);
-        }
-
-        return this._attribute;
+        return this._attribute ??= new Attribute(this);
     }
 
     /**
      * Gets the subfunctions for interacting with controls in D365, for example getting visibility or disable states
      */
     get Control() {
-        if (!this._control) {
-            this._control = new Control(this);
-        }
-
-        return this._control;
+        return this._control ??= new Control(this);
     }
 
     /**
-     * Gets the subfunctions for interacting with dialogs in D365, for example duplicate detection dialogs
+     * Gets the subfunctions for interacting with dialogs in D365, for example confirm dialogs
      */
     get Dialog() {
-        if (!this._dialog) {
-            this._dialog = new Dialog(this);
-        }
-
-        return this._dialog;
+        return this._dialog ??= new Dialog(this);
     }
 
     /**
      * Gets the subfunctions for interacting with forms in D365, for example opening different forms
      */
     get Form() {
-        if (!this._form) {
-            this._form = new Form(this);
-        }
-
-        return this._form;
+        return this._form ??= new Form(this);
     }
 
     /**
      * Gets the subfunctions for interacting with grids / entity lists in D365, for example opening specific records
      */
     get Grid() {
-        if (!this._grid) {
-            this._grid = new Grid(this);
-        }
-
-        return this._grid;
+        return this._grid ??= new Grid(this);
     }
 
     /**
      * Gets the subfunctions for interacting with subgrids in D365, for example refreshing or opening specific records
      */
     get SubGrid() {
-        if (!this._subGrid) {
-            this._subGrid = new SubGrid(this);
-        }
-
-        return this._subGrid;
+        return this._subGrid ??= new SubGrid(this);
     }
 
     /**
      * Gets the subfunctions for interacting with tabs in D365, for example to open one
      */
     get Tab() {
-        if (!this._tab) {
-            this._tab = new Tab(this);
-        }
-
-        return this._tab;
+        return this._tab ??= new Tab(this);
     }
 
     /**
      * Gets the subfunctions for interacting with sections in D365, for example getting its visibility state
      */
     get Section() {
-        if (!this._section) {
-            this._section = new Section(this);
-        }
+        return this._section ??= new Section(this);
+    }
 
-        return this._section;
+    /**
+     * Gets the subfunctions for interacting with the D365 WebApi using Xrm.WebApi
+     */
+    get WebApi() {
+        return this._webApi ??= new WebApi(this);
+    }
+
+    /**
+     * Gets the subfunctions for looking up apps, tables and records by their display names
+     */
+    get Metadata() {
+        return this._metadata ??= new Metadata(this);
     }
 
     /**
@@ -293,200 +255,210 @@ export class XrmUiTest {
     }
 
     /**
-     * Gets the subfunctions for interacting with the D365 WebApi using Xrm.WebApi
-     */
-    get WebApi() {
-        if (!this._webApi) {
-            this._webApi = new WebApi(this);
-        }
-
-        return this._webApi;
-    }
-
-    /**
      * Function for launching a playwright instance
      *
      * @param {string} [browser] [chromium] Decide which browser to launch, options are chromium, firefox or webkit
      * @param {playwright.launchOptions} [launchOptions] Launch options for launching playwright. Will be used for calling playwright.launch.
+     * @param {playwright.BrowserContextOptions} [contextOptions] Options for the browser context, for example `storageState` for reusing a saved session
      * @returns {Array<playwright.Browser, playwright.BrowserContext, playwright.Page>} Started browser instance, browser context and page
-     * @remarks viewport in launchOptions is preset to null for using your clients default resolution. Overwrite viewport to change.
+     * @remarks viewport in contextOptions is preset to null for using your clients default resolution. Overwrite viewport to change.
+     * The environment variables D365_UI_TEST_BROWSER_CHANNEL (e.g. "msedge" for using the installed Edge) and
+     * D365_UI_TEST_BROWSER_PATH (path to a browser executable) are used as defaults when set.
      */
-    launch = async (browser: "chromium" | "firefox" | "webkit" = "chromium",
+    launch = async (browser: BrowserName = "chromium",
         launchOptions?: playwright.LaunchOptions,
-        contextOptions?: playwright.BrowserContextOptions,
+        contextOptions?: playwright.BrowserContextOptions
     ): Promise<[playwright.Browser, playwright.BrowserContext, playwright.Page]> => {
-        this._browser = await playwright[browser].launch(launchOptions);
-        // tslint:disable-next-line:no-null-keyword
+        const channel = process.env.D365_UI_TEST_BROWSER_CHANNEL;
+        const executablePath = process.env.D365_UI_TEST_BROWSER_PATH;
+
+        this._browser = await playwright[browser].launch({
+            ...(channel ? { channel } : {}),
+            ...(executablePath ? { executablePath } : {}),
+            ...launchOptions
+        });
+
         this._context = await this._browser.newContext({ viewport: null, ...contextOptions });
         this._page = await this._context.newPage();
+        this._ownsBrowser = true;
 
         return [this._browser, this._context, this._page];
-    }
+    };
+
+    /**
+     * Use an existing page instead of launching a browser. This is how you combine D365-UI-Test with Playwright Test.
+     *
+     * @param page The page to use for all further actions
+     * @returns This instance, for chaining
+     */
+    attach = (page: playwright.Page): this => {
+        this._page = page;
+        this._context = page.context();
+        this._browser = this._context.browser() ?? undefined;
+        this._ownsBrowser = false;
+
+        return this;
+    };
+
+    /**
+     * Checks whether the UCI is loaded and currently has no pending operations
+     */
+    isIdle = async (): Promise<boolean> => {
+        try {
+            return await this.page.evaluate(() => (window as any).UCWorkBlockTracker?.isAppIdle?.() === true);
+        }
+        catch {
+            // The execution context is destroyed while navigating, which simply means that we are busy
+            return false;
+        }
+    };
 
     /**
      * Waits for all pending UCI operations to settle
+     *
+     * @param timeout Time in ms after which waiting is aborted. Defaults to the timeout of the settings.
      */
-    waitForIdleness = async () => {
-        // Wait for the page to become idle
-        const firstIdlenessTime = await this.waitForIdlenessInternal();
-        let secondIdlenessTime = firstIdlenessTime;
+    waitForIdleness = async (timeout = this.settings.timeout): Promise<void> => {
+        const deadline = Date.now() + timeout;
+        let idleSince: number | undefined;
 
-        this.logIfDebug(`Page became idle at: ${firstIdlenessTime}`);
+        for (;;) {
+            const isIdle = await this.isIdle();
+            const now = Date.now();
 
-        do {
-            // Sleep some time
-            await new Promise((resolve, reject) => setTimeout(resolve, 200));
-
-            // Check the current idle state and remember the timestamp of this check
-            const [isIdle, idleTime] = await this.checkIdlenessInternal();
-
-            // If the page is still idle, we just set the latest time
             if (isIdle) {
-                this.logIfDebug(`Page still idle at: ${secondIdlenessTime}`);
-                secondIdlenessTime = idleTime;
+                idleSince ??= now;
+
+                if (now - idleSince >= this.settings.settleTime) {
+                    this.logIfDebug(`Page has been idle for ${now - idleSince} ms, resolving`);
+                    return;
+                }
             }
-            // Otherwise the page was busy and we want to wait for the settle time again
             else {
-                this.logIfDebug("Page became busy again, resetting first settle time");
-                await this.waitForIdleness();
+                if (idleSince !== undefined) {
+                    this.logIfDebug("Page became busy again, resetting settle time");
+                }
+
+                idleSince = undefined;
             }
-        } while ((secondIdlenessTime - firstIdlenessTime) < this.settings.settleTime);
 
-        this.logIfDebug(`Page has been idle for ${secondIdlenessTime - firstIdlenessTime} ms, resolving`);
-    }
+            if (now >= deadline) {
+                throw new Error(`Timed out after ${timeout}ms while waiting for D365 to become idle. Current URL: ${this.page.url()}`);
+            }
 
+            await sleep(this.settings.pollInterval);
+        }
+    };
+
+    /**
+     * Builds the URL for opening D365, optionally in a specific app
+     */
     buildUrl = (url: string, appId?: string) => {
-        return `${url}/main.aspx?forceUCI=1${(appId ? `&appid=${appId}` : "")}${(this.settings.performanceMode ? `&perf=true` : "")}`;
+        const baseUrl = url.replace(/\/+$/, "").replace(/\/main\.aspx.*$/i, "");
+
+        return `${baseUrl}/main.aspx?forceUCI=1${(appId ? `&appid=${appId}` : "")}${(this.settings.performanceMode ? "&perf=true" : "")}`;
     };
 
     /**
      * Opens your D365 organization and logs you in
      *
      * @param { String } url Url of your D365 organization
-     * @param { Object } extendedProperties Options for logging in. User name and password are required. If you have a custom authentication page, you should pass userNameFieldSelector if user name has to be reentered and passwordFieldSelector for password entry. These are css selectors for the inputs.
+     * @param { Object } extendedProperties Options for logging in. Pass user name and password for logging in explicitly, add mfaSecret if MFA is required. If you launched with a saved session (storageState) or use SSO, nothing has to be passed. If you have a custom authentication page, you should pass userNameFieldSelector if user name has to be reentered and passwordFieldSelector for password entry. These are css selectors for the inputs.
      * @returns {void} Resolves as soon as D365 is logged in and open
      */
-    open = async (url: string, extendedProperties: OpenProperties) => {
-        const openInternal = async (retryCount = 0): Promise<any> => {
+    open = async (url: string, extendedProperties: OpenProperties = {}): Promise<void> => {
+        if (!url) {
+            throw new Error("No D365 url was passed. Pass the url of your organization, e.g. https://yourorg.crm4.dynamics.com");
+        }
+
+        this._crmUrl = url.replace(/\/+$/, "").replace(/\/main\.aspx.*$/i, "");
+        this._appId = extendedProperties.appId;
+
+        const navigationUrl = this.buildUrl(this._crmUrl, this._appId);
+        const retries = Math.max(0, this.settings.loginRetries);
+
+        for (let attempt = 0; ; attempt++) {
             try {
-                this._crmUrl = url;
-                this._appId = extendedProperties.appId;
+                await this.page.goto(navigationUrl, { waitUntil: "load", timeout: this.settings.timeout });
 
-                const navigationUrl = this.buildUrl(url, this._appId);
+                await performLogin({
+                    page: this.page,
+                    properties: extendedProperties,
+                    timeout: this.settings.timeout,
+                    isAppReady: this.isIdle,
+                    log: message => this.logIfDebug(message)
+                });
 
-                await Promise.all([
-                    this.page.goto(navigationUrl, { waitUntil: "load", timeout: this.settings.timeout })
-                ]);
-
-                if (extendedProperties.userName) {
-                    await this.enterUserName(extendedProperties);
-                }
-
-                if (extendedProperties.password) {
-                    await this.enterPassword(extendedProperties);
-                }
-
-                if (extendedProperties.mfaSecret) {
-                    if (extendedProperties.mfaToggleFieldSelector) {
-                        await this.page.click(extendedProperties.mfaToggleFieldSelector, { timeout: this.settings.timeout });
-                        await this.page.waitForTimeout(500);
-                    }
-
-                    const token = speakeasy.totp({ secret: extendedProperties.mfaSecret, encoding: "base32" });
-                    await this.page.type(extendedProperties.mfaFieldSelector ?? D365Selectors.Login.otp, token);
-
-                    await this.page.waitForTimeout(500);
-                    await this.page.keyboard.press("Enter");
-                }
-
-                const result = await Promise.race([
-                    // Either wait for clicking the "dont remember login" button and the UCI becoming idle...
-                    this.page.waitForSelector(D365Selectors.Login.dontRememberLogin, { timeout: this.settings.timeout }),
-                    // ...or for getting signed in directly without having to click "dont remember login"
-                    this.waitForIdleness()
-                ]);
-
-                if (isPageElement(result)) {
-                    await result.click();
-                    await this.waitForIdleness();
-                }
+                await this.waitForIdleness();
+                return;
             }
             catch (e) {
-                if (retryCount < 3) {
-                    const waitTime = 5000 * (retryCount + 1);
-
-                    console.log(`Failed to log in, waiting ${waitTime}ms and retrying. Try number ${(retryCount + 1)}`);
-
-                    await this.page.waitForTimeout(waitTime);
-                    return openInternal(retryCount + 1);
+                // Wrong credentials won't get better by retrying, but might lock the account
+                if (e instanceof LoginError || attempt >= retries) {
+                    throw e;
                 }
 
-                throw e;
-            }
-        };
+                const waitTime = 5000 * (attempt + 1);
 
-        return openInternal();
-    }
+                console.log(`Failed to log in (${(e as Error)?.message}), waiting ${waitTime}ms and retrying. Try number ${attempt + 1}`);
+                await sleep(waitTime);
+            }
+        }
+    };
 
     /**
-     * Closes the playwright browser session
+     * Saves the current session (cookies and local storage) to a file. Pass the file as `storageState` in the context options of `launch`
+     * for skipping the login in further runs.
+     *
+     * @param path File to save the session to. Treat this file like a password and never commit it.
+     * @example
+     * await xrmTest.saveSession(".auth/d365.json");
+     * // Later on
+     * await xrmTest.launch("chromium", { headless: true }, { storageState: ".auth/d365.json" });
+     * await xrmTest.open(url);
+     */
+    saveSession = async (path: string): Promise<void> => {
+        await this.context.storageState({ path, indexedDB: true });
+    };
+
+    /**
+     * Executes test steps which are written in plain English or Spanish.
+     *
+     * @param steps One step per line, or an array of steps
+     * @example
+     * await xrmTest.runSteps(`
+     *     Open new account form
+     *     Set "Account Name" to "Contoso"
+     *     Save
+     *     Check that "Account Name" is "Contoso"
+     * `);
+     */
+    runSteps = async (steps: string | Array<string>): Promise<void> => {
+        // Loaded on demand, as the natural language engine itself depends on this class
+        const { NaturalRunner } = await import("../natural/runner.js");
+
+        this._naturalRunner ??= new NaturalRunner(this);
+        await this._naturalRunner.runSteps(steps);
+    };
+
+    private _naturalRunner?: NaturalRunner;
+
+    /**
+     * Closes the playwright browser session. If you attached to an existing page, nothing is closed, as it does not belong to us.
      */
     close = async () => {
-        await this.browser.close();
-    }
-
-    private logIfDebug (message: string) {
-        this.settings.debugMode && console.log(message);
-    }
-
-    private async checkIdlenessInternal(): Promise<[boolean, number]> {
-        const isIdle = await this._page.evaluate(
-            () => (window as any).UCWorkBlockTracker && (window as any).UCWorkBlockTracker.isAppIdle(),
-            []
-        );
-
-        return [isIdle, Date.now()];
-    }
-
-    private async waitForIdlenessInternal() {
-        await this._page.waitForFunction(
-            () => (window as any).UCWorkBlockTracker && (window as any).UCWorkBlockTracker.isAppIdle(),
-            [],
-            { timeout: this.settings.timeout, polling: 200 }
-        );
-        return Date.now();
-    }
-
-    private async enterPassword(extendedProperties: OpenProperties): Promise<void> {
-        const result = await Promise.race([
-            this.page.waitForSelector(D365Selectors.Login.password, { timeout: this.settings.timeout }),
-            this.page.waitForNavigation({ waitUntil: "load", timeout: this.settings.timeout })
-        ]);
-
-        // For non online authentification, wait for custom login page to settle
-        if (isPageElement(result)) {
-            await result.fill(extendedProperties.password, { timeout: this.settings.timeout }),
-            await this.page.keyboard.press("Enter");
+        if (this._ownsBrowser && this._browser) {
+            await this._browser.close();
         }
-        else {
-            console.log(`No online auth, handling custom auth. If nothing happens, please specify passwordFieldSelector and optionally userNameFieldSelector.`);
 
-            if (extendedProperties.userNameFieldSelector) {
-                console.log("Waiting for user name field: " + extendedProperties.userNameFieldSelector);
-                await this.page.fill(extendedProperties.userNameFieldSelector, extendedProperties.userName);
-            }
-            if (extendedProperties.passwordFieldSelector) {
-                console.log("Waiting for password field: " + extendedProperties.passwordFieldSelector);
-                await this.page.fill(extendedProperties.passwordFieldSelector, extendedProperties.password);
-                await this.page.press(extendedProperties.passwordFieldSelector, "Enter");
-            }
+        this._browser = undefined;
+        this._context = undefined;
+        this._page = undefined;
+    };
+
+    private logIfDebug(message: string) {
+        if (this.settings.debugMode) {
+            console.log(message);
         }
-    }
-
-    private async enterUserName(extendedProperties: OpenProperties) {
-        await this.page.fill(D365Selectors.Login.userName, extendedProperties.userName);
-        await this.page.waitForTimeout(1000);
-        await this.page.press(D365Selectors.Login.userName, "Enter");
-        return this.page.waitForTimeout(1000);
     }
 }

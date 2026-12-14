@@ -1,0 +1,90 @@
+import type { XrmUiTest } from "../xrm/XrmUITest";
+
+export type StepLanguage = "en" | "es";
+
+/**
+ * A value which was extracted from a step, e.g. the field name or the value to set
+ */
+export interface StepArg {
+    /** The text of the value, with quotes removed and variables replaced */
+    text: string;
+    /** Whether the value was written in quotes. Quoted values are always taken literally. */
+    quoted: boolean;
+    /** If the value consisted of several quoted parts, e.g. "A", "B", these are the parts */
+    items: Array<string>;
+    /** If the value is nothing but a variable, e.g. {{account}}, this is what the variable holds */
+    variable?: unknown;
+}
+
+/**
+ * Table which was attached to a step
+ */
+export interface StepTable {
+    /** First row, if it was followed by a markdown separator row */
+    header?: Array<string>;
+    rows: Array<Array<string>>;
+}
+
+export interface StepContext {
+    /** The D365 session to act on */
+    xrm: XrmUiTest;
+    /** Values which steps remembered, shared between the steps of a scenario */
+    variables: Map<string, unknown>;
+    /** Table of the current step, if any */
+    table?: StepTable;
+    /** How long assertions wait for the expected state before failing, in ms */
+    assertTimeout: number;
+    /** Folder for screenshots and other files which steps produce */
+    artifactsDir?: string;
+    log: (message: string) => void;
+}
+
+export type StepCategory = "navigation" | "fields" | "record" | "buttons" | "subgrids" | "checks" | "data" | "other";
+
+/**
+ * A pattern is a sentence template. It is matched ignoring case and accents.
+ *
+ * - `{name}` takes one word or a quoted text, `{name+}` takes as few words as possible, `{name*}` takes the rest of the sentence,
+ *   `{name!}` only takes quoted text and `{name#}` takes a number
+ * - `(a|b)` are alternatives, `[optional ]` is optional, `~` allows an optional article (the, a, el, la, un, una, ...)
+ *
+ * @example "(open|go to) ~tab {tab+}"
+ */
+export type StepPattern = string | { pattern: string; with: Record<string, string> };
+
+export interface StepDefinition {
+    /** Unique id, e.g. "fields.set" */
+    id: string;
+    category: StepCategory;
+    /** What the step does, in one sentence */
+    description: Record<StepLanguage, string>;
+    /** Sentence templates per language. Both languages can always be used, no matter how the scenario is written. */
+    patterns: Partial<Record<StepLanguage, Array<StepPattern>>>;
+    /** Example sentences for the documentation and for "did you mean" hints */
+    examples: Partial<Record<StepLanguage, Array<string>>>;
+    /** Whether the step needs a table below it */
+    needsTable?: boolean;
+    /** Slots which hold a name instead of a value, e.g. the name of a variable to remember. Variables are not replaced in them. */
+    rawArgs?: Array<string>;
+    run: (context: StepContext, args: Record<string, StepArg>) => Promise<void>;
+}
+
+/**
+ * Thrown if a sentence does not match any step
+ */
+export class UnknownStepError extends Error {
+    constructor(public readonly step: string, public readonly suggestions: Array<string>) {
+        super(`I don't understand the step "${step}".${suggestions.length ? ` Did you mean:\n${suggestions.map(s => `  - ${s}`).join("\n")}` : ""}\nRun "npx d365-test steps" for all supported sentences.`);
+        this.name = "UnknownStepError";
+    }
+}
+
+/**
+ * Thrown if a check of a scenario does not hold
+ */
+export class StepAssertionError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = "StepAssertionError";
+    }
+}

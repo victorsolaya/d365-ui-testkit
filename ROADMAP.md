@@ -1,0 +1,60 @@
+# Roadmap
+
+Where the testkit is heading. The order inside a block is the planned order, nothing here is a promise of a date.
+Ideas and votes are welcome in the [issues](https://github.com/victorsolaya/d365-ui-testkit/issues).
+
+## Now: 2.0 stable
+
+The beta is feature complete. What is missing for dropping the "beta":
+
+- [ ] **Validation against real environments.** Run the example scenarios against a Dynamics 365 Sales trial and a custom model-driven app, in English and Spanish, and fix the selectors which differ (command bar, dialogs, grids, quick create, sign in pages).
+- [ ] **A scheduled "canary" pipeline** which runs a smoke scenario against a real environment every night, so that UI changes by Microsoft are noticed within a day instead of by users.
+- [ ] **Publish to npm** as `d365-ui-testkit` with provenance, so that `npm install d365-ui-testkit` replaces the install from GitHub.
+- [ ] **Credential entry only on trusted hosts**: type the password only on Microsoft sign in hosts, plus a setting for federated identity providers (ADFS, Okta, ...).
+- [ ] Publish the API reference and the tutorials as a documentation site (GitHub Pages).
+
+## Next: 2.1, more of Dynamics 365 in plain language
+
+- [ ] **Business process flows**: "Move to the next stage", "The active stage is Qualify", "Finish the process".
+- [ ] **Views and grids**: switch view, filter and sort columns, search in a list, check the value of a cell, editable grids, select several rows and run a command.
+- [ ] **Lookups like a user**: type into the lookup and pick from the results, "Advanced lookup", check which records a filtered lookup offers.
+- [ ] **Notifications and messages**: form notifications, field notifications, toast and global notifications, error dialogs of plug-ins ("An error with the text ... is shown").
+- [ ] **Timeline and activities**: add a note, a task, a phone call, "The timeline contains ...".
+- [ ] **Security roles in a sentence**: "As Salesperson" runs the scenario with the saved session of another test user. Several users in one scenario for approval processes.
+- [ ] **Scenario outlines**: one scenario, a table of examples, one run per row.
+- [ ] **Asynchronous logic**: "Wait until Status is Approved (up to 2 minutes)" for flows, workflows and asynchronous plug-ins, with polling through the Web API.
+- [ ] **More languages**: German, French and Portuguese sentence patterns. The engine is language independent, each language is a set of patterns.
+- [ ] Quick view forms, form headers, card forms, PCF controls with their own markup (a way to register how a custom control is set and read).
+
+## Next: 2.2, writing tests even faster
+
+- [ ] **Recorder**: `npx d365-test record` opens a browser, you click through the app and the scenario file is written while you do. Based on `Xrm` events instead of raw clicks, so that the result is readable sentences and not selectors.
+- [ ] **Scenario from requirements**: `generate` from a user story or an Azure DevOps work item, including acceptance criteria as scenarios. `generate --from-form` proposes a test suite for a form from its business rules and required fields.
+- [ ] **Self-repair proposals**: when a run fails because a label or an option was renamed, propose the corrected scenario as a diff (opt in, never applied silently, the run still fails).
+- [ ] **VS Code extension**: syntax highlighting, completion of sentences, field names and options, "run scenario" lenses, inline results.
+- [ ] **Interactive mode**: `npx d365-test repl` for trying sentences against an open browser from the terminal.
+- [ ] Watch mode: rerun a scenario whenever its file is saved.
+
+## Later: 3.0, the platform around the tests
+
+- [ ] **HTML report** with screenshots per step, video and Playwright trace, for sharing with people who do not open a pipeline.
+- [ ] **Test data builders**: declarative fixtures ("an account with three contacts and an open opportunity") which are created through the Web API and removed afterwards, including many-to-many relationships.
+- [ ] **Parallel runs** with one saved session per worker and isolated test data.
+- [ ] **Authentication without a user interface**: service principal and certificate flows where the scenario allows it, token injection for skipping the sign in pages.
+- [ ] **Azure DevOps Test Plans and Xray integration**: results linked to test cases, scenarios synchronised from test case steps.
+- [ ] **Power Pages in plain language**: the portal API of version 1 gets its own sentences (sign in, forms, lists, web roles).
+- [ ] **Canvas apps and custom pages** inside model-driven apps.
+- [ ] **Accessibility and performance checks** as sentences: "The form has no accessibility violations" (axe), "The form loads within 3 seconds".
+- [ ] **Visual comparison** of forms and dashboards between releases.
+- [ ] **Solution aware test selection**: run only the scenarios which touch the tables and forms changed by a solution or a pull request.
+- [ ] Dynamics 365 Customer Service, Field Service and Project Operations specifics (schedule board, case resolution, ...), driven by demand.
+
+## Done
+
+- [x] Dependencies, tooling and CI brought up to date; bugs of version 1 fixed (2.0.0-beta.1)
+- [x] Tests in plain English and Spanish, as Markdown files (2.0.0-beta.1)
+- [x] Command line: run, check, steps, describe, login, init, demo (2.0.0-beta.1)
+- [x] Playwright Test fixtures and scenarios as Playwright tests (2.0.0-beta.1)
+- [x] MCP server and skill for AI agents, scenario generation with Claude (2.0.0-beta.1)
+- [x] Simulated Dynamics 365 for demos and for testing the testkit itself (2.0.0-beta.1)
+- [x] Sign in with saved sessions, MFA codes generated locally (2.0.0-beta.1)

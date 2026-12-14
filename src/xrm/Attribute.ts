@@ -1,12 +1,10 @@
-import * as playwright from "playwright";
 import { RethrownError } from "../utils/RethrownError";
-import { EnsureXrmGetter } from "./Global";
-import { XrmUiTest } from "./XrmUITest";
+import { EnsureXrmGetter, XrmModule } from "./Global";
 
 /**
  * Define behavior during setting of field values
  */
-interface SetValueSettings {
+export interface SetValueSettings {
     /**
      * Time to wait after setting a value to give onChange handlers time to work
      */
@@ -20,14 +18,7 @@ interface SetValueSettings {
 /**
  * Module for interacting with D365 Attributes
  */
-export class Attribute {
-    private _page: playwright.Page;
-
-    constructor(private xrmUiTest: XrmUiTest) {
-        this._page = xrmUiTest.page;
-        this.xrmUiTest = xrmUiTest;
-    }
-
+export class Attribute extends XrmModule {
     /**
      * Gets the required level of the specified attribute
      *
@@ -38,15 +29,21 @@ export class Attribute {
         try {
             await EnsureXrmGetter(this._page);
 
-            return this._page.evaluate((attributeName: string) => {
+            return await this._page.evaluate((attributeName: string) => {
                 const xrm = window.oss_FindXrm();
-                return xrm.Page.getAttribute(attributeName).getRequiredLevel();
+                const attribute = xrm.Page.getAttribute(attributeName);
+
+                if (!attribute) {
+                    throw new Error(`Attribute '${attributeName}' was not found on the form`);
+                }
+
+                return attribute.getRequiredLevel();
             }, attributeName);
         }
         catch (e) {
             throw new RethrownError(`Error when getting required level of attribute '${attributeName}'`, e);
         }
-    }
+    };
 
     /**
      * Gets the value of the specified attribute
@@ -54,51 +51,85 @@ export class Attribute {
      * @param attributeName Name of the attribute
      * @returns Value of the specified attribute
      */
-    getValue = async (attributeName: string) => {
+    getValue = async (attributeName: string): Promise<any> => {
         try {
             await EnsureXrmGetter(this._page);
 
             const [attributeType, value] = await this._page.evaluate((attributeName: string) => {
                 const xrm = window.oss_FindXrm();
                 const attribute = xrm.Page.getAttribute(attributeName);
+
+                if (!attribute) {
+                    throw new Error(`Attribute '${attributeName}' was not found on the form`);
+                }
+
                 const attributeType = attribute.getAttributeType();
 
                 const isDate = attributeType === "datetime";
                 const value = attribute.getValue();
 
-                return [ attributeType, (isDate && value != undefined) ? value.toISOString() : value ];
+                return [attributeType, (isDate && value != null) ? (value as Date).toISOString() : value];
             }, attributeName);
 
             if (attributeType === "datetime" && typeof (value) === "string") {
                 return new Date(Date.parse(value));
             }
-            else {
-                return value;
-            }
+
+            return value;
         }
         catch (e) {
             throw new RethrownError(`Error when getting value of attribute '${attributeName}'`, e);
         }
-    }
+    };
+
+    /**
+     * Gets the options of the specified option set / choice attribute
+     *
+     * @param attributeName Name of the attribute
+     * @returns All options which the attribute supports, regardless of whether a control filters them
+     */
+    getOptions = async (attributeName: string): Promise<Array<{ text: string; value: number }>> => {
+        try {
+            await EnsureXrmGetter(this._page);
+
+            return await this._page.evaluate((attributeName: string) => {
+                const xrm = window.oss_FindXrm();
+                const attribute = xrm.Page.getAttribute(attributeName) as any;
+
+                if (!attribute) {
+                    throw new Error(`Attribute '${attributeName}' was not found on the form`);
+                }
+
+                if (typeof attribute.getOptions !== "function") {
+                    throw new Error(`Attribute '${attributeName}' is of type '${attribute.getAttributeType()}', which has no options`);
+                }
+
+                return (attribute.getOptions() as Array<any>).map(o => ({ text: `${o.text}`, value: Number(o.value) }));
+            }, attributeName);
+        }
+        catch (e) {
+            throw new RethrownError(`Error when getting options of attribute '${attributeName}'`, e);
+        }
+    };
 
     /**
      * Sets the value of the specified attribute
      *
      * @param attributeName Name of the attribute
      * @param value Value to set
-     * @param settings [{settleTIme: 500, forceValue: false}] Settings defining time to wait (ms) after setting value for letting onChange events occur and whether to also write into hidden and readonly fields.
+     * @param settings [{settleTime: 500, forceValue: false}] Settings defining time to wait (ms) after setting value for letting onChange events occur and whether to also write into hidden and readonly fields.
      * @returns Returns promise that resolves once value is set and settleTime is over
      */
     setValue = async (attributeName: string, value: any, settings?: number | SetValueSettings) => {
         try {
-            const defaults: SetValueSettings = {
+            const defaults: Required<SetValueSettings> = {
                 settleTime: 500,
                 forceValue: false
             };
 
             const safeSettings = {
                 ...defaults,
-                ...(typeof(settings) === "number" ? { settleTime: settings } as SetValueSettings : settings)
+                ...(typeof (settings) === "number" ? { settleTime: settings } : settings)
             };
 
             const isDate = Object.prototype.toString.call(value) === "[object Date]";
@@ -106,7 +137,11 @@ export class Attribute {
 
             await this._page.evaluate(([a, v, s]) => {
                 const xrm = window.oss_FindXrm();
-                const attribute = xrm.Page.getAttribute(a);
+                const attribute = xrm.Page.getAttribute(a) as any;
+
+                if (!attribute) {
+                    throw new Error(`Attribute '${a}' was not found on the form`);
+                }
 
                 const editable = s.forceValue || attribute.controls.get().some((control: any) => {
                     return !control.getDisabled() && control.getVisible() && (!control.getParent() || control.getParent().getVisible()) && (!control.getParent() || !control.getParent().getParent() || control.getParent().getParent().getVisible());
@@ -116,9 +151,10 @@ export class Attribute {
                     throw new Error("Attribute has no unlocked and visible control, users can't set a value like that.");
                 }
 
-                attribute.setValue(attribute.getAttributeType() === "datetime" ? new Date(v) : v);
+                // != null on purpose: undefined has to clear the value as well
+                attribute.setValue(attribute.getAttributeType() === "datetime" && v != null ? new Date(v) : v);
                 attribute.fireOnChange();
-            }, [ attributeName, isDate ? value.toISOString() : value, safeSettings ]);
+            }, [attributeName, isDate ? (value as Date).toISOString() : value, safeSettings] as [string, any, Required<SetValueSettings>]);
 
             await this._page.waitForTimeout(safeSettings.settleTime);
             await this.xrmUiTest.waitForIdleness();
@@ -126,19 +162,97 @@ export class Attribute {
         catch (e) {
             throw new RethrownError(`Error when setting value of attribute '${attributeName}'`, e);
         }
-    }
+    };
 
     /**
      * Sets multiple attribute values at once
      *
      * @param values JS object with keys matching the attribute names and values containing the values to set
-     * @param settings [{settleTIme: 500, forceValue: false}] Settings defining time to wait (ms) after setting value for letting onChange events occur and whether to also write into hidden and readonly fields.
+     * @param settings [{settleTime: 500, forceValue: false}] Settings defining time to wait (ms) after setting value for letting onChange events occur and whether to also write into hidden and readonly fields.
      * @returns Returns promise that resolves once values are set and settleTime is over
      * @example XrmUiTest.Attribute.setValues({ name: "Account Name", creditlimit: 50000, customertypecode: 1, transactioncurrencyid: [{entityType: "transactioncurrency", name: "EURO", id: "someId"}] })
      */
-    setValues = async (values: {[key: string]: any}, settings?: number | SetValueSettings) => {
-        for (const attributeName in values) {
+    setValues = async (values: { [key: string]: any }, settings?: number | SetValueSettings) => {
+        for (const attributeName of Object.keys(values)) {
             await this.setValue(attributeName, values[attributeName], settings);
         }
-    }
+    };
+
+    /**
+     * Sets a lookup attribute by searching the record with the specified name, just like a user would do it.
+     *
+     * @param attributeName Name of the lookup attribute
+     * @param recordName Primary name of the record to set, e.g. the name of an account
+     * @param entityType Only needed for lookups which support multiple tables (e.g. customer), if the name exists in more than one of them
+     * @param settings Same as for setValue
+     * @returns The lookup value which was set
+     * @example await xrmTest.Attribute.setLookupByName("primarycontactid", "Jane Doe");
+     */
+    setLookupByName = async (attributeName: string, recordName: string, entityType?: string, settings?: number | SetValueSettings): Promise<Xrm.LookupValue> => {
+        let reference: Xrm.LookupValue;
+
+        try {
+            await EnsureXrmGetter(this._page);
+
+            reference = await this._page.evaluate(async ([attributeName, recordName, entityType]) => {
+                const xrm = window.oss_FindXrm();
+                const attribute = xrm.Page.getAttribute(attributeName) as any;
+
+                if (!attribute) {
+                    throw new Error(`Attribute '${attributeName}' was not found on the form`);
+                }
+
+                let entityTypes: Array<string> = entityType ? [entityType] : [];
+
+                if (!entityTypes.length) {
+                    for (const control of attribute.controls.get() as Array<any>) {
+                        const types = typeof control.getEntityTypes === "function" ? control.getEntityTypes() : undefined;
+
+                        if (types?.length) {
+                            entityTypes = types;
+                            break;
+                        }
+                    }
+                }
+
+                if (!entityTypes.length && typeof attribute.getLookupTypes === "function") {
+                    entityTypes = (attribute.getLookupTypes() ?? []).map((t: any) => t.entityType ?? t);
+                }
+
+                if (!entityTypes.length) {
+                    throw new Error("Could not determine which tables the lookup supports, please pass the entityType");
+                }
+
+                const matches: Array<Xrm.LookupValue> = [];
+
+                for (const type of entityTypes) {
+                    const metadata: any = await xrm.Utility.getEntityMetadata(type, []);
+                    const primaryName = metadata.PrimaryNameAttribute;
+                    const primaryId = metadata.PrimaryIdAttribute;
+                    const filter = encodeURIComponent(`${primaryName} eq '${recordName.replace(/'/g, "''")}'`);
+
+                    const result = await xrm.WebApi.retrieveMultipleRecords(type, `?$select=${primaryId},${primaryName}&$filter=${filter}&$top=2`);
+
+                    matches.push(...result.entities.map((e: any) => ({ entityType: type, id: e[primaryId], name: e[primaryName] })));
+                }
+
+                if (!matches.length) {
+                    throw new Error(`No ${entityTypes.join(" / ")} record named '${recordName}' was found`);
+                }
+
+                if (matches.length > 1) {
+                    throw new Error(`Found ${matches.length} records named '${recordName}' (${matches.map(m => `${m.entityType} ${m.id}`).join(", ")}). Names have to be unique for setting lookups by name, or pass the entityType.`);
+                }
+
+                return matches[0];
+            }, [attributeName, recordName, entityType] as [string, string, string | undefined]);
+        }
+        catch (e) {
+            throw new RethrownError(`Error when searching the record '${recordName}' for lookup '${attributeName}'`, e);
+        }
+
+        await this.setValue(attributeName, [reference], settings);
+
+        return reference;
+    };
 }

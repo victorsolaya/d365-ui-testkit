@@ -1,93 +1,240 @@
-# D365-UI-Test [![Known Vulnerabilities](https://snyk.io/test/github/digitalflow/d365-ui-test/badge.svg)](https://snyk.io/test/github/digitalflow/d365-ui-test) [![CI](https://github.com/XRM-OSS/D365-UI-Test/actions/workflows/main.yml/badge.svg)](https://github.com/XRM-OSS/D365-UI-Test/actions/workflows/main.yml) [![npm version](https://badge.fury.io/js/d365-ui-test.svg)](https://badge.fury.io/js/d365-ui-test) ![NPM](https://img.shields.io/npm/l/d365-ui-test) [![npm downloads](https://img.shields.io/npm/dt/d365-ui-test.svg)](http://npm-stats.org/#/d365-ui-test) 
+# D365 UI Testkit
 
-## What's this?
-D365-UI-Test is an UI testing framework for easy and robust UI testing in Dynamics 365 CE and Dynamics 365 Portals.
-It is powered by TypeScript and playwright. You can write your tests in plain JS or in TypeScript.
-Various functions for interacting with CRM are implemented and can be used for executing your tests.
+[![CI](https://github.com/victorsolaya/d365-ui-testkit/actions/workflows/main.yml/badge.svg)](https://github.com/victorsolaya/d365-ui-testkit/actions/workflows/main.yml) ![License](https://img.shields.io/badge/license-MIT-blue)
 
-## Quick Showcase
-https://user-images.githubusercontent.com/4287938/103551344-818f6f80-4eaa-11eb-8e77-db6e6ceb71be.mp4
+End-to-end UI tests for **Dynamics 365 CE / Power Apps model-driven apps** and Power Pages, written in **plain language** (English or Spanish) or TypeScript, and run in a real browser with [Playwright](https://playwright.dev).
 
-## What does a test look like?
-D365-UI-Test is unopinionated, so we don't enforce a specific testing library.
-The demo tests use [jest](https://jestjs.io/), but you could just as well use Mocha or someting completely different.
+```markdown
+# Accounts
 
-Jest Test:
-```TypeScript
-describe("Basic operations UCI", () => {
-    beforeAll(async () => {
-        jest.setTimeout(60000);
+## The credit limit is locked while the account is on credit hold
+- Create a new account
+- Fill in the form:
+  - Account Name: Contoso {{random}}
+  - Relationship Type: Customer
+- Open the Details tab
+- Set Credit Hold to Yes
+- Credit Limit is locked
+- Save
+- The record is saved
+```
 
-        await xrmTest.launch("chromium", {
-            headless: false,
-            args: ["--start-fullscreen"]
-        })
-        .then(([b, c, p]) => {
-            browser = b;
-            context = c;
-            page = p;
-        });
-    });
+That file is the test. No selectors, no code, no waiting logic. The same in Spanish:
 
-    test("Start D365", async () => {
-        const config = fs.readFileSync(path.join(__dirname, "../../settings.txt"), {encoding: 'utf-8'});
-        const [url, user, password] = config.split(",");
-    });
+```markdown
+## El límite de crédito se bloquea mientras la cuenta está en suspensión de crédito
+- Crear una nueva cuenta
+- Abrir la pestaña Detalles
+- Establecer Suspensión de crédito a Sí
+- Límite de crédito está bloqueado
+```
 
-    test("Open new account form", async () => {
-        await xrmTest.Navigation.openCreateForm("account");
-    });
+> [!NOTE]
+> This is a modernised fork of [XRM-OSS/D365-UI-Test](https://github.com/XRM-OSS/D365-UI-Test), which had not been updated for four years. Version 2 is a beta: everything is covered by automated tests against a simulated Dynamics 365, validation against real environments is in progress. See [Status](#status).
 
-    afterAll(() => {
-        return xrmTest.close();
-    });
+## Try it in two minutes
+
+No Dynamics 365 environment is needed for a first look, a simulated one ships with the package.
+
+```bash
+npm install --save-dev github:victorsolaya/d365-ui-testkit playwright
+npx playwright install chromium
+npx d365-test demo            # or: npx d365-test demo --lang es --headed
+```
+
+## Test your own environment
+
+```bash
+npx d365-test init            # creates d365-test.config.json, scenarios/ and the setup for AI agents (--lang es for Spanish)
+npx d365-test login           # opens a browser, you sign in once by hand (MFA works), the session is saved
+npx d365-test run             # runs every *.d365.md file in scenarios/
+```
+
+Useful while writing:
+
+| Command | What it does |
+| --- | --- |
+| `npx d365-test steps` | Lists every sentence which is understood. `--search subgrid` filters, `--lang es` shows Spanish. |
+| `npx d365-test describe account` | Shows the fields, tabs, sections, subgrids and buttons of a form with the exact names to use. |
+| `npx d365-test check` | Checks all scenarios in a second, without a browser: typos come with a "did you mean". |
+| `npx d365-test run --headed --slow-mo 300` | Lets you watch. `--tags smoke` and `--name "credit"` select scenarios. |
+
+Reports land in `reports/`: a JUnit file for your pipeline and a screenshot for every failed scenario.
+
+## Scenario files
+
+A scenario file is Markdown with the extension `.d365.md`.
+
+```markdown
+---
+app: Sales Hub
+---
+# Accounts
+
+## Background
+- Create a new account
+
+## Create an account @smoke
+- Set Account Name to "Contoso {{random}}"
+- Select "Customer" in Relationship Type
+- Set Primary Contact to "Jane Doe"
+- Save
+- Remember the record as customer
+- Account Name is "Contoso {{random}}"
+
+### Cleanup
+- Delete {{customer}} via API
+```
+
+- `## Heading` starts a scenario, every list item is one step. `@tags` go behind the name, `@skip` and `@only` do what they say.
+- `## Background` runs before every scenario, `### Cleanup` after it, also when it failed.
+- Fields, tabs, sections, subgrids and buttons are addressed by their **label** as the user sees it, or by logical name. Case and accents do not matter.
+- Values are converted by field type: numbers, yes/no, option labels, multi-select lists, dates (`2026-01-31`, `31/01/2026`, `today`, `tomorrow`, `today + 7 days`) and lookups by record name.
+- `{{random}}`, `{{today}}`, `{{timestamp}}`, `{{guid}}`, `{{env.NAME}}` are always available, `Remember ... as name` creates your own variables.
+- Checks wait until the expected state is reached, so there are no sleeps.
+- Gherkin keywords (`Given`, `When`, `Then`, `Dado`, `Cuando`, `Entonces`) are accepted and ignored.
+
+All sentences: [tutorials/16_StepCatalog.md](./tutorials/16_StepCatalog.md). More about the format: [tutorials/15_NaturalLanguage.md](./tutorials/15_NaturalLanguage.md).
+
+The engine is deterministic: the same file always does the same thing, and no AI is involved in running a test. AI helps with *writing* them:
+
+## Let AI write the tests
+
+### With a coding agent (Claude Code, VS Code, Cursor, ...)
+
+`npx d365-test init` already created `.mcp.json` and a skill in `.claude/skills`. Open your agent in the project and say what you want in your own words:
+
+> Test that an account on credit hold can't get a credit limit, and that preferred customers need one.
+
+The agent looks up the sentences, opens the form to read the real labels, tries the steps in a browser, fixes what fails and saves the scenario file. The MCP server behind it can be registered anywhere:
+
+```bash
+claude mcp add d365 -- npx d365-test mcp
+```
+
+The environment URL and the credentials are read from your configuration. They can't be passed to or read by the agent through the tools.
+
+### From the command line
+
+```bash
+npx d365-test generate "An account on credit hold can't get a credit limit" --table account --out scenarios/credit.d365.md
+```
+
+This calls the Claude API (`npm install --save-dev @anthropic-ai/sdk`, then `ant auth login` or set `ANTHROPIC_API_KEY`). With `--table` the form is opened first, so that real labels are used. The result is checked against the step catalog and corrected automatically if a sentence is not understood.
+
+## With Playwright Test
+
+Scenarios become Playwright tests, with every sentence as a step in the HTML report and the trace viewer:
+
+```ts
+// tests/scenarios.spec.ts
+import { defineScenarios } from "d365-ui-testkit/playwright";
+
+defineScenarios("scenarios");
+```
+
+Plain language, the TypeScript API and Playwright itself can be mixed in one test:
+
+```ts
+import { expect, test } from "d365-ui-testkit/playwright";
+
+test("credit hold locks the credit limit", async ({ steps, xrm, page }) => {
+    await steps(`
+        Create a new account
+        Set Credit Hold to Yes
+        Credit Limit is locked
+    `);
+
+    expect(await xrm.Attribute.getValue("creditonhold")).toBe(true);
+    await expect(page.getByRole("heading", { name: "New Account" })).toBeVisible();
 });
 ```
 
-## Getting started
-### Writing tests
-Thera are demo projects for getting started with various test frameworks:
-- Jest: https://github.com/DigitalFlow/D365-UI-Test-Jest-Demo
-- Mocha / Chai: https://github.com/paulbreuler/D365-UI-Mocha-Test (Thanks Paul!)
+A complete project is in [examples/playwright](./examples/playwright). Details: [tutorials/18_PlaywrightTest.md](./tutorials/18_PlaywrightTest.md).
 
-Just follow the instructions in there for getting started.
+## TypeScript API
 
-### Designing test using D365-UI-Test-Designer
-There is an official browser extension for Google Chrome and MS Edge available here: https://github.com/XRM-OSS/D365-UI-Test-Designer
-It can help you to record form actions as UI tests and to assist you in defining tests.
+The original API of D365-UI-Test is still there, for use with any test runner:
 
-### Without template project
-Install this project using npm to get started: `npm install d365-ui-test`.
+```ts
+import { XrmUiTest } from "d365-ui-testkit";
 
-Afterwards you can import it in your code like `import { XrmUiTest } from "d365-ui-test";`.
+const xrmTest = new XrmUiTest();
 
-Use a testing framework such as Jest or Mocha for creating a test suite and set up a XrmUiTest instance in the startup step for launching a Chrome session.
-Each of your tests can then be written inside the testing framework just as you're used to.
+await xrmTest.launch("chromium", { headless: true }, { storageState: ".auth/d365.json" });
+await xrmTest.open("https://yourorg.crm4.dynamics.com");
+await xrmTest.Navigation.openAppByName("Sales Hub");
 
-You might want to create your own settings.txt file as in the example above or just enter your credentials inline.
-The demo tests reside at `spec/xrm-ui-test.spec.ts`, the demo project can be found in the previous section.
-This might give you an idea.
+await xrmTest.Navigation.openCreateForm("account");
+await xrmTest.Attribute.setValues({ name: "Contoso", creditonhold: true });
+const id = await xrmTest.Entity.save();
 
-## What's the difference to EasyRepro?
-EasyRepro focuses on interacting with the form mainly by simulating user inputs.
-When setting lookups, dealing with localization, renaming of labels and more topics, this seemed not the best option.
-The CRM provides us with various global JS objects, which allow interacting with the system.
-D365-UI-Test tries to use these JS objects (such as Xrm.Navigation) as much as possible, as this API is not expected to change unexpectedly, yields fast and stable results and causes no issues with localization.
+// Sentences work here too
+await xrmTest.runSteps(`Credit Limit is locked`);
 
-D365-UI-Test also does not limit itself to Dynamics 365 CE, but also for testing connected Portals.
+await xrmTest.close();
+```
 
-## Continuous Integration
-D365-UI-Test is cross platform. You can run it on Windows, Linux, Mac and of course also on Azure or any other CI platform.
-For getting started as fast as possible, there is a fully functioning predefined yaml pipeline definition for Azure DevOps available in the documentation: https://xrm-oss.github.io/D365-UI-Test/pages/Tutorials/10_DevOps.html
+Your own sentences are a few lines:
 
-## Current Feature Set
-- Open and log in to D365 (MS OTP tokens / two factor auth is also supported)
-- Open an App
-- Open Create / Update Forms
-- Set values for all CRM field types
-- Get values of all CRM field types
-- Get visibility and readonly state for controls
-- Get subgrid record count, refresh subgrid, open n-th record of subgrid
-- Click ribbon Buttons
-- Download files
-- Runs on Windows, Linux, Mac (also on DevOps)
+```ts
+import { defineStep } from "d365-ui-testkit";
+
+defineStep({
+    id: "custom.approve",
+    category: "other",
+    description: { en: "Approves the open quote", es: "Aprueba la oferta abierta" },
+    patterns: { en: ["approve ~quote"], es: ["aprobar ~oferta"] },
+    examples: { en: ["Approve the quote"], es: ["Aprobar la oferta"] },
+    run: async ({ xrm }) => {
+        await xrm.Button.click({ byLabel: "Approve" });
+        await xrm.Dialog.confirm();
+    }
+});
+```
+
+## Signing in and secrets
+
+| Way | How |
+| --- | --- |
+| Saved session (recommended) | `npx d365-test login` once. The session is stored in `.auth/d365.json` and reused. |
+| User and password | Environment variables `D365_UI_TEST_USERNAME` and `D365_UI_TEST_PASSWORD`, e.g. from a `.env` file or pipeline secrets. |
+| MFA | Additionally `D365_UI_TEST_MFA_SECRET` with the TOTP secret of the test user. Codes are generated locally. |
+
+Passwords and secrets are only read from environment variables, never from the config file or command line flags. `.env` and `.auth/` are added to `.gitignore` by `init`. Treat the session file like a password.
+
+All settings of `d365-test.config.json`: [tutorials/17_CommandLine.md](./tutorials/17_CommandLine.md). Pipelines for GitHub Actions and Azure DevOps: [tutorials/10_DevOps.md](./tutorials/10_DevOps.md).
+
+## Status
+
+- **Tested**: 160+ automated tests run the whole stack (API, sign in with MFA, natural language in both languages, CLI, MCP server, Playwright Test) in Chromium against a simulated Dynamics 365 which implements the `Xrm` client API and the relevant UCI markup.
+- **Not yet verified against real environments**: the selectors for command bar buttons, dialogs, grids and the Microsoft sign in pages follow the current UCI, but Microsoft changes them from time to time. If something does not work in your environment, please open an issue with the step and the error message.
+- Requires Node.js 22.12 or newer and Playwright 1.51 or newer.
+
+What comes next is in the [roadmap](./ROADMAP.md), what changed in the [changelog](./CHANGELOG.md). Coming from `d365-ui-test` 1.x? See [tutorials/20_Migration.md](./tutorials/20_Migration.md).
+
+## En español
+
+Todo funciona igual en español: los escenarios (`Crear una nueva cuenta`, `Guardar`, `El registro está guardado`), los títulos de sección (`## Antecedentes`, `### Limpieza`), las variables (`{{aleatorio}}`, `{{hoy}}`) y los valores (`Sí`/`No`, `31/12/2026`, `50000,5`).
+
+```bash
+npx d365-test demo --lang es      # ver los ejemplos en marcha, sin entorno
+npx d365-test init --lang es      # crear el proyecto con un escenario de ejemplo en español
+npx d365-test steps --lang es     # todas las frases disponibles
+```
+
+Los ejemplos están en [examples/scenarios/es](./examples/scenarios/es).
+
+## Development
+
+```bash
+npm install
+npx playwright install chromium
+npm run lint && npm run build && npm test && npm run test:e2e
+```
+
+See [AGENTS.md](./AGENTS.md) for the layout of the code base and its rules.
+
+## License and credits
+
+MIT. Based on [D365-UI-Test](https://github.com/XRM-OSS/D365-UI-Test) by Florian Krönert and its contributors.

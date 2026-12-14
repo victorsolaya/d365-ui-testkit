@@ -1,7 +1,5 @@
-import * as playwright from "playwright";
 import { RethrownError } from "../utils/RethrownError";
-import { EnsureXrmGetter } from "./Global";
-import { XrmUiTest } from "./XrmUITest";
+import { EnsureXrmGetter, XrmModule } from "./Global";
 
 /**
  * State of a tab
@@ -11,24 +9,27 @@ export interface TabState {
      * Whether the tab is currently visible
      */
     isVisible: boolean;
+
+    /**
+     * Whether the tab is currently expanded, i.e. the one that is shown
+     */
+    isExpanded?: boolean;
+
+    /**
+     * Label of the tab
+     */
+    label?: string;
 }
 
 /**
  * Module for interacting with D365 Tabs
  */
-export class Tab {
-    private _page: playwright.Page;
-
-    constructor(private xrmUiTest: XrmUiTest) {
-        this._page = xrmUiTest.page;
-        this.xrmUiTest = xrmUiTest;
-    }
-
+export class Tab extends XrmModule {
     /**
      * Opens the specified tab on the form
      *
      * @param tabName Name of the tab to open
-     * @returns Promise which fulfills with the current control state
+     * @returns Promise which fulfills once the tab is open
      */
     open = async (tabName: string) => {
         try {
@@ -36,8 +37,13 @@ export class Tab {
 
             await this._page.evaluate((tabName: string) => {
                 const xrm = window.oss_FindXrm();
+                const tab = xrm.Page.ui.tabs.get(tabName);
 
-                xrm.Page.ui.tabs.get(tabName).setDisplayState("expanded");
+                if (!tab) {
+                    throw new Error(`Tab '${tabName}' was not found on the form`);
+                }
+
+                tab.setDisplayState("expanded");
             }, tabName);
 
             await this.xrmUiTest.waitForIdleness();
@@ -45,7 +51,7 @@ export class Tab {
         catch (e) {
             throw new RethrownError(`Error when opening tab '${tabName}'`, e);
         }
-    }
+    };
 
     /**
      * Gets the state of the specified tab
@@ -57,17 +63,23 @@ export class Tab {
         try {
             await EnsureXrmGetter(this._page);
 
-            return this._page.evaluate((tabName: string) => {
+            return await this._page.evaluate((tabName: string) => {
                 const xrm = window.oss_FindXrm();
                 const tab = xrm.Page.ui.tabs.get(tabName);
 
+                if (!tab) {
+                    throw new Error(`Tab '${tabName}' was not found on the form`);
+                }
+
                 return {
-                    isVisible: tab.getVisible()
+                    isVisible: tab.getVisible(),
+                    isExpanded: tab.getDisplayState() === "expanded",
+                    label: tab.getLabel()
                 };
             }, name);
         }
         catch (e) {
             throw new RethrownError(`Error when getting tab '${name}'`, e);
         }
-    }
+    };
 }

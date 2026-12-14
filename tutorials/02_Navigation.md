@@ -1,51 +1,144 @@
 # Navigation
-There is support for opening UCI apps, update forms and create forms.
-All of these calls use parametrized URLs and wait for the page to fully load and all network requests to be finished. This guarantees for a robust and fast usage experience.
 
-## Open UCI apps
-UCI apps are currently opened by their appId. You can find it out by opening the app in your D365 organization and taking a look into the URL bar in your browser.
+There is support for opening apps, create forms, update forms, quick create forms, lists, and for anything else which the Xrm client API can navigate to.
 
-There will be a parameter called appId, which will print the id of the currently opened app.
-You can use it like that afterwards:
+All of these calls use the client API of Dynamics 365 instead of clicking, and wait until the page is fully loaded and idle again before they return. This is what makes tests fast and robust.
 
-```javascript
+## Open apps
+
+By name, as it is shown in the app switcher, or by its unique name:
+
+```ts
+const appId = await xrmTest.Navigation.openAppByName("Sales Hub");
+```
+
+It returns the id of the app. Names are matched without regard to case and accents. If the name is not found, the error lists the closest names.
+
+By id, which you find in the URL of the app, in the parameter `appid`:
+
+```ts
 await xrmTest.Navigation.openAppById("3a5ff736-45a5-4318-a05e-c8a98761e64a");
 ```
 
-## Open create forms
-Opening create forms just requires the entity logical name of the entity form that you want to open:
+You can also open an app while signing in, with the `appId` property of `open`.
 
-```javascript
+## Open create forms
+
+Opening a create form needs the logical name of the table:
+
+```ts
 await xrmTest.Navigation.openCreateForm("account");
 ```
 
-## Open update forms
-This allows to open forms with existing records. It works just like the `openCreateForm` function, but takes another parameter for the record id:
+To open a specific form of the table, pass its id:
 
-```javascript
+```ts
+await xrmTest.Navigation.openCreateForm("account", { formId: "9f3e3b4f-0f6f-4c3f-9d4f-2a1c1f0a7c11" });
+```
+
+## Open update forms
+
+Opens a form with an existing record. It works like `openCreateForm`, with the id of the record as second parameter:
+
+```ts
 await xrmTest.Navigation.openUpdateForm("account", "83702a07-d3eb-4774-bdab-1d768a2f94d6");
 ```
 
-## Open quick create
-You can open the global quick create very much like `openCreateForm` by calling its function with the entity logical name as parameter. Afterwards you :
+If you only know the name of the record, let the library look it up. The name has to be unique:
 
-```javascript
+```ts
+const reference = await xrmTest.Navigation.openRecordByName("account", "Contoso");
+// reference is { entityType: "account", id: "...", name: "Contoso" }
+```
+
+The table can be given by logical name or by display name (`"account"`, `"Account"`, `"Accounts"`).
+
+### Unsaved changes
+
+If the form which is open has unsaved changes, Dynamics 365 asks whether to leave the page. All navigation functions handle this dialog and discard it by default. Pass `popUpAction: "confirm"` as the last parameter to confirm it instead:
+
+```ts
+await xrmTest.Navigation.openUpdateForm("account", id, { popUpAction: "confirm" });
+```
+
+If you do not want to save and do not want a dialog at all, call `await xrmTest.Form.noSubmit()` before you leave.
+
+## Open quick create
+
+The quick create form is opened like a create form, with the logical name of the table:
+
+```ts
 await xrmTest.Navigation.openQuickCreate("account");
 
-// This will already execute inside the quick create and set the account name
+// This executes inside the quick create form
 await xrmTest.Attribute.setValue("name", "Test name");
 
-// This will return the id of the record that was created
+// For quick create forms, save returns the id of the record which was created
 const id = await xrmTest.Entity.save();
 ```
 
-## Other navigation options (EntityList, WebResource, EntityRecord)
-There is a `navigateTo` function which allows for flexible navigation inside the system. Client SDK is used for issuing navigation calls.
+## Open lists
 
-### Open Entity List
-```javascript
+```ts
+await xrmTest.Navigation.openEntityList("account");
+
+// A specific view
+await xrmTest.Navigation.openEntityList("account", "00000000-0000-0000-00aa-000010001001");
+```
+
+Records of the list are opened or selected with the `Grid` module, see [06_Subgrids.md](./06_Subgrids.md).
+
+## Other navigation options
+
+`navigateTo` gives you everything which `Xrm.Navigation.navigateTo` offers: entity lists, entity records, HTML web resources, custom pages and dashboards.
+
+```ts
 await xrmTest.Navigation.navigateTo({
     pageType: "entitylist",
     entityName: "account"
 });
+
+await xrmTest.Navigation.navigateTo({
+    pageType: "entityrecord",
+    entityName: "account",
+    entityId: id
+});
+```
+
+The second parameter takes the navigation options of Xrm, the third one the `popUpAction` as above. If you open a dialog (`target: 2`), `navigateTo` returns as soon as the dialog is open, as Dynamics 365 only finishes the call when the dialog is closed.
+
+## In plain language
+
+```markdown
+## Navigation
+- Open the app "Sales Hub"
+- Create a new account
+- Open a new contact form
+- Open the quick create for contact
+- Open the list of accounts
+- Show all accounts
+- Open the account "Contoso"
+- Open the contact named "Jane Doe"
+- Open the first record
+- Open record 2 of the list
+- Select record 2 of the list
+- Switch to the form "Account for Interactive experience"
+- Open the tab Details
+```
+
+Counting starts at 1 in sentences. An app is opened by its name, unique name or id. The names of tables can be logical or display names. A remembered record is opened with `Open the record {{customer}}`, see [15_NaturalLanguage.md](./15_NaturalLanguage.md).
+
+In Spanish:
+
+```markdown
+## Navegación
+- Abrir la aplicación "Centro de ventas"
+- Crear una nueva cuenta
+- Abrir un nuevo contacto
+- Abrir la lista de cuentas
+- Mostrar todas las cuentas
+- Abrir la cuenta "Contoso"
+- Abrir el contacto llamado "Jane Doe"
+- Abrir el primer registro
+- Ir a la pestaña Detalles
 ```

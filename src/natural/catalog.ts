@@ -11,10 +11,11 @@ const CATEGORY_TITLES: Record<StepCategory, Record<StepLanguage, string>> = {
     subgrids: { en: "Subgrids", es: "Subcuadrículas", de: "Unterraster", fr: "Sous-grilles", pt: "Subgrelhas" },
     checks: { en: "Checks", es: "Comprobaciones", de: "Prüfungen", fr: "Vérifications", pt: "Verificações" },
     data: { en: "Test data", es: "Datos de prueba", de: "Testdaten", fr: "Données de test", pt: "Dados de teste" },
+    website: { en: "Websites and custom pages", es: "Sitios web y páginas personalizadas", de: "Websites und benutzerdefinierte Seiten", fr: "Sites web et pages personnalisées", pt: "Sites e páginas personalizadas" },
     other: { en: "Variables, waiting and screenshots", es: "Variables, esperas y capturas", de: "Variablen, Warten und Screenshots", fr: "Variables, attentes et captures d'écran", pt: "Variáveis, esperas e capturas de ecrã" }
 };
 
-const CATEGORY_ORDER: Array<StepCategory> = ["navigation", "fields", "record", "buttons", "subgrids", "checks", "data", "other"];
+const CATEGORY_ORDER: Array<StepCategory> = ["navigation", "fields", "record", "buttons", "subgrids", "checks", "data", "website", "other"];
 
 /**
  * The step catalog as plain text, the way it is shown in the terminal and handed to AI agents

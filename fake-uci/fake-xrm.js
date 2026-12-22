@@ -684,7 +684,7 @@
 
             const timeline = form.meta.timeline && form.id && expanded === tabs[0] ? el("section", { class: "section", "data-id": "notescontrol" }, [
                 el("h3", { text: lang === "es" ? "Escala de tiempo" : "Timeline" }),
-                ...["annotation", "task", "phonecall"].flatMap(name => table(name).filter(r => Object.values(r).some(v => typeof v === "string" && v.toLowerCase().includes(`(${cleanId(form.id)})`))).map(r =>
+                ...["annotation", "task", "phonecall"].flatMap(name => table(name).filter(r => Object.values(r).some(v => Array.isArray(v) && cleanId(v[0]?.id) === cleanId(form.id))).map(r =>
                     el("div", { id: `timeline_record_container${r[metadata[name].primaryId]}notescontrol`, text: `${t(metadata[name].displayName)} ${r[metadata[name].primaryName]}` })))
             ]) : null;
 
@@ -1017,6 +1017,20 @@
                     }
                     return toXrmPromise(shell.openForm({ entityName: pageInput.entityName, entityId: pageInput.entityId, formId: pageInput.formId }));
                 }
+                if (pageInput.pageType === "custom") {
+                    return toXrmPromise(shell.confirmLeave(false).then(() => work()).then(() => {
+                        shell.closeQuickCreate();
+                        shell.mainForm = null;
+                        shell.list = null;
+                        const frame = el("iframe", { name: "fullscreen-app-host", style: "width: 100%; height: 400px; border: 0" });
+                        frame.srcdoc = `<div data-control-name="Title1"><div>Overview</div></div>
+                            <div data-control-name="TextInput1"><input type="text" aria-label="Account Name"></div>
+                            <div data-control-name="Dropdown1"><div role="combobox" tabindex="0" aria-label="Region" onclick="document.getElementById('list').hidden = false">Pick one</div><div id="list" role="listbox" hidden><div role="option" onclick="document.querySelector('[role=combobox]').textContent = this.textContent; this.parentElement.hidden = true">North</div><div role="option">South</div></div></div>
+                            <div data-control-name="IconButton_Accept1"><div role="button" tabindex="0" onclick="document.getElementById('result').textContent = 'Saved ' + document.querySelector('input').value">&#10003;</div></div>
+                            <div data-control-name="Label1"><span id="result"></span></div>`;
+                        document.getElementById("page-host").replaceChildren(frame);
+                    }));
+                }
                 return toXrmPromise(Promise.reject(new Error(`The fake UCI does not support pageType '${pageInput.pageType}'`)));
             },
             openConfirmDialog: (strings) => toXrmPromise(confirmDialog(strings.title || "", strings.text || "", strings.confirmButtonLabel, strings.cancelButtonLabel).then(confirmed => ({ confirmed }))),
@@ -1098,6 +1112,7 @@
         const json = (body, status) => new Response(JSON.stringify(body), { status: status || 200, headers: { "Content-Type": "application/json" } });
 
         return work(20).then(() => {
+            if (resource === "canvasapps") { return json({ value: [{ name: "demo_overview_1a2b3", displayname: "Overview" }] }); }
             if (resource === "appmodules") { return json({ value: apps }); }
             if (resource === "RetrieveProvisionedLanguages") { return json({ RetrieveProvisionedLanguages: [1033, 3082] }); }
 

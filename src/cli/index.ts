@@ -279,7 +279,7 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
             selected = await selectByTables(features, tables, session.xrm.Metadata);
         }
 
-        const runFeature = async (feature: Feature, { xrm, switchUser } = session) => {
+        const runFeature = async (feature: Feature, { xrm, switchUser, portal } = session) => {
             // Lines of files which run at the same time must not mix
             const lines: Array<string> = [];
             const write = workers > 1 ? (line: string) => { lines.push(line); } : io.out;
@@ -291,6 +291,7 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
                 screenshotSteps: flags.html,
                 trace: flags.trace,
                 switchUser,
+                portal,
                 listener: consoleReporter({ write }),
                 log: message => write(`      ${message}`)
             });
@@ -613,7 +614,7 @@ const replCommand = async (flags: Flags, io: CliIo): Promise<number> => {
 
     try {
         const runner = new NaturalRunner(session.xrm, {
-            assertTimeout: config.assertTimeout, artifactsDir: config.artifactsDir, variables: config.variables, switchUser: session.switchUser, language: config.language, log: message => io.out(message)
+            assertTimeout: config.assertTimeout, artifactsDir: config.artifactsDir, variables: config.variables, switchUser: session.switchUser, portal: session.portal, language: config.language, log: message => io.out(message)
         });
 
         await runRepl(session.xrm, runner, { input: process.stdin, write: io.out, language: config.language });

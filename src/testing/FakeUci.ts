@@ -92,6 +92,8 @@ export interface FakeUci {
     port: number;
     /** Url of the fake Power Pages portal */
     portalUrl: string;
+    /** User who can sign in, also to the portal */
+    credentials: { userName: string; password: string };
     /** Number of sign ins which were completed */
     loginCount: () => number;
     /** Number of sign in attempts with wrong credentials */
@@ -249,6 +251,12 @@ export const startFakeUci = async (options: FakeUciOptions = {}): Promise<FakeUc
             return send(response, 200, portalPage("Fake Portal", `<h1>Fake Portal</h1><p id="welcome">${isSignedIn(request) ? "Welcome back, portal user" : "Welcome, guest"}</p><a href="/portal/SignIn">Sign in</a>`));
         }
 
+        if (route === "/portal/support") {
+            return send(response, 200, portalPage("Support", request.method === "POST"
+                ? "<h1>Thank you</h1><p>We received your request.</p>"
+                : "<h1>Support</h1><form method=\"post\"><label for=\"emailaddress1\">Email</label><input type=\"email\" id=\"emailaddress1\" name=\"emailaddress1\"><label for=\"country\">Country</label><select id=\"country\" name=\"country\"><option>France</option><option>Spain</option></select><label><input type=\"checkbox\" name=\"terms\"> I agree</label><div class=\"buttons\"><button class=\"primary\" type=\"submit\">Submit</button></div></form>"));
+        }
+
         if (route === "/portal/signin" && request.method === "GET") {
             const failed = url.searchParams.has("failed");
 
@@ -290,6 +298,7 @@ export const startFakeUci = async (options: FakeUciOptions = {}): Promise<FakeUc
         url,
         port,
         portalUrl: `${url}/portal`,
+        credentials,
         loginCount: () => logins,
         failedLoginCount: () => failedLogins,
         close: () => new Promise<void>((resolve, reject) => {

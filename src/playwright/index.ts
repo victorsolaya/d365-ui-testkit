@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import { expect, test as base } from "@playwright/test";
-import { createUserSwitch } from "../cli/config";
+import { createUserSwitch, portalOptions } from "../cli/config";
 import type { TestSettings } from "../domain/TestSettings";
 import { defaultRegistry } from "../natural/defaults";
 import { NaturalRunner } from "../natural/runner";
@@ -26,6 +26,8 @@ export interface D365Options {
     trustedLoginHosts?: Array<string>;
     /** Saved sessions of further test users for the step "As Salesperson", as user: file. Default: .auth/<user>.json, as saved by "d365-test login --as Salesperson" */
     users?: Record<string, string>;
+    /** Address of the Power Pages site, for steps like "Open the website". Default: D365_UI_TEST_PORTAL_URL */
+    portalUrl?: string;
     /** Timeouts and other behaviour of the testkit */
     settings?: TestSettings;
     /** [5000] How long checks of natural language steps wait for the expected state, in ms */
@@ -108,13 +110,19 @@ export const test = base.extend<D365Fixtures>({
     },
 
     naturalRunner: async ({ xrm, d365 }, use, testInfo) => {
-        await use(new NaturalRunner(xrm, {
+        const runner = new NaturalRunner(xrm, {
             assertTimeout: d365.assertTimeout,
             variables: d365.variables,
             switchUser: createUserSwitch(xrm, { users: d365.users }),
+            portal: portalOptions(d365.portalUrl),
             artifactsDir: testInfo.outputDir,
+            baselineDir: testInfo.snapshotDir,
+            updateBaselines: testInfo.config.updateSnapshots === "all",
             wrapStep: (label, run) => base.step(label, run)
-        }));
+        });
+
+        await use(runner);
+        await runner.closeWebsite();
     },
 
     steps: async ({ naturalRunner }, use) => {

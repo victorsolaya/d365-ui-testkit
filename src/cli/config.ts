@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
-import type { StepLanguage } from "../natural/types";
-import { foldText } from "../utils/Text";
+import type { PortalOptions, StepLanguage } from "../natural/types";
+import { foldText, portalVariable } from "../utils/Text";
 import type { BrowserName, XrmUiTest } from "../xrm/XrmUITest";
 
 export const CONFIG_FILE = "d365-test.config.json";
@@ -59,6 +59,8 @@ export interface D365TestConfig {
         /** Number of the test plan which gets the results of scenarios with a tag like @TC123 */
         testPlan?: number;
     };
+    /** Address of the Power Pages site which belongs to the environment, for steps like "Open the website". User and password are only read from D365_UI_TEST_PORTAL_USERNAME and D365_UI_TEST_PORTAL_PASSWORD. */
+    portalUrl?: string;
     /** Size of the browser window */
     viewport?: { width: number; height: number };
     /** Variables which are available in every scenario as {{name}} */
@@ -108,6 +110,19 @@ export const createUserSwitch = (xrm: XrmUiTest, config: Pick<D365TestConfig, "u
 
     await xrm.useSession(file);
 };
+
+/**
+ * Gets the settings of the Power Pages site for a runner. "as Partner" reads D365_UI_TEST_PORTAL_USERNAME_PARTNER and D365_UI_TEST_PORTAL_PASSWORD_PARTNER.
+ */
+export const portalOptions = (url = process.env.D365_UI_TEST_PORTAL_URL): PortalOptions => ({
+    url,
+    credentials: user => {
+        const userName = process.env[portalVariable("USERNAME", user)];
+        const password = process.env[portalVariable("PASSWORD", user)];
+
+        return userName && password ? { userName, password } : undefined;
+    }
+});
 
 const parseBoolean = (value: string | undefined): boolean | undefined => {
     if (value === undefined || value === "") {
@@ -169,6 +184,7 @@ export const resolveConfig = (flags: D365TestConfig = {}, configFile?: string): 
     const fromEnv: D365TestConfig = defined({
         url: env.D365_UI_TEST_URL || undefined,
         app: env.D365_UI_TEST_APP || undefined,
+        portalUrl: env.D365_UI_TEST_PORTAL_URL || undefined,
         userName: env.D365_UI_TEST_USERNAME || undefined,
         password: env.D365_UI_TEST_PASSWORD || undefined,
         mfaSecret: env.D365_UI_TEST_MFA_SECRET || undefined,

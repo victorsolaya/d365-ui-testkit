@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import * as path from "node:path";
+import type * as playwright from "playwright";
 import type { XrmUiTest } from "../xrm/XrmUITest";
 import { defaultRegistry } from "./defaults";
 import type { StepRegistry } from "./registry";
 import { Feature, ParsedStep, parseSteps, Scenario } from "./scenario";
 import type { RawArg } from "./sentence";
-import { StepArg, StepContext, StepLanguage, StepTable, UnknownStepError } from "./types";
+import { PortalOptions, StepArg, StepContext, StepLanguage, StepTable, UnknownStepError } from "./types";
 import { normalizeGuid } from "../utils/Text";
 import { interpolate, lookupVariable, variableName, variableToText } from "./values";
 
@@ -83,6 +84,8 @@ export interface NaturalRunnerOptions {
     /** Variables which are available in every scenario as {{name}} */
     variables?: Record<string, unknown>;
     log?: (message: string) => void;
+    /** The Power Pages site for steps like "Open the website" */
+    portal?: PortalOptions;
     /** Continues as another test user, or as the original one if no name is passed. Used by the step "As Salesperson". */
     switchUser?: (name?: string) => Promise<void>;
     listener?: RunListener;
@@ -130,6 +133,10 @@ export class NaturalRunner {
     private _language?: string;
     /** Records which the scenario created through the Web API */
     private _created: StepContext["created"] = [];
+    /** The website which the scenario has open next to D365 */
+    private _website?: playwright.Page;
+    /** Whether the last step acted on it */
+    private _isWebsiteShown = false;
     /** Set while a scenario acts as another user */
     private _user?: string;
 
@@ -147,6 +154,40 @@ export class NaturalRunner {
         for (const [name, value] of Object.entries(this._options.variables ?? {})) {
             this.variables.set(name, value);
         }
+    }
+
+    /** The page which the last step acted on, for screenshots */
+    private get shownPage() {
+        return this._isWebsiteShown && this._website ? this._website : this.xrm.page;
+    }
+
+    private async openWebsite(url: string) {
+        const base = this._options.portal?.url;
+
+        if (!base && !/^https?:\/\//i.test(url)) {
+            throw new Error("Set \"portalUrl\" in d365-test.config.json, or open the website by its full address: Open the website \"https://contoso.powerappsportals.com\"");
+        }
+
+        if (!this._website) {
+            const browser = this.xrm.context.browser();
+
+            if (!browser) {
+                throw new Error("Websites can't be opened with a persistent browser context");
+            }
+
+            // Its visitors have nothing to do with the user of D365
+            this._website = await (await browser.newContext({ viewport: this.xrm.page.viewportSize() })).newPage();
+        }
+
+        await this._website.goto(/^https?:\/\//i.test(url) ? url : `${base!.replace(/\/+$/, "")}/${url.replace(/^\/+/, "")}`);
+    }
+
+    /**
+     * Closes the website, if steps opened one. Scenarios do this at their end, call it yourself after using runStep and runSteps.
+     */
+    async closeWebsite(): Promise<void> {
+        await this._website?.context().close().catch(() => undefined);
+        this._website = undefined;
     }
 
     private toStepArg(raw: RawArg, isName: boolean): StepArg {
@@ -212,6 +253,14 @@ export class NaturalRunner {
             baselineDir: this._options.baselineDir ?? "__screenshots__",
             updateBaselines: this._options.updateBaselines,
             created: this._created,
+            website: {
+                page: this._website,
+                portal: this._options.portal,
+                open: async url => {
+                    await this.openWebsite(url);
+                    context.website.page = this._website;
+                }
+            },
             log: this._options.log ?? (() => undefined),
             runCheck: async check => {
                 if (!this.registry.matchCondition(check, this._language)) {
@@ -228,6 +277,7 @@ export class NaturalRunner {
             } : {})
         };
 
+        this._isWebsiteShown = match.step.category === "website" && args.target?.text !== "custom";
         await match.step.run(context, args);
     }
 
@@ -283,7 +333,7 @@ export class NaturalRunner {
                     const file = path.join(this._options.artifactsDir, "steps", `${randomUUID()}.jpg`);
 
                     await mkdir(path.dirname(file), { recursive: true });
-                    result.screenshot = await this.xrm.page.screenshot({ path: file, type: "jpeg", quality: 60 }).then(() => file, () => undefined);
+                    result.screenshot = await this.shownPage.screenshot({ path: file, type: "jpeg", quality: 60 }).then(() => file, () => undefined);
                 }
             }
 
@@ -363,7 +413,7 @@ export class NaturalRunner {
                 screenshot = path.join(this._options.artifactsDir, `${fileSafe(owner.name)}--${fileSafe(scenario.name)}.png`);
 
                 await mkdir(this._options.artifactsDir, { recursive: true });
-                await this.xrm.page.screenshot({ path: screenshot, fullPage: true });
+                await this.shownPage.screenshot({ path: screenshot, fullPage: true });
             }
             catch {
                 screenshot = undefined;
@@ -378,6 +428,8 @@ export class NaturalRunner {
         const cleanupFailure = await this.runPhase([...scenario.cleanup, ...owner.cleanup], "cleanup", steps, false, false);
 
         failed ??= cleanupFailure;
+
+        await this.closeWebsite();
 
         const trace = tracing && path.join(this._options.artifactsDir!, "traces", `${fileSafe(owner.name)}--${fileSafe(scenario.name)}-${randomUUID().slice(0, 8)}.zip`);
 

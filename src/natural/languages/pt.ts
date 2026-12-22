@@ -1,5 +1,5 @@
 import type { LanguagePack } from ".";
-import { countSentences, CountWords, filterSentences, stateSentences, StateWords, waitPatterns, withConstants } from "../patterns";
+import { countSentences, CountWords, filterSentences, stateSentences, StateWords, waitPatterns, webSentences, withConstants } from "../patterns";
 
 // Longer alternatives come first where a shorter one is their prefix. Accents are folded, so "é" and "e" are the same.
 // Contractions (do, na, ao, ...) contain the article, so they are written out instead of using ~
@@ -98,6 +98,15 @@ const LOOKUP = `${PT.check}~(lookup|campo de pesquisa|pesquisa|procura) {field+}
 const QUICK_VIEW = `${PT.check}${PT.field}{field+} (da|na|de|em) ~(vista rápida|exibição rápida|visualização rápida) {quickView}`;
 const OPTIONS = `${PT.check}${PT.field}{field+}`;
 const VALUE = `${PT.check}${PT.valueOf}${PT.field}{field+}`;
+
+const PT_WEB = webSentences({
+    on: { website: "(no|na|em) ~(site web|website|site|portal)", custom: "(no|na|em) ~(página personalizada|aplicação de tela|aplicativo de tela|app canvas)" },
+    click: `${PT.click}[ em| no| na] ~[botão |ligação |link |separador ]`,
+    set: ["(definir|define|defina|defino|preencher|preenche|preencha|preencho) ~[campo ]{field+} (como|para|com|a) {value*}", "(escrever|escreve|escreva|escrevo|introduzir|introduz|introduza|inserir|insere|insira|selecionar|seleciona|selecione) {value+} (em|no campo|para|como) {field*}"],
+    shown: "(é mostrado|é mostrada|é exibido|é exibida|está visível|é visível|aparece)",
+    notShown: "(não é mostrado|não é mostrada|não é exibido|não é exibida|não está visível|não é visível|não aparece)",
+    is: "(é|está|deve ser|tem o valor)"
+});
 
 export const pt: LanguagePack = {
     "data.create": {
@@ -587,5 +596,40 @@ export const pt: LanguagePack = {
         description: "Compara o formulário ou a página com uma imagem. A primeira execução captura-a, as seguintes falham se mais de 1% for diferente.",
         patterns: [["form", "formulário"], ["page", "página"]].flatMap(([scope, name]) => withConstants({ scope }, `${PT.check}~${name} (parece-se com|se parece com|deve parecer-se com|tem o aspeto de) {name+} com uma tolerância de {tolerance#}( por cento|%)`, `${PT.check}~${name} (parece-se com|se parece com|deve parecer-se com|tem o aspeto de) {name*}`)),
         examples: ["O formulário parece-se com \"nova conta\"", "A página parece-se com \"painel\" com uma tolerância de 5%"]
+    },
+    "website.openPage": {
+        description: "Abre uma página personalizada da aplicação atual pelo nome.",
+        patterns: withConstants({ target: "custom" }, `${PT.open} ~página personalizada {name*}`),
+        examples: ["Abrir a página personalizada \"Resumo\""]
+    },
+    "website.signIn": {
+        description: "Inicia sessão no site do Power Pages com uma conta local. Utilizador e palavra-passe vêm de D365_UI_TEST_PORTAL_USERNAME e D365_UI_TEST_PORTAL_PASSWORD, para \"como Parceiro\" com _PARCEIRO no fim.",
+        patterns: ["(iniciar sessão|inicia sessão|inicie sessão|entrar|entra|entre|fazer login|faça login) (no|na|em) ~(site web|website|site|portal) como {user*}", "(iniciar sessão|inicia sessão|inicie sessão|entrar|entra|entre|fazer login|faça login) (no|na|em) ~(site web|website|site|portal)"],
+        examples: ["Iniciar sessão no site", "Iniciar sessão no site como Parceiro"]
+    },
+    "website.open": {
+        description: "Abre o site do Power Pages da configuração, uma das suas páginas ou qualquer endereço. Fica aberto ao lado do D365 até ao fim do cenário.",
+        patterns: [`${PT.open} ~(site web|website|site|portal) {url!}`, `${PT.open} ~(site web|website|site|portal)`],
+        examples: ["Abrir o site", "Abrir o site \"/suporte\""]
+    },
+    "website.shows": {
+        description: "Verifica se o site ou a página personalizada mostra um texto.",
+        patterns: PT_WEB.shows,
+        examples: ["No site, \"Obrigado\" é mostrado", "Na página personalizada, \"Erro\" não é mostrado"]
+    },
+    "website.click": {
+        description: "Clica num botão, ligação ou texto do site ou da página personalizada.",
+        patterns: PT_WEB.click,
+        examples: ["No site, clicar em \"Enviar\"", "Na página personalizada, clicar em \"IconButton_Accept1\""]
+    },
+    "website.set": {
+        description: "Preenche um campo do site ou da página personalizada: texto, lista ou caixa de verificação.",
+        patterns: PT_WEB.set,
+        examples: ["No site, definir \"Email\" como \"ana@example.com\"", "Na página personalizada, escrever \"Contoso\" em \"Nome\""]
+    },
+    "website.hasValue": {
+        description: "Verifica o valor de um campo do site ou da página personalizada.",
+        patterns: PT_WEB.hasValue,
+        examples: ["No site, \"País\" é \"Espanha\""]
     }
 };

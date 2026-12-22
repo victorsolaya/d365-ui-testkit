@@ -1,5 +1,5 @@
 import type { LanguagePack } from ".";
-import { countSentences, filterSentences, waitPatterns, withConstants } from "../patterns";
+import { countSentences, filterSentences, waitPatterns, webSentences, withConstants } from "../patterns";
 import type { StepPattern } from "../types";
 
 // Longer alternatives come first where a shorter one is their prefix. "ß" is not folded, so both spellings are listed.
@@ -113,6 +113,15 @@ const SEARCH = `(suche|suchen|sucht)${YOU}[ nach]`;
 const ADD = `(füge|fügen)${YOU}`;
 const NEW = "(neuen|neues|neuer|neue)";
 const RECORD_SUFFIX = "[(| |-)(formular|datensatz)]";
+
+const DE_WEB = webSentences({
+    on: { website: "(auf|in|im) ~(website|webseite|portal)", custom: "(auf|in) ~(benutzerdefinierten seite|canvas-app|canvas app)" },
+    click: `(klicke|klicken|drücke|drücken|wähle|wählen|öffne|öffnen)${YOU}[ auf] ~[schaltfläche |link |registerkarte ]`,
+    set: [`(setze|setzen|fülle|füllen)${YOU} ~[feld ]{field+} (auf|mit) {value*}`, `(gib|geben|schreibe|schreiben|wähle|wählen)${YOU} {value+} (in|bei|für|als) ~[feld ]{field!}[ ein| aus]`],
+    shown: "(wird angezeigt|ist sichtbar|erscheint|ist zu sehen|sehe ich)",
+    notShown: "(wird nicht angezeigt|ist nicht sichtbar|erscheint nicht|ist nicht zu sehen)",
+    is: "(ist|soll sein|hat den wert)"
+});
 
 export const de: LanguagePack = {
     "data.create": {
@@ -781,5 +790,40 @@ export const de: LanguagePack = {
         description: "Vergleicht das Formular oder die Seite mit einem Bild. Der erste Lauf nimmt es auf, spätere schlagen fehl, wenn mehr als 1 % abweicht.",
         patterns: [["form", "formular"], ["page", "seite"]].flatMap(([scope, name]) => withConstants({ scope }, `${DE.check}~${name} sieht (aus wie|wie) {name!}[ aus] mit einer toleranz von {tolerance#}( prozent| %|%)`, `${DE.check}~${name} sieht (aus wie|wie) {name!}[ aus]`)),
         examples: ["Das Formular sieht aus wie \"neue Firma\"", "Die Seite sieht aus wie \"Dashboard\" mit einer Toleranz von 5%"]
+    },
+    "website.openPage": {
+        description: "Öffnet eine benutzerdefinierte Seite der aktuellen App über ihren Namen.",
+        patterns: withConstants({ target: "custom" }, `${DE.open} ~benutzerdefinierte seite {name*}`),
+        examples: ["Öffne die benutzerdefinierte Seite \"Übersicht\""]
+    },
+    "website.signIn": {
+        description: "Meldet sich mit einem lokalen Konto bei der Power-Pages-Website an. Benutzer und Kennwort stehen in D365_UI_TEST_PORTAL_USERNAME und D365_UI_TEST_PORTAL_PASSWORD, für „als Partner“ mit _PARTNER am Ende.",
+        patterns: ["(melde mich|melde dich|melden sie sich|ich melde mich) (bei|an|auf|im) ~(website|webseite|portal) als {user+} an", "(melde mich|melde dich|melden sie sich|ich melde mich) (bei|an|auf|im) ~(website|webseite|portal) an"],
+        examples: ["Melde dich bei der Website an", "Melde dich bei der Website als Partner an"]
+    },
+    "website.open": {
+        description: "Öffnet die Power-Pages-Website der Konfiguration, eine ihrer Seiten oder eine beliebige Adresse. Sie bleibt bis zum Ende des Szenarios neben D365 offen.",
+        patterns: [`${DE.open} ~(website|webseite|portal) {url!}`, `${DE.open} ~(website|webseite|portal)`],
+        examples: ["Öffne die Website", "Öffne die Website \"/support\""]
+    },
+    "website.shows": {
+        description: "Prüft, ob die Website oder benutzerdefinierte Seite einen Text zeigt.",
+        patterns: DE_WEB.shows,
+        examples: ["Auf der Website, \"Danke\" wird angezeigt", "Auf der benutzerdefinierten Seite, \"Fehler\" wird nicht angezeigt"]
+    },
+    "website.click": {
+        description: "Klickt auf eine Schaltfläche, einen Link oder Text der Website oder benutzerdefinierten Seite.",
+        patterns: DE_WEB.click,
+        examples: ["Auf der Website, klicke auf \"Senden\"", "Auf der benutzerdefinierten Seite, klicke auf \"IconButton_Accept1\""]
+    },
+    "website.set": {
+        description: "Füllt ein Feld der Website oder benutzerdefinierten Seite aus: Text, Liste oder Kontrollkästchen.",
+        patterns: DE_WEB.set,
+        examples: ["Auf der Website, setze \"E-Mail\" auf \"anna@example.com\"", "Auf der benutzerdefinierten Seite, gib \"Contoso\" in \"Name\" ein"]
+    },
+    "website.hasValue": {
+        description: "Prüft den Wert eines Feldes der Website oder benutzerdefinierten Seite.",
+        patterns: DE_WEB.hasValue,
+        examples: ["Auf der Website, \"Land\" ist \"Spanien\""]
     }
 };

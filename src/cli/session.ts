@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { FakeUci, startFakeUci } from "../testing/FakeUci";
 import { XrmUiTest } from "../xrm/XrmUITest";
 import { isGuid, normalizeGuid } from "../utils/Text";
-import { createUserSwitch, ResolvedConfig } from "./config";
+import type { PortalOptions } from "../natural/types";
+import { createUserSwitch, portalOptions, ResolvedConfig } from "./config";
 
 export interface CliSession {
     xrm: XrmUiTest;
@@ -11,6 +12,8 @@ export interface CliSession {
     url: string;
     /** Continues as another test user, for the option switchUser of the NaturalRunner */
     switchUser: (user?: string) => Promise<void>;
+    /** The Power Pages site, for the option portal of the NaturalRunner */
+    portal: PortalOptions;
     close: () => Promise<void>;
 }
 
@@ -77,6 +80,7 @@ export const openSession = async (config: ResolvedConfig, options: SessionOption
         url,
         // The simulated environment has one user who may do everything. It is loaded again, as it would be for another user.
         switchUser: fake ? () => xrm.open(url) : createUserSwitch(xrm, config),
+        portal: fake ? { url: fake.portalUrl, credentials: () => fake.credentials } : portalOptions(config.portalUrl),
         close: async () => {
             await xrm.close().catch(() => undefined);
             await fake?.close();

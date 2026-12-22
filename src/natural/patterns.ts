@@ -4,6 +4,33 @@ import type { StepPattern } from "./types";
 
 export const withConstants = (constants: Record<string, string>, ...patterns: Array<string>): Array<StepPattern> => patterns.map(pattern => ({ pattern, with: constants }));
 
+export interface WebWords {
+    /** "on the website" and "on the custom page" */
+    on: Record<"website" | "custom", string>;
+    /** Everything in front of the name */
+    click: string;
+    /** Sentences with {field} and {value} */
+    set: Array<string>;
+    shown: string;
+    notShown: string;
+    is: string;
+}
+
+/** Sentences about websites and custom pages always say where they act, so they can't be mistaken for those about forms */
+export const webSentences = ({ on, click, set, shown, notShown, is }: WebWords) => {
+    const each = (...sentences: Array<string>) => (["website", "custom"] as const).flatMap(target => withConstants({ target }, ...sentences.map(s => `${on[target]}[,] ${s}`)));
+
+    return {
+        click: each(`${click}{name*}`),
+        set: each(...set),
+        shows: (["website", "custom"] as const).flatMap(target => [
+            ...withConstants({ target, negate: "true" }, `${on[target]}[,] {text+} ${notShown}`, `${on[target]}[,] ${notShown} {text*}`),
+            ...withConstants({ target, negate: "" }, `${on[target]}[,] {text+} ${shown}`, `${on[target]}[,] ${shown} {text*}`)
+        ]),
+        hasValue: each(`{field+} ${is} {value*}`)
+    };
+};
+
 /** The condition takes as much of the sentence as it can, so longer words in front of the time have to be tried first */
 export const waitPatterns = (start: string, limits: Array<string>, minutes: string, seconds: string): Array<StepPattern> => [
     ...limits.flatMap(limit => [[minutes, "min"], [seconds, "s"]].map(([words, unit]) => ({ pattern: `${start} [\\(]${limit} {amount#} ${words}[\\)]`, with: { unit } }))),

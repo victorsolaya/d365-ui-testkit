@@ -441,6 +441,38 @@ Checks the active stage of the business process flow.
 | --- | --- |
 | `The active stage is "Qualify"` | `L'étape active est "Qualifier"` |
 
+### checks.loadTime
+
+Loads the open record or list again and checks how long it takes until D365 is idle.
+
+*Recharge l'enregistrement ou la liste et vérifie le temps nécessaire jusqu'à ce que D365 soit inactif.*
+
+| English | Français |
+| --- | --- |
+| `The form loads within 5 seconds` | `Le formulaire se charge en moins de 5 secondes` |
+
+### checks.accessibility
+
+Checks the form or the page with axe for accessibility problems. With "serious" or "critical" only problems of this impact or above count, which helps as D365 has some of its own. Needs the package axe-core.
+
+*Vérifie l'accessibilité du formulaire ou de la page avec axe. Avec « graves » ou « critiques », seuls les problèmes de ce niveau ou plus comptent. Nécessite le paquet axe-core.*
+
+| English | Français |
+| --- | --- |
+| `The form has no critical accessibility violations` | `Le formulaire n'a aucun problème critique d'accessibilité` |
+| `The page has no accessibility violations` | `La page n'a aucun problème d'accessibilité` |
+
+### checks.looksLike
+
+Compares the form or the page with a picture. The first run takes it, and later runs fail if more than 1% differs. Use records with fixed values, as dates and names are part of the picture.
+
+*Compare le formulaire ou la page avec une image. La première exécution la prend, les suivantes échouent si plus de 1 % diffère.*
+
+| English | Français |
+| --- | --- |
+| `The form looks like "new account"` | `Le formulaire ressemble à "nouveau compte"` |
+| `The page looks like "dashboard" with a tolerance of 5%` | `La page ressemble à "tableau de bord" avec une tolérance de 5%` |
+
 ### checks.timeline
 
 Checks whether an entry of the timeline contains a text. Only the entries which are loaded count, the latest ones.
@@ -632,6 +664,26 @@ Creates a record directly via Web API, which is much faster than the UI. Ideal f
 
 Needs a table or a nested list below it.
 
+### data.link
+
+Links two remembered records of a many-to-many relationship via Web API, by the name of the relationship.
+
+*Lie par l'API Web deux enregistrements mémorisés d'une relation plusieurs à plusieurs, avec le nom de la relation.*
+
+| English | Français |
+| --- | --- |
+| `Link {{account}} with {{lead}} through accountleads_association` | `Lier {{compte}} à {{prospect}} via accountleads_association` |
+
+### data.cleanup
+
+Deletes all records which the scenario created via API, the last one first. Ideal as cleanup.
+
+*Supprime tous les enregistrements créés par l'API pendant le scénario, le dernier en premier. Idéal pour le nettoyage.*
+
+| English | Français |
+| --- | --- |
+| `Delete all test data` | `Supprimer toutes les données de test` |
+
 ### data.delete
 
 Deletes a remembered record via Web API. Ideal for cleaning up. Does not fail if the record is already gone.
@@ -641,6 +693,83 @@ Deletes a remembered record via Web API. Ideal for cleaning up. Does not fail if
 | English | Français |
 | --- | --- |
 | `Delete {{customer}} via API` | `Supprimer {{client}} via l'API` |
+
+## Websites and custom pages / Sites web et pages personnalisées
+
+### website.openPage
+
+Opens a custom page of the current app, by its name. Sentences starting with "On the custom page" act on it.
+
+*Ouvre une page personnalisée de l'application actuelle par son nom.*
+
+| English | Français |
+| --- | --- |
+| `Open the custom page "Overview"` | `Ouvrir la page personnalisée "Aperçu"` |
+
+### website.signIn
+
+Signs in to the Power Pages site with a local account. User and password come from D365_UI_TEST_PORTAL_USERNAME and D365_UI_TEST_PORTAL_PASSWORD, for "as Partner" with _PARTNER at the end. Use one user per web role.
+
+*Se connecte au site Power Pages avec un compte local. L'utilisateur et le mot de passe viennent de D365_UI_TEST_PORTAL_USERNAME et D365_UI_TEST_PORTAL_PASSWORD, pour « comme Partenaire » avec _PARTENAIRE à la fin.*
+
+| English | Français |
+| --- | --- |
+| `Sign in to the website` | `Se connecter au site web` |
+| `Sign in to the website as Partner` | `Se connecter au site web comme Partenaire` |
+
+### website.open
+
+Opens the Power Pages site of the configuration, one of its pages by path, or any address. It stays open next to D365 until the scenario ends.
+
+*Ouvre le site Power Pages de la configuration, une de ses pages ou une adresse quelconque. Il reste ouvert à côté de D365 jusqu'à la fin du scénario.*
+
+| English | Français |
+| --- | --- |
+| `Open the website` | `Ouvrir le site web` |
+| `Open the website "/support"` | `Ouvrir le site web "/support"` |
+
+### website.shows
+
+Checks whether the website or custom page shows a text.
+
+*Vérifie si le site web ou la page personnalisée affiche un texte.*
+
+| English | Français |
+| --- | --- |
+| `On the website, "Thank you" is shown` | `Sur le site web, "Merci" est affiché` |
+| `On the custom page, "Error" is not shown` | `Sur la page personnalisée, "Erreur" n'est pas affiché` |
+
+### website.click
+
+Clicks a button, link or text on the website or custom page. Controls of custom pages are also found by their name in Power Apps Studio.
+
+*Clique sur un bouton, un lien ou un texte du site web ou de la page personnalisée.*
+
+| English | Français |
+| --- | --- |
+| `On the website, click "Submit"` | `Sur le site web, cliquer sur "Envoyer"` |
+| `On the custom page, click "IconButton_Accept1"` | `Sur la page personnalisée, cliquer sur "IconButton_Accept1"` |
+
+### website.set
+
+Fills in a field of the website or custom page: text, list or check box.
+
+*Remplit un champ du site web ou de la page personnalisée : texte, liste ou case à cocher.*
+
+| English | Français |
+| --- | --- |
+| `On the website, set "Email" to "jane@example.com"` | `Sur le site web, définir "E-mail" à "anne@example.com"` |
+| `On the custom page, enter "Contoso" in "Account Name"` | `Sur la page personnalisée, saisir "Contoso" dans "Nom"` |
+
+### website.hasValue
+
+Checks the value of a field of the website or custom page.
+
+*Vérifie la valeur d'un champ du site web ou de la page personnalisée.*
+
+| English | Français |
+| --- | --- |
+| `On the website, "Country" is "Spain"` | `Sur le site web, "Pays" est "Espagne"` |
 
 ## Variables, waiting and screenshots / Variables, attentes et captures d'écran
 

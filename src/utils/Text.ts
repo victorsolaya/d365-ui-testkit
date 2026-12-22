@@ -93,3 +93,6 @@ export const suggest = (query: string, candidates: Array<string>, limit = 3, thr
 export const isGuid = (value: string): boolean => /^\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$/i.test((value ?? "").trim());
 
 export const normalizeGuid = (value: string): string => (value ?? "").trim().replace(/[{}]/g, "").toLowerCase();
+
+/** Name of the environment variable with the sign in data of a user of the website */
+export const portalVariable = (part: "USERNAME" | "PASSWORD", user?: string): string => `D365_UI_TEST_PORTAL_${part}${user ? `_${foldText(user).toUpperCase().replace(/[^A-Z0-9]+/g, "_")}` : ""}`;

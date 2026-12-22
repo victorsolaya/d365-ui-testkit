@@ -441,6 +441,38 @@ Checks the active stage of the business process flow.
 | --- | --- |
 | `The active stage is "Qualify"` | `A fase ativa é "Qualificar"` |
 
+### checks.loadTime
+
+Loads the open record or list again and checks how long it takes until D365 is idle.
+
+*Volta a carregar o registo ou a lista e verifica quanto tempo o D365 demora a ficar inativo.*
+
+| English | Português |
+| --- | --- |
+| `The form loads within 5 seconds` | `O formulário carrega em menos de 5 segundos` |
+
+### checks.accessibility
+
+Checks the form or the page with axe for accessibility problems. With "serious" or "critical" only problems of this impact or above count, which helps as D365 has some of its own. Needs the package axe-core.
+
+*Verifica a acessibilidade do formulário ou da página com o axe. Com "graves" ou "críticos" só contam os problemas desse nível ou superior. Precisa do pacote axe-core.*
+
+| English | Português |
+| --- | --- |
+| `The form has no critical accessibility violations` | `O formulário não tem problemas críticos de acessibilidade` |
+| `The page has no accessibility violations` | `A página não tem problemas de acessibilidade` |
+
+### checks.looksLike
+
+Compares the form or the page with a picture. The first run takes it, and later runs fail if more than 1% differs. Use records with fixed values, as dates and names are part of the picture.
+
+*Compara o formulário ou a página com uma imagem. A primeira execução captura-a, as seguintes falham se mais de 1% for diferente.*
+
+| English | Português |
+| --- | --- |
+| `The form looks like "new account"` | `O formulário parece-se com "nova conta"` |
+| `The page looks like "dashboard" with a tolerance of 5%` | `A página parece-se com "painel" com uma tolerância de 5%` |
+
 ### checks.timeline
 
 Checks whether an entry of the timeline contains a text. Only the entries which are loaded count, the latest ones.
@@ -632,6 +664,26 @@ Creates a record directly via Web API, which is much faster than the UI. Ideal f
 
 Needs a table or a nested list below it.
 
+### data.link
+
+Links two remembered records of a many-to-many relationship via Web API, by the name of the relationship.
+
+*Associa pela Web API dois registos memorizados de uma relação de muitos para muitos, com o nome da relação.*
+
+| English | Português |
+| --- | --- |
+| `Link {{account}} with {{lead}} through accountleads_association` | `Associar {{conta}} com {{lead}} através de accountleads_association` |
+
+### data.cleanup
+
+Deletes all records which the scenario created via API, the last one first. Ideal as cleanup.
+
+*Elimina todos os registos que o cenário criou pela API, começando pelo último. Ideal para a limpeza.*
+
+| English | Português |
+| --- | --- |
+| `Delete all test data` | `Eliminar todos os dados de teste` |
+
 ### data.delete
 
 Deletes a remembered record via Web API. Ideal for cleaning up. Does not fail if the record is already gone.
@@ -641,6 +693,83 @@ Deletes a remembered record via Web API. Ideal for cleaning up. Does not fail if
 | English | Português |
 | --- | --- |
 | `Delete {{customer}} via API` | `Eliminar {{cliente}} por API` |
+
+## Websites and custom pages / Sites e páginas personalizadas
+
+### website.openPage
+
+Opens a custom page of the current app, by its name. Sentences starting with "On the custom page" act on it.
+
+*Abre uma página personalizada da aplicação atual pelo nome.*
+
+| English | Português |
+| --- | --- |
+| `Open the custom page "Overview"` | `Abrir a página personalizada "Resumo"` |
+
+### website.signIn
+
+Signs in to the Power Pages site with a local account. User and password come from D365_UI_TEST_PORTAL_USERNAME and D365_UI_TEST_PORTAL_PASSWORD, for "as Partner" with _PARTNER at the end. Use one user per web role.
+
+*Inicia sessão no site do Power Pages com uma conta local. Utilizador e palavra-passe vêm de D365_UI_TEST_PORTAL_USERNAME e D365_UI_TEST_PORTAL_PASSWORD, para "como Parceiro" com _PARCEIRO no fim.*
+
+| English | Português |
+| --- | --- |
+| `Sign in to the website` | `Iniciar sessão no site` |
+| `Sign in to the website as Partner` | `Iniciar sessão no site como Parceiro` |
+
+### website.open
+
+Opens the Power Pages site of the configuration, one of its pages by path, or any address. It stays open next to D365 until the scenario ends.
+
+*Abre o site do Power Pages da configuração, uma das suas páginas ou qualquer endereço. Fica aberto ao lado do D365 até ao fim do cenário.*
+
+| English | Português |
+| --- | --- |
+| `Open the website` | `Abrir o site` |
+| `Open the website "/support"` | `Abrir o site "/suporte"` |
+
+### website.shows
+
+Checks whether the website or custom page shows a text.
+
+*Verifica se o site ou a página personalizada mostra um texto.*
+
+| English | Português |
+| --- | --- |
+| `On the website, "Thank you" is shown` | `No site, "Obrigado" é mostrado` |
+| `On the custom page, "Error" is not shown` | `Na página personalizada, "Erro" não é mostrado` |
+
+### website.click
+
+Clicks a button, link or text on the website or custom page. Controls of custom pages are also found by their name in Power Apps Studio.
+
+*Clica num botão, ligação ou texto do site ou da página personalizada.*
+
+| English | Português |
+| --- | --- |
+| `On the website, click "Submit"` | `No site, clicar em "Enviar"` |
+| `On the custom page, click "IconButton_Accept1"` | `Na página personalizada, clicar em "IconButton_Accept1"` |
+
+### website.set
+
+Fills in a field of the website or custom page: text, list or check box.
+
+*Preenche um campo do site ou da página personalizada: texto, lista ou caixa de verificação.*
+
+| English | Português |
+| --- | --- |
+| `On the website, set "Email" to "jane@example.com"` | `No site, definir "Email" como "ana@example.com"` |
+| `On the custom page, enter "Contoso" in "Account Name"` | `Na página personalizada, escrever "Contoso" em "Nome"` |
+
+### website.hasValue
+
+Checks the value of a field of the website or custom page.
+
+*Verifica o valor de um campo do site ou da página personalizada.*
+
+| English | Português |
+| --- | --- |
+| `On the website, "Country" is "Spain"` | `No site, "País" é "Espanha"` |
 
 ## Variables, waiting and screenshots / Variáveis, esperas e capturas de ecrã
 

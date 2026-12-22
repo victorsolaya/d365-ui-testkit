@@ -214,6 +214,7 @@ export class D365McpServer {
                         artifactsDir: path.resolve(this._cwd, config.artifactsDir),
                         variables: config.variables,
                         switchUser: this._session.switchUser,
+                        portal: this._session.portal,
                         log: message => this._stepLog.push(message)
                     });
 

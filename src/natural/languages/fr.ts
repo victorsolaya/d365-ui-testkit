@@ -1,5 +1,5 @@
 import type { LanguagePack } from ".";
-import { countSentences, filterSentences, stateSentences, StateWords, waitPatterns, withConstants } from "../patterns";
+import { countSentences, filterSentences, stateSentences, StateWords, waitPatterns, webSentences, withConstants } from "../patterns";
 
 // Longer alternatives have to come first where a shorter one is their prefix
 const FR_BE = "(est|sont|soit|soient|doit être|doivent être|devrait être|devraient être|sera|seront|reste|devient|doit devenir)";
@@ -85,6 +85,15 @@ const FILTER_OPERATORS: Array<[operator: string, words: string]> = [
     ["eq", "[qui ](est égal à|est égale à|égal à|égale à|est|soit|avec la valeur|vaut|le) {values*}"],
     ["eq", "{values!}"]
 ];
+
+const FR_WEB = webSentences({
+    on: { website: "(sur|dans) ~(site web|site|portail)", custom: "(sur|dans) ~(page personnalisée|application canevas|application canvas)" },
+    click: "(cliquer|clique|cliquez|appuyer|appuie|appuyez|ouvrir|ouvre|ouvrez)[ sur] ~[bouton |lien |onglet ]",
+    set: ["(définir|définis|définissez|mettre|mets|mettez|remplir|remplis|remplissez) ~[champ ]{field+} (à|sur|avec|comme) {value*}", "(saisir|saisis|saisissez|entrer|entre|entrez|sélectionner|sélectionne|sélectionnez) {value+} (dans|pour|comme) ~[champ ]{field*}"],
+    shown: "(s'affiche|est affiché|est affichée|est visible|apparaît)",
+    notShown: "(ne s'affiche pas|n'est pas affiché|n'est pas affichée|n'est pas visible|n'apparaît pas)",
+    is: "(est|doit être|a la valeur)"
+});
 
 export const fr: LanguagePack = {
     "data.create": {
@@ -582,5 +591,40 @@ export const fr: LanguagePack = {
         description: "Compare le formulaire ou la page avec une image. La première exécution la prend, les suivantes échouent si plus de 1 % diffère.",
         patterns: [["form", "formulaire"], ["page", "page"]].flatMap(([scope, name]) => withConstants({ scope }, `${FR.check}~${name} (ressemble à|doit ressembler à) {name+} avec une tolérance de {tolerance#}( pour cent| %|%)`, `${FR.check}~${name} (ressemble à|doit ressembler à) {name*}`)),
         examples: ["Le formulaire ressemble à \"nouveau compte\"", "La page ressemble à \"tableau de bord\" avec une tolérance de 5%"]
+    },
+    "website.openPage": {
+        description: "Ouvre une page personnalisée de l'application actuelle par son nom.",
+        patterns: withConstants({ target: "custom" }, `${FR.open} ~page personnalisée {name*}`),
+        examples: ["Ouvrir la page personnalisée \"Aperçu\""]
+    },
+    "website.signIn": {
+        description: "Se connecte au site Power Pages avec un compte local. L'utilisateur et le mot de passe viennent de D365_UI_TEST_PORTAL_USERNAME et D365_UI_TEST_PORTAL_PASSWORD, pour « comme Partenaire » avec _PARTENAIRE à la fin.",
+        patterns: ["(se connecter|connecte-toi|connectez-vous|me connecter) (au|à|sur) ~(site web|site|portail) (comme|en tant que) {user*}", "(se connecter|connecte-toi|connectez-vous|me connecter) (au|à|sur) ~(site web|site|portail)"],
+        examples: ["Se connecter au site web", "Se connecter au site web comme Partenaire"]
+    },
+    "website.open": {
+        description: "Ouvre le site Power Pages de la configuration, une de ses pages ou une adresse quelconque. Il reste ouvert à côté de D365 jusqu'à la fin du scénario.",
+        patterns: [`${FR.open} ~(site web|site|portail) {url!}`, `${FR.open} ~(site web|site|portail)`],
+        examples: ["Ouvrir le site web", "Ouvrir le site web \"/support\""]
+    },
+    "website.shows": {
+        description: "Vérifie si le site web ou la page personnalisée affiche un texte.",
+        patterns: FR_WEB.shows,
+        examples: ["Sur le site web, \"Merci\" est affiché", "Sur la page personnalisée, \"Erreur\" n'est pas affiché"]
+    },
+    "website.click": {
+        description: "Clique sur un bouton, un lien ou un texte du site web ou de la page personnalisée.",
+        patterns: FR_WEB.click,
+        examples: ["Sur le site web, cliquer sur \"Envoyer\"", "Sur la page personnalisée, cliquer sur \"IconButton_Accept1\""]
+    },
+    "website.set": {
+        description: "Remplit un champ du site web ou de la page personnalisée : texte, liste ou case à cocher.",
+        patterns: FR_WEB.set,
+        examples: ["Sur le site web, définir \"E-mail\" à \"anne@example.com\"", "Sur la page personnalisée, saisir \"Contoso\" dans \"Nom\""]
+    },
+    "website.hasValue": {
+        description: "Vérifie la valeur d'un champ du site web ou de la page personnalisée.",
+        patterns: FR_WEB.hasValue,
+        examples: ["Sur le site web, \"Pays\" est \"Espagne\""]
     }
 };

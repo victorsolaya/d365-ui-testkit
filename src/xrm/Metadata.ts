@@ -327,6 +327,26 @@ export class Metadata extends XrmModule {
     };
 
     /**
+     * Finds a custom page by its logical name or display name
+     *
+     * @returns Its logical name
+     */
+    resolveCustomPage = async (nameOrLabel: string): Promise<string> => {
+        const pages = await this.fetchJson("canvasapps?$select=name,displayname&$filter=canvasapptype eq 2").then(r => r.value as Array<{ name: string; displayname?: string }>, () => undefined);
+        const wanted = foldLabel(nameOrLabel);
+        const match = pages?.find(p => p.name === nameOrLabel) ?? pages?.find(p => foldLabel(p.displayname ?? "") === wanted);
+
+        if (pages && !match) {
+            const hints = suggest(nameOrLabel, pages.flatMap(p => [p.name, p.displayname ?? ""]));
+
+            throw new Error(`There is no custom page '${nameOrLabel}'.${hints.length ? ` Did you mean: ${hints.map(h => `'${h}'`).join(", ")}?` : ""}`);
+        }
+
+        // Without access to the pages, their logical name still works
+        return match?.name ?? nameOrLabel;
+    };
+
+    /**
      * Finds the tables which a solution changes: by itself or through its columns, forms, views and processes
      *
      * @param uniqueName Unique name of the solution

@@ -285,6 +285,29 @@ export class Navigation extends XrmModule {
     };
 
     /**
+     * Opens a custom page which is part of the current app
+     *
+     * @param pageName Logical name of the page, e.g. "new_overview_1a2b3", or its display name
+     */
+    openCustomPage = async (pageName: string): Promise<void> => {
+        try {
+            const name = await this.xrmUiTest.Metadata.resolveCustomPage(pageName);
+
+            await this._page.evaluate(name => window.oss_Await(window.oss_FindXrm().Navigation.navigateTo({ pageType: "custom", name } as any)), name);
+            await this.xrmUiTest.waitForIdleness();
+        }
+        catch (e) {
+            throw new RethrownError(`Error when opening the custom page '${pageName}'`, e);
+        }
+
+        const { isOpen, text } = await this.xrmUiTest.Dialog.get();
+
+        if (isOpen) {
+            throw new Error(`The custom page '${pageName}' could not be opened: ${text}`);
+        }
+    };
+
+    /**
      * Opens an UCI app by its display name or unique name
      *
      * @param appName Name of the app as shown in the app switcher, e.g. "Sales Hub", or its unique name

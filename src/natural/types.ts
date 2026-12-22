@@ -1,3 +1,4 @@
+import type * as playwright from "playwright";
 import type { XrmUiTest } from "../xrm/XrmUITest";
 
 /** Languages with sentences of their own. English and Spanish can be mixed freely, a file in another language should name it in its front matter: "language: de" */
@@ -30,6 +31,14 @@ export interface StepTable {
     rows: Array<Array<string>>;
 }
 
+/** The Power Pages site which belongs to the environment */
+export interface PortalOptions {
+    /** Address of the site, for opening its pages by their path */
+    url?: string;
+    /** Gets the sign in data of a user by a name like "Customer", or of the default user */
+    credentials?: (user?: string) => { userName: string; password: string } | undefined;
+}
+
 export interface StepContext {
     /** The D365 session to act on */
     xrm: XrmUiTest;
@@ -47,6 +56,13 @@ export interface StepContext {
     updateBaselines?: boolean;
     /** Records which the scenario created through the Web API, for removing them */
     created: Array<{ id: string; entityType: string }>;
+    /** The website (Power Pages) which the scenario has open next to D365 */
+    website: {
+        page?: playwright.Page;
+        portal?: PortalOptions;
+        /** Opens a url, or a path of the portal */
+        open: (url: string) => Promise<void>;
+    };
     log: (message: string) => void;
     /** Runs a check once, without waiting for it to hold */
     runCheck: (text: string) => Promise<void>;
@@ -54,7 +70,7 @@ export interface StepContext {
     switchUser?: (name: string) => Promise<void>;
 }
 
-export type StepCategory = "navigation" | "fields" | "record" | "buttons" | "subgrids" | "checks" | "data" | "other";
+export type StepCategory = "navigation" | "fields" | "record" | "buttons" | "subgrids" | "checks" | "data" | "website" | "other";
 
 /**
  * A pattern is a sentence template. It is matched ignoring case and accents.

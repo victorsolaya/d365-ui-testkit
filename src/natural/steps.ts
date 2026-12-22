@@ -7,9 +7,10 @@ import type { TimelineEntryType } from "../xrm/Timeline";
 import { controlLocator, customControlOf } from "./controls";
 import { compareWithBaseline, findAccessibilityViolations } from "./quality";
 import { translateSteps } from "./languages";
-import { CountWords, countSentences, filterSentences, stateSentences, StateWords, waitPatterns, withConstants } from "./patterns";
+import { CountWords, countSentences, filterSentences, stateSentences, StateWords, waitPatterns, webSentences, withConstants } from "./patterns";
 import { FieldReference, parseCount, resolveField, resolveSection, resolveSubgrid, resolveTab } from "./resolver";
 import { StepArg, StepAssertionError, StepContext, StepDefinition } from "./types";
+import { clickOnPage, expectText, expectValue, openWebsite, setOnPage, signInToWebsite, WebTarget } from "./webPages";
 import { argFromText, coerceValue, displayValue, isEmptyValue, parseDate, parseNumber, valueMatches } from "./values";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -465,7 +466,103 @@ const compareFailure = ({ attribute, label }: FieldReference, expected: StepArg,
 // The steps. The first step which matches wins, so specific steps come before generic ones.
 // ---------------------------------------------------------------------------------------------------------------------
 
+const EN_WEB = webSentences({
+    on: { website: "(on|in) ~(website|web site|portal)", custom: "(on|in) ~(custom page|canvas app|canvas page)" },
+    click: "(click|clicks|press|presses|choose|chooses|open|opens)[ on] ~[button |link |tab ]",
+    set: ["(set|sets|fill in|fill|fills) ~[field ]{field+} (to|with|as) {value*}", "(enter|enters|type|types|select|selects) {value+} (in|into|for|as) ~[field ]{field*}"],
+    shown: "(is shown|is visible|is displayed|appears|see|sees|shows)",
+    notShown: "(is not shown|isn't shown|is not visible|is not displayed|don't see|do not see)",
+    is: "(is|should be|must be|has the value)"
+});
+
+const ES_WEB = webSentences({
+    on: { website: "en ~(sitio web|página web|web|portal)", custom: "en ~(página personalizada|aplicación de lienzo|app de lienzo|aplicación canvas|app canvas)" },
+    click: "(hacer clic en|hace clic en|hago clic en|haz clic en|pulsar en|pulsar|pulsa|pulso|abrir|abre|abro|elegir|elige|elijo) ~[botón |enlace |pestaña ]",
+    set: ["(establecer|establece|establezco|poner|pone|pongo|rellenar|rellena|relleno) ~[campo ]{field+} (en|a|con|como) {value*}", "(escribir|escribe|escribo|introducir|introduce|introduzco|seleccionar|selecciona|selecciono) {value+} (en|como) ~[campo ]{field*}"],
+    shown: "(se muestra|se ve|es visible|está visible|aparece|veo|ver)",
+    notShown: "(no se muestra|no se ve|no es visible|no está visible|no aparece|no veo)",
+    is: "(es|está en|debe ser|tiene el valor)"
+});
+
 export const builtInSteps: Array<StepDefinition> = translateSteps([
+    // ------------------------------------------------------------------------------------------ websites and custom pages
+    {
+        id: "website.openPage",
+        category: "website",
+        description: { en: "Opens a custom page of the current app, by its name. Sentences starting with \"On the custom page\" act on it.", es: "Abre una página personalizada de la aplicación actual por su nombre. Las frases que empiezan por \"En la página personalizada\" actúan sobre ella." },
+        patterns: { en: withConstants({ target: "custom" }, `${EN.open} ~custom page {name*}`), es: withConstants({ target: "custom" }, `${ES.open} ~página personalizada {name*}`) },
+        examples: { en: ["Open the custom page \"Overview\""], es: ["Abrir la página personalizada \"Resumen\""] },
+        run: async (context, { name }) => {
+            await context.xrm.Navigation.openCustomPage(name.text);
+        }
+    },
+    {
+        id: "website.signIn",
+        category: "website",
+        description: {
+            en: "Signs in to the Power Pages site with a local account. User and password come from D365_UI_TEST_PORTAL_USERNAME and D365_UI_TEST_PORTAL_PASSWORD, for \"as Partner\" with _PARTNER at the end. Use one user per web role.",
+            es: "Inicia sesión en el sitio de Power Pages con una cuenta local. Usuario y contraseña vienen de D365_UI_TEST_PORTAL_USERNAME y D365_UI_TEST_PORTAL_PASSWORD, para \"como Socio\" con _SOCIO al final. Usa un usuario por rol web."
+        },
+        patterns: {
+            en: ["(sign in|signs in|log in|logs in) (to|on) ~(website|web site|portal) as {user*}", "(sign in|signs in|log in|logs in) (to|on) ~(website|web site|portal)"],
+            es: ["(iniciar sesión|inicia sesión|inicio sesión|entrar|entra|entro) en ~(sitio web|web|portal) como {user*}", "(iniciar sesión|inicia sesión|inicio sesión|entrar|entra|entro) en ~(sitio web|web|portal)"]
+        },
+        examples: { en: ["Sign in to the website", "Sign in to the website as Partner"], es: ["Iniciar sesión en el sitio web", "Iniciar sesión en el sitio web como Socio"] },
+        run: async (context, { user }) => {
+            await signInToWebsite(context, user?.text);
+        }
+    },
+    {
+        id: "website.open",
+        category: "website",
+        description: { en: "Opens the Power Pages site of the configuration, one of its pages by path, or any address. It stays open next to D365 until the scenario ends.", es: "Abre el sitio de Power Pages de la configuración, una de sus páginas por su ruta o cualquier dirección. Queda abierto junto a D365 hasta que termina el escenario." },
+        patterns: { en: [`${EN.open} ~(website|web site|portal) {url!}`, `${EN.open} ~(website|web site|portal)`], es: [`${ES.open} ~(sitio web|página web|portal) {url!}`, `${ES.open} ~(sitio web|página web|portal)`] },
+        examples: { en: ["Open the website", "Open the website \"/support\""], es: ["Abrir el sitio web", "Abrir el sitio web \"/soporte\""] },
+        run: async (context, { url }) => {
+            await openWebsite(context, url?.text ?? "");
+        }
+    },
+    {
+        id: "website.shows",
+        category: "website",
+        description: { en: "Checks whether the website or custom page shows a text.", es: "Comprueba si el sitio web o la página personalizada muestra un texto." },
+        patterns: { en: EN_WEB.shows, es: ES_WEB.shows },
+        examples: { en: ["On the website, \"Thank you\" is shown", "On the custom page, \"Error\" is not shown"], es: ["En el sitio web, \"Gracias\" se muestra", "En la página personalizada, \"Error\" no se muestra"] },
+        run: async (context, { target, text, negate }) => {
+            await expectText(context, target.text as WebTarget, text.text, !negate.text);
+        }
+    },
+    {
+        id: "website.click",
+        category: "website",
+        description: { en: "Clicks a button, link or text on the website or custom page. Controls of custom pages are also found by their name in Power Apps Studio.", es: "Hace clic en un botón, enlace o texto del sitio web o de la página personalizada. Los controles de páginas personalizadas también se encuentran por su nombre en Power Apps Studio." },
+        patterns: { en: EN_WEB.click, es: ES_WEB.click },
+        examples: { en: ["On the website, click \"Submit\"", "On the custom page, click \"IconButton_Accept1\""], es: ["En el sitio web, hacer clic en \"Enviar\"", "En la página personalizada, hacer clic en \"IconButton_Accept1\""] },
+        run: async (context, { target, name }) => {
+            await clickOnPage(context, target.text as WebTarget, name.text);
+        }
+    },
+    {
+        id: "website.set",
+        category: "website",
+        description: { en: "Fills in a field of the website or custom page: text, list or check box.", es: "Rellena un campo del sitio web o de la página personalizada: texto, lista o casilla." },
+        patterns: { en: EN_WEB.set, es: ES_WEB.set },
+        examples: { en: ["On the website, set \"Email\" to \"jane@example.com\"", "On the custom page, enter \"Contoso\" in \"Account Name\""], es: ["En el sitio web, establecer \"Correo\" en \"ana@example.com\"", "En la página personalizada, escribir \"Contoso\" en \"Nombre\""] },
+        run: async (context, { target, field, value }) => {
+            await setOnPage(context, target.text as WebTarget, field.text, value.text);
+        }
+    },
+    {
+        id: "website.hasValue",
+        category: "website",
+        description: { en: "Checks the value of a field of the website or custom page.", es: "Comprueba el valor de un campo del sitio web o de la página personalizada." },
+        patterns: { en: EN_WEB.hasValue, es: ES_WEB.hasValue },
+        examples: { en: ["On the website, \"Country\" is \"Spain\""], es: ["En el sitio web, \"País\" es \"España\""] },
+        run: async (context, { target, field, value }) => {
+            await expectValue(context, target.text as WebTarget, field.text, value.text);
+        }
+    },
+
     // ------------------------------------------------------------------------------------------------------- test data
     {
         id: "data.create",

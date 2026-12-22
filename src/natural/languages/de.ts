@@ -756,5 +756,30 @@ export const de: LanguagePack = {
             ];
         })(),
         examples: ["Firmenname ist \"Contoso\"", "Prüfe, dass Beziehungstyp \"Kunde\" ist", "Kreditlimit sollte 50000 sein", "Primärer Kontakt ist nicht \"John Smith\""]
+    },
+    "data.link": {
+        description: "Verknüpft zwei gemerkte Datensätze einer n:n-Beziehung über die Web API, mit dem Namen der Beziehung.",
+        patterns: ["(verknüpfe|verknüpfen|verbinde|verbinden) {record!} (mit|und) {related!} über[ ~beziehung] {relationship}", "{record!} (mit|und) {related!} über[ ~beziehung] {relationship} (verknüpfen|verbinden)"],
+        examples: ["Verknüpfe {{firma}} mit {{lead}} über accountleads_association"]
+    },
+    "data.cleanup": {
+        description: "Löscht alle Datensätze, die das Szenario über die API angelegt hat, den letzten zuerst. Ideal zum Aufräumen.",
+        patterns: ["(lösche|löschen|entferne|entfernen) alle (testdaten|angelegten datensätze|erstellten datensätze)", "alle (testdaten|angelegten datensätze|erstellten datensätze) (löschen|entfernen)"],
+        examples: ["Lösche alle Testdaten"]
+    },
+    "checks.loadTime": {
+        description: "Lädt den offenen Datensatz oder die Liste neu und prüft, wie lange es dauert, bis D365 fertig ist.",
+        patterns: [`${DE.check}~(formular|datensatz|liste|seite) (lädt|öffnet sich|wird geladen) (in weniger als|innerhalb von|in unter) {amount#} (sekunden|sekunde)`],
+        examples: ["Das Formular lädt in weniger als 5 Sekunden"]
+    },
+    "checks.accessibility": {
+        description: "Prüft das Formular oder die Seite mit axe auf Barrierefreiheit. Mit \"schwerwiegenden\" oder \"kritischen\" zählen nur Probleme ab dieser Stufe. Braucht das Paket axe-core.",
+        patterns: [["critical", "kritischen "], ["serious", "(schwerwiegenden|ernsten) "], ["minor", ""]].flatMap(([level, word]) => [["form", "formular"], ["page", "seite"]].flatMap(([scope, name]) => withConstants({ level, scope }, `${DE.check}~${name} hat keine ${word}(probleme|fehler|verstöße|verstösse) (bei|mit|gegen) ~barrierefreiheit`))),
+        examples: ["Das Formular hat keine kritischen Probleme mit der Barrierefreiheit", "Die Seite hat keine Probleme mit der Barrierefreiheit"]
+    },
+    "checks.looksLike": {
+        description: "Vergleicht das Formular oder die Seite mit einem Bild. Der erste Lauf nimmt es auf, spätere schlagen fehl, wenn mehr als 1 % abweicht.",
+        patterns: [["form", "formular"], ["page", "seite"]].flatMap(([scope, name]) => withConstants({ scope }, `${DE.check}~${name} sieht (aus wie|wie) {name!}[ aus] mit einer toleranz von {tolerance#}( prozent| %|%)`, `${DE.check}~${name} sieht (aus wie|wie) {name!}[ aus]`)),
+        examples: ["Das Formular sieht aus wie \"neue Firma\"", "Die Seite sieht aus wie \"Dashboard\" mit einer Toleranz von 5%"]
     }
 };

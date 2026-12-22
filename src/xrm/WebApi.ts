@@ -98,6 +98,33 @@ export class WebApi extends XrmModule {
     };
 
     /**
+     * Links two records of a many-to-many relationship
+     *
+     * @param relationship Name of the relationship, e.g. "accountleads_association"
+     */
+    associate = async (record: { entityType: string; id: string }, related: { entityType: string; id: string }, relationship: string): Promise<void> => {
+        try {
+            const [from, to] = await Promise.all([record, related].map(r => this.xrmUiTest.Metadata.resolveEntity(r.entityType)));
+
+            await this._page.evaluate(async ([from, relationship, to]) => {
+                const url = `${window.oss_FindXrm().Utility.getGlobalContext().getClientUrl()}/api/data/v9.2/`;
+                const response = await fetch(`${url}${from}/${relationship}/$ref`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "OData-MaxVersion": "4.0", "OData-Version": "4.0" },
+                    body: JSON.stringify({ "@odata.id": `${url}${to}` })
+                });
+
+                if (!response.ok) {
+                    throw new Error(((await response.json().catch(() => undefined)) as any)?.error?.message ?? `Status ${response.status}`);
+                }
+            }, [`${from.entitySetName!}(${record.id})`, encodeURIComponent(relationship), `${to.entitySetName!}(${related.id})`]);
+        }
+        catch (e) {
+            throw new RethrownError(`Error when linking ${record.entityType} and ${related.entityType} through '${relationship}'`, e);
+        }
+    };
+
+    /**
      * Delete a single record
      *
      * @param entityLogicalName Entity logical name of the record to retrieve

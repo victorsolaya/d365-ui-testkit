@@ -5,7 +5,7 @@ import { fr } from "../../src/natural/languages/fr";
 import { pt } from "../../src/natural/languages/pt";
 
 /** Slots which patterns fill with fixed values. They have to be the same in all languages, all others hold what was written. */
-const CONSTANTS = ["state", "mode", "operator", "negate", "unit", "action", "type", "direction", "all"];
+const CONSTANTS = ["state", "mode", "operator", "negate", "unit", "action", "type", "direction", "all", "level", "scope"];
 
 describe.each([["de", de], ["fr", fr], ["pt", pt]] as const)("Language %s", (language, pack) => {
     test("has all steps and no unknown ones", () => {

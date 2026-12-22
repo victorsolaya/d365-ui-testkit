@@ -1025,7 +1025,20 @@
         WebApi: {
             createRecord: (entity, data) => toXrmPromise(work().then(() => {
                 const meta = metadata[entity];
-                const record = { statecode: 0, ...data, [meta.primaryId]: guid() };
+                const record = { statecode: 0, [meta.primaryId]: guid() };
+                Object.entries(data).forEach(([key, value]) => {
+                    // "parentcustomerid_account@odata.bind": "/accounts(id)"
+                    const bind = /^(\w+?)_(\w+)@odata\.bind$/.exec(key);
+                    if (!bind) {
+                        if (meta.attributes[key]?.type === "lookup") { throw new Error(`An undeclared property '${key}' which only has property annotations in the payload but no property value was found in the payload.`); }
+                        record[key] = value;
+                        return;
+                    }
+                    const [, target, id] = /^\/(\w+)s\(([^)]+)\)$/.exec(value);
+                    const related = findRecord(target, id);
+                    if (!related) { throw new Error(`${target} with id ${id} does not exist`); }
+                    record[bind[1]] = [{ id: cleanId(id), name: related[metadata[target].primaryName], entityType: target }];
+                });
                 if (entity === "contact" && !record.fullname) { record.fullname = `${record.firstname || ""} ${record.lastname || ""}`.trim(); }
                 table(entity).push(record);
                 persist();
@@ -1120,9 +1133,27 @@
                         DisplayName: labels(meta.displayName),
                         DisplayCollectionName: labels(meta.collectionName),
                         PrimaryNameAttribute: meta.primaryName,
-                        PrimaryIdAttribute: meta.primaryId
+                        PrimaryIdAttribute: meta.primaryId,
+                        EntitySetName: `${logicalName}s`
                     }))
                 });
+            }
+            const relationships = /EntityDefinitions\(LogicalName='(\w+)'\)\/ManyToOneRelationships$/.exec(decodeURIComponent(url.pathname));
+            if (relationships) {
+                const attribute = /ReferencingAttribute eq '(\w+)'/.exec(url.searchParams.get("$filter"))[1];
+                return json({ value: (metadata[relationships[1]].attributes[attribute]?.targets || []).map(target => ({ ReferencingAttribute: attribute, ReferencedEntity: target, ReferencingEntityNavigationPropertyName: `${attribute}_${target}` })) });
+            }
+            const link = /\/(\w+)s\(([^)]+)\)\/(\w+)\/\$ref$/.exec(decodeURIComponent(url.pathname));
+            if (link && init?.method === "POST") {
+                if (!link[3].endsWith("_association")) { return json({ error: { message: `Resource not found for the segment '${link[3]}'.` } }, 404); }
+                (window.__fakeUciLinks ||= []).push({ from: `${link[1]}(${link[2]})`, relationship: link[3], to: JSON.parse(init.body)["@odata.id"].split("/").pop() });
+                return new Response(null, { status: 204 });
+            }
+            if (resource === "solutions") {
+                return json({ value: /uniquename eq 'SalesDemo'/.test(url.searchParams.get("$filter")) ? [{ solutionid: "50100000-0000-4000-8000-000000000001" }] : [] });
+            }
+            if (resource === "msdyn_solutioncomponentsummaries") {
+                return json({ value: [{ msdyn_componenttype: 1, msdyn_name: "account" }, { msdyn_componenttype: 60, msdyn_name: "Main form", msdyn_primaryentityname: "account" }, { msdyn_componenttype: 61, msdyn_name: "script.js" }] });
             }
             return json({ error: { message: `'${resource}' is not supported by the fake UCI` } }, 404);
         });

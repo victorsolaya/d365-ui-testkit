@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import * as path from "node:path";
 import type { XrmUiTest } from "../xrm/XrmUITest";
@@ -19,6 +20,8 @@ export interface StepResult {
     status: RunStatus;
     durationMs: number;
     error?: Error;
+    /** Path of the screenshot which was taken after the step */
+    screenshot?: string;
 }
 
 export interface ScenarioResult {
@@ -63,6 +66,12 @@ export interface NaturalRunnerOptions {
     assertTimeout?: number;
     /** Folder for screenshots. Without it, no screenshot is taken when a scenario fails. */
     artifactsDir?: string;
+    /** [__screenshots__] Folder of the pictures which the step "The form looks like ..." compares with. They belong into source control. */
+    baselineDir?: string;
+    /** Take these pictures again instead of comparing */
+    updateBaselines?: boolean;
+    /** Take a screenshot after each step, for the HTML report. Needs artifactsDir. */
+    screenshotSteps?: boolean;
     /** [true] Take a screenshot when a scenario fails. Needs artifactsDir. */
     screenshotOnFailure?: boolean;
     /** Language which is tried first for steps without a scenario file, e.g. "de". Files name theirs in the front matter. */
@@ -113,6 +122,8 @@ export class NaturalRunner {
     private readonly _options: NaturalRunnerOptions;
     /** Language of the scenario which is running */
     private _language?: string;
+    /** Records which the scenario created through the Web API */
+    private _created: StepContext["created"] = [];
     /** Set while a scenario acts as another user */
     private _user?: string;
 
@@ -125,6 +136,7 @@ export class NaturalRunner {
 
     private resetVariables() {
         this.variables.clear();
+        this._created = [];
 
         for (const [name, value] of Object.entries(this._options.variables ?? {})) {
             this.variables.set(name, value);
@@ -191,6 +203,9 @@ export class NaturalRunner {
             table,
             assertTimeout,
             artifactsDir: this._options.artifactsDir,
+            baselineDir: this._options.baselineDir ?? "__screenshots__",
+            updateBaselines: this._options.updateBaselines,
+            created: this._created,
             log: this._options.log ?? (() => undefined),
             runCheck: async check => {
                 if (!this.registry.matchCondition(check, this._language)) {
@@ -257,6 +272,13 @@ export class NaturalRunner {
                 }
 
                 result.durationMs = Date.now() - start;
+
+                if (this._options.screenshotSteps && this._options.artifactsDir) {
+                    const file = path.join(this._options.artifactsDir, "steps", `${randomUUID()}.jpg`);
+
+                    await mkdir(path.dirname(file), { recursive: true });
+                    result.screenshot = await this.xrm.page.screenshot({ path: file, type: "jpeg", quality: 60 }).then(() => file, () => undefined);
+                }
             }
 
             results.push(result);

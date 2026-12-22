@@ -17,6 +17,8 @@ export interface EntityInfo {
     displayCollectionName?: string;
     primaryNameAttribute?: string;
     primaryIdAttribute?: string;
+    /** Name of the table in the Web API, e.g. accounts */
+    entitySetName?: string;
     /** Singular and plural display names in all languages of the organization */
     translations?: Array<string>;
 }
@@ -119,7 +121,7 @@ export class Metadata extends XrmModule {
     getEntities = async (): Promise<Array<EntityInfo>> => {
         if (!this._entities) {
             try {
-                const result = await this.fetchJson("EntityDefinitions?$select=LogicalName,DisplayName,DisplayCollectionName,PrimaryNameAttribute,PrimaryIdAttribute");
+                const result = await this.fetchJson("EntityDefinitions?$select=LogicalName,DisplayName,DisplayCollectionName,PrimaryNameAttribute,PrimaryIdAttribute,EntitySetName");
 
                 this._entities = (result.value as Array<any>).map(e => ({
                     logicalName: e.LogicalName,
@@ -127,6 +129,7 @@ export class Metadata extends XrmModule {
                     displayCollectionName: e.DisplayCollectionName?.UserLocalizedLabel?.Label ?? undefined,
                     primaryNameAttribute: e.PrimaryNameAttribute ?? undefined,
                     primaryIdAttribute: e.PrimaryIdAttribute ?? undefined,
+                    entitySetName: e.EntitySetName ?? undefined,
                     translations: allLabels(e.DisplayName, e.DisplayCollectionName)
                 }));
             }
@@ -296,6 +299,53 @@ export class Metadata extends XrmModule {
         const wanted = foldLabel(label);
 
         return [...await this.getTranslations(entityName)].filter(([, t]) => t.labels.some(l => foldLabel(l) === wanted)).map(([name]) => name);
+    };
+
+    /**
+     * Builds what the Web API needs for setting a lookup column, as the names of its navigation properties can't be derived from the column
+     *
+     * @returns For example { "parentcustomerid_account@odata.bind": "/accounts(...)" }
+     */
+    getLookupBinding = async (entityName: string, attributeName: string, target: { id: string; entityType: string }): Promise<Record<string, string>> => {
+        try {
+            const [{ value }, entity] = await Promise.all([
+                this.fetchJson(`EntityDefinitions(LogicalName='${entityName}')/ManyToOneRelationships?$select=ReferencingAttribute,ReferencedEntity,ReferencingEntityNavigationPropertyName&$filter=ReferencingAttribute eq '${attributeName}'`) as Promise<{ value: Array<any> }>,
+                this.resolveEntity(target.entityType)
+            ]);
+            // The owner is related to the table of all owners instead of users and teams
+            const relationship = value.find(r => r.ReferencedEntity === target.entityType) ?? value.find(r => r.ReferencedEntity === "owner" && ["systemuser", "team"].includes(target.entityType));
+
+            if (!relationship) {
+                throw new Error(value.length ? `It can't refer to the table ${target.entityType}, only to: ${value.map(r => r.ReferencedEntity as string).join(", ")}` : "It is not a lookup");
+            }
+
+            return { [`${relationship.ReferencingEntityNavigationPropertyName as string}@odata.bind`]: `/${entity.entitySetName!}(${normalizeGuid(target.id)})` };
+        }
+        catch (e) {
+            throw new RethrownError(`Error when preparing column '${attributeName}' of ${entityName}`, e);
+        }
+    };
+
+    /**
+     * Finds the tables which a solution changes: by itself or through its columns, forms, views and processes
+     *
+     * @param uniqueName Unique name of the solution
+     */
+    getSolutionTables = async (uniqueName: string): Promise<Array<string>> => {
+        try {
+            const solutions = await this.fetchJson(`solutions?$select=solutionid&$filter=uniquename eq '${uniqueName.replace(/'/g, "''")}'`);
+
+            if (!solutions.value.length) {
+                throw new Error("It does not exist");
+            }
+
+            const { value } = await this.fetchJson(`msdyn_solutioncomponentsummaries?$select=msdyn_objectid,msdyn_name,msdyn_primaryentityname,msdyn_componenttype&$filter=msdyn_solutionid eq '${solutions.value[0].solutionid as string}'`);
+
+            return [...new Set((value as Array<any>).map(c => (c.msdyn_componenttype === 1 ? c.msdyn_name : c.msdyn_primaryentityname) as string | undefined).filter((n): n is string => !!n).map(n => n.toLowerCase()))].sort();
+        }
+        catch (e) {
+            throw new RethrownError(`Error when reading the solution '${uniqueName}'`, e);
+        }
     };
 
     /**

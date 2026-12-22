@@ -41,6 +41,12 @@ export interface StepContext {
     assertTimeout: number;
     /** Folder for screenshots and other files which steps produce */
     artifactsDir?: string;
+    /** Folder of the pictures which "looks like" compares with */
+    baselineDir: string;
+    /** Take these pictures again instead of comparing */
+    updateBaselines?: boolean;
+    /** Records which the scenario created through the Web API, for removing them */
+    created: Array<{ id: string; entityType: string }>;
     log: (message: string) => void;
     /** Runs a check once, without waiting for it to hold */
     runCheck: (text: string) => Promise<void>;

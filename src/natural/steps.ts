@@ -5,6 +5,7 @@ import { foldLabel, foldText, isGuid, normalizeGuid, suggest } from "../utils/Te
 import type { FormAttributeInfo, FormDescription } from "../xrm/Form";
 import type { TimelineEntryType } from "../xrm/Timeline";
 import { controlLocator, customControlOf } from "./controls";
+import { compareWithBaseline, findAccessibilityViolations } from "./quality";
 import { translateSteps } from "./languages";
 import { CountWords, countSentences, filterSentences, stateSentences, StateWords, waitPatterns, withConstants } from "./patterns";
 import { FieldReference, parseCount, resolveField, resolveSection, resolveSubgrid, resolveTab } from "./resolver";
@@ -491,10 +492,20 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
             const data: Record<string, unknown> = {};
 
             for (const [column, raw] of tableRows(context, "create via API")) {
-                data[column] = apiValue(raw, context.variables);
+                const record = asReference(argFromText(raw, context.variables).variable);
+
+                if (record && !column.includes("@")) {
+                    Object.assign(data, await context.xrm.Metadata.getLookupBinding(info.logicalName, column, record));
+                }
+                else {
+                    data[column] = apiValue(raw, context.variables);
+                }
             }
 
             const result = await context.xrm.WebApi.createRecord(info.logicalName, data);
+
+            context.created.push({ id: result.id, entityType: info.logicalName });
+
             const primaryName = info.primaryNameAttribute ? data[info.primaryNameAttribute] : undefined;
             const reference: RecordReference = { id: normalizeGuid(result.id), entityType: info.logicalName, name: typeof primaryName === "string" ? primaryName : undefined };
 
@@ -503,6 +514,51 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
             }
 
             context.log(`Created ${info.logicalName} ${reference.id}`);
+        }
+    },
+    {
+        id: "data.link",
+        category: "data",
+        description: { en: "Links two remembered records of a many-to-many relationship via Web API, by the name of the relationship.", es: "Vincula por Web API dos registros recordados de una relación de varios a varios, con el nombre de la relación." },
+        patterns: {
+            en: ["(link|links|associate|associates|relate|relates) {record!} (with|and|to) {related!} (through|via|by|with)[ ~relationship] {relationship}"],
+            es: ["(vincular|vincula|vinculo|asociar|asocia|asocio|relacionar|relaciona|relaciono) {record!} (con|y|a) {related!} (mediante|por|vía|con)[ ~relación] {relationship}"]
+        },
+        examples: { en: ["Link {{account}} with {{lead}} through accountleads_association"], es: ["Vincular {{cuenta}} con {{lead}} mediante accountleads_association"] },
+        run: async (context, { record, related, relationship }) => {
+            const [from, to] = [asReference(record.variable), asReference(related.variable)];
+
+            if (!from || !to) {
+                throw new Error("Linking needs two remembered records, e.g. Create an account via API as account");
+            }
+
+            await context.xrm.WebApi.associate(from, to, relationship.text);
+        }
+    },
+    {
+        id: "data.cleanup",
+        category: "data",
+        description: { en: "Deletes all records which the scenario created via API, the last one first. Ideal as cleanup.", es: "Elimina todos los registros que el escenario creó por API, empezando por el último. Ideal para la limpieza." },
+        patterns: {
+            en: ["(delete|deletes|remove|removes) all ~(test data|created records|records created via api)"],
+            es: ["(eliminar|elimina|elimino|borrar|borra|borro) todos ~(datos de prueba|registros creados|registros creados por api)"]
+        },
+        examples: { en: ["Delete all test data"], es: ["Borrar todos los datos de prueba"] },
+        run: async context => {
+            const errors: Array<string> = [];
+
+            // One record which can't be deleted must not keep the others from being removed
+            for (const { entityType, id } of context.created.splice(0).reverse()) {
+                await context.xrm.WebApi.deleteRecord(entityType, id).catch((e: Error) => {
+                    if (!/does not exist|not found|0x80040217/i.test(e.message)) {
+                        errors.push(e.message);
+                    }
+                });
+            }
+
+            if (errors.length) {
+                throw new Error(errors.join("\n"));
+            }
         }
     },
     {
@@ -1463,6 +1519,85 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
 
                 return (foldText(actual) === foldText(stage.text)) === !negate ? undefined : `Expected the active stage ${negate ? "not " : ""}to be "${stage.text}", but it is "${actual}"`;
             });
+        }
+    },
+    {
+        id: "checks.loadTime",
+        category: "checks",
+        description: { en: "Loads the open record or list again and checks how long it takes until D365 is idle.", es: "Vuelve a cargar el registro o la lista y comprueba cuánto tarda D365 en quedar inactivo." },
+        patterns: {
+            en: [`${EN.check}~(form|record|list|page) (loads|opens|should load|should open|must load) (within|in less than|in under) {amount#} (seconds|second)`],
+            es: [`${ES.check}~(formulario|registro|lista|página) (carga|se carga|se abre|abre|debe cargar|debe abrirse) en menos de {amount#} (segundos|segundo)`]
+        },
+        examples: { en: ["The form loads within 5 seconds"], es: ["El formulario se carga en menos de 5 segundos"] },
+        run: async (context, { amount }) => {
+            const { Navigation, Form, Grid, settings } = context.xrm;
+            const list = await Grid.getEntityName();
+            const form = list ? undefined : await Form.describe();
+
+            if (!list && !form?.entityName) {
+                throw new Error("Open a record or a list first");
+            }
+
+            if (form?.isDirty) {
+                throw new Error("The form has unsaved changes. Save first, as it is loaded again for measuring");
+            }
+
+            const limit = parseCount(amount.text);
+            const start = Date.now();
+
+            await (list ? Navigation.openEntityList(list) : form!.id ? Navigation.openUpdateForm(form!.entityName, normalizeGuid(form!.id)) : Navigation.openCreateForm(form!.entityName));
+
+            // Being idle only counts after it lasted for a while, that is not part of loading
+            const seconds = Math.max(0, Date.now() - start - settings.settleTime) / 1000;
+
+            context.log(`Loaded in ${seconds.toFixed(1)} s`);
+
+            if (seconds > limit) {
+                throw new StepAssertionError(`Expected the ${list ? "list" : "form"} to load within ${limit} seconds, but it took ${seconds.toFixed(1)}`);
+            }
+        }
+    },
+    {
+        id: "checks.accessibility",
+        category: "checks",
+        description: {
+            en: "Checks the form or the page with axe for accessibility problems. With \"serious\" or \"critical\" only problems of this impact or above count, which helps as D365 has some of its own. Needs the package axe-core.",
+            es: "Comprueba la accesibilidad del formulario o de la página con axe. Con \"graves\" o \"críticos\" solo cuentan los problemas de ese impacto o superior, lo que ayuda porque D365 tiene algunos propios. Necesita el paquete axe-core."
+        },
+        patterns: {
+            en: [["critical", "critical "], ["serious", "serious "], ["minor", ""]].flatMap(([level, word]) => ["form", "page"].flatMap(scope => withConstants({ level, scope }, `${EN.check}~${scope} (has no|should have no|must have no) ${word}accessibility (violations|problems|issues|errors)`))),
+            es: [["critical", " críticos"], ["serious", " graves"], ["minor", ""]].flatMap(([level, word]) => [["form", "formulario"], ["page", "página"]].flatMap(([scope, name]) => withConstants({ level, scope }, `${ES.check}~${name} no (tiene|debe tener) (problemas|errores)${word} de accesibilidad`)))
+        },
+        examples: { en: ["The form has no critical accessibility violations", "The page has no accessibility violations"], es: ["El formulario no tiene problemas críticos de accesibilidad", "La página no tiene problemas de accesibilidad"] },
+        run: async (context, { scope, level }) => {
+            const violations = await findAccessibilityViolations(context.xrm.page, scope.text as "form" | "page", level.text);
+
+            if (violations.length) {
+                throw new StepAssertionError(`The ${scope.text} has ${violations.length} kind(s) of accessibility problems:\n${violations.map(v => `  - ${v}`).join("\n")}`);
+            }
+        }
+    },
+    {
+        id: "checks.looksLike",
+        category: "checks",
+        description: {
+            en: "Compares the form or the page with a picture. The first run takes it, and later runs fail if more than 1% differs. Use records with fixed values, as dates and names are part of the picture.",
+            es: "Compara el formulario o la página con una imagen. La primera ejecución la toma y las siguientes fallan si difiere más del 1%. Usa registros con valores fijos, porque las fechas y los nombres son parte de la imagen."
+        },
+        patterns: {
+            en: ["form", "page"].flatMap(scope => withConstants({ scope }, `${EN.check}~${scope} (looks like|should look like|must look like) {name+} with a tolerance of {tolerance#}( percent|%)`, `${EN.check}~${scope} (looks like|should look like|must look like) {name*}`)),
+            es: [["form", "formulario"], ["page", "página"]].flatMap(([scope, name]) => withConstants({ scope }, `${ES.check}~${name} (se ve como|debe verse como|tiene el aspecto de) {name+} con una tolerancia del {tolerance#}( por ciento|%)`, `${ES.check}~${name} (se ve como|debe verse como|tiene el aspecto de) {name*}`))
+        },
+        examples: { en: ["The form looks like \"new account\"", "The page looks like \"dashboard\" with a tolerance of 5%"], es: ["El formulario se ve como \"cuenta nueva\"", "La página se ve como \"panel\" con una tolerancia del 5%"] },
+        run: async (context, { scope, name, tolerance }) => {
+            const failure = await compareWithBaseline(context.xrm.page, scope.text as "form" | "page", sanitizeFileName(name.text), {
+                baselineDir: context.baselineDir, artifactsDir: context.artifactsDir, update: context.updateBaselines, tolerance: (tolerance ? parseNumber(tolerance.text) ?? 1 : 1) / 100
+            });
+
+            if (failure) {
+                throw new StepAssertionError(failure);
+            }
         }
     },
     {

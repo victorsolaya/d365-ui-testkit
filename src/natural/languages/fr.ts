@@ -557,5 +557,30 @@ export const fr: LanguagePack = {
             `${FR.check}${FR.valueOf}${FR.field}{field+} (est égal à|est égale à|est|vaut|soit|doit être égal à|doit être égale à|doit être|devrait être|a ~valeur|doit avoir ~valeur|affiche|doit afficher|==|=) {value*}`
         ],
         examples: ["Nom du compte est \"Contoso\"", "Vérifier que Type de relation est \"Client\"", "Limite de crédit doit être 50000", "Contact principal n'est pas \"John Smith\""]
+    },
+    "data.link": {
+        description: "Lie par l'API Web deux enregistrements mémorisés d'une relation plusieurs à plusieurs, avec le nom de la relation.",
+        patterns: ["(lier|lie|liez|associer|associe|associez|relier|relie|reliez) {record!} (avec|et|à) {related!} (via|par|avec)[ ~relation] {relationship}"],
+        examples: ["Lier {{compte}} à {{prospect}} via accountleads_association"]
+    },
+    "data.cleanup": {
+        description: "Supprime tous les enregistrements créés par l'API pendant le scénario, le dernier en premier. Idéal pour le nettoyage.",
+        patterns: [`${FR.remove} (toutes les données de test|tous les enregistrements créés)`],
+        examples: ["Supprimer toutes les données de test"]
+    },
+    "checks.loadTime": {
+        description: "Recharge l'enregistrement ou la liste et vérifie le temps nécessaire jusqu'à ce que D365 soit inactif.",
+        patterns: [`${FR.check}~(formulaire|enregistrement|liste|page) (se charge|charge|s'ouvre|doit se charger|doit s'ouvrir) en moins de {amount#} (secondes|seconde)`],
+        examples: ["Le formulaire se charge en moins de 5 secondes"]
+    },
+    "checks.accessibility": {
+        description: "Vérifie l'accessibilité du formulaire ou de la page avec axe. Avec « graves » ou « critiques », seuls les problèmes de ce niveau ou plus comptent. Nécessite le paquet axe-core.",
+        patterns: [["critical", " critique[s]"], ["serious", " (graves|grave|sérieux)"], ["minor", ""]].flatMap(([level, word]) => [["form", "formulaire"], ["page", "page"]].flatMap(([scope, name]) => withConstants({ level, scope }, `${FR.check}~${name} (n'a|ne doit avoir) (pas de|aucun) (problèmes|problème|erreurs|erreur)${word} d'accessibilité`))),
+        examples: ["Le formulaire n'a aucun problème critique d'accessibilité", "La page n'a aucun problème d'accessibilité"]
+    },
+    "checks.looksLike": {
+        description: "Compare le formulaire ou la page avec une image. La première exécution la prend, les suivantes échouent si plus de 1 % diffère.",
+        patterns: [["form", "formulaire"], ["page", "page"]].flatMap(([scope, name]) => withConstants({ scope }, `${FR.check}~${name} (ressemble à|doit ressembler à) {name+} avec une tolérance de {tolerance#}( pour cent| %|%)`, `${FR.check}~${name} (ressemble à|doit ressembler à) {name*}`)),
+        examples: ["Le formulaire ressemble à \"nouveau compte\"", "La page ressemble à \"tableau de bord\" avec une tolérance de 5%"]
     }
 };

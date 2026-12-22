@@ -11,6 +11,11 @@ const didYouMean = (wanted: string, candidates: Array<string>) => {
 
 const unique = <T>(items: Array<T>): Array<T> => [...new Set(items)];
 
+const isTranslation = (item: { translations?: Array<string> } | undefined, wanted: string) => !!item?.translations?.some(t => foldLabel(t) === wanted);
+
+/** Tabs and sections have no translations, their schema name works in every language */
+const nameAndLabel = (item: { name: string; label: string }) => item.label && item.label !== item.name ? `"${item.label}" (${item.name})` : `"${item.name}"`;
+
 export interface FieldReference {
     attribute: FormAttributeInfo;
     /** All controls of the attribute, the visible ones first */
@@ -28,7 +33,7 @@ const toFieldReference = (form: FormDescription, attribute: FormAttributeInfo): 
 };
 
 /**
- * Finds a field of the form by its label, its logical name or the name of one of its controls
+ * Finds a field of the form by its label, its logical name or the name of one of its controls. Labels of other languages only count if no label of the form matches.
  */
 export const resolveField = (form: FormDescription, name: string): FieldReference => {
     const wanted = foldLabel(name);
@@ -46,7 +51,14 @@ export const resolveField = (form: FormDescription, name: string): FieldReferenc
         return toFieldReference(form, form.attributes.find(a => a.name === byControlName.attribute)!);
     }
 
-    const byLabel = form.controls.filter(c => c.attribute && foldLabel(c.label) === wanted);
+    let byLabel = form.controls.filter(c => c.attribute && foldLabel(c.label) === wanted);
+
+    if (!byLabel.length) {
+        const translated = new Set(form.attributes.filter(a => isTranslation(a, wanted)).map(a => a.name));
+
+        byLabel = form.controls.filter(c => c.attribute && translated.has(c.attribute));
+    }
+
     let attributeNames = unique(byLabel.map(c => c.attribute!));
 
     // The same label can exist several times, e.g. in the header and in a hidden tab. Prefer what the user can see.
@@ -93,7 +105,7 @@ export const resolveTab = (form: FormDescription, name: string): FormTabInfo => 
         throw new Error(`There are ${byLabel.length} tabs labeled "${name}". Use the name instead: ${byLabel.map(t => t.name).join(", ")}`);
     }
 
-    throw new Error(`Tab "${name}" was not found on the ${form.entityName} form.${didYouMean(name, form.tabs.flatMap(t => [t.label, t.name]))} Available tabs: ${form.tabs.map(t => `"${t.label}"`).join(", ") || "none"}`);
+    throw new Error(`Tab "${name}" was not found on the ${form.entityName} form.${didYouMean(name, form.tabs.flatMap(t => [t.label, t.name]))} Available tabs: ${form.tabs.map(nameAndLabel).join(", ") || "none"}`);
 };
 
 export interface SectionReference {
@@ -121,7 +133,7 @@ export const resolveSection = (form: FormDescription, name: string, tabName?: st
         throw new Error(`There are ${matches.length} sections called "${name}". Add the tab to tell them apart, e.g. section "${name}" of tab "${matches[0].tab.label}"`);
     }
 
-    throw new Error(`Section "${name}" was not found on the ${form.entityName} form.${didYouMean(name, all.flatMap(s => [s.section.label, s.section.name]))}`);
+    throw new Error(`Section "${name}" was not found on the ${form.entityName} form.${didYouMean(name, all.flatMap(s => [s.section.label, s.section.name]))} Available sections: ${all.map(s => nameAndLabel(s.section)).join(", ") || "none"}`);
 };
 
 export const resolveSubgrid = (form: FormDescription, name: string): FormControlInfo => {
@@ -137,6 +149,10 @@ export const resolveSubgrid = (form: FormDescription, name: string): FormControl
 
     let byLabel = subgrids.filter(c => foldLabel(c.label) === wanted);
 
+    if (!byLabel.length) {
+        byLabel = subgrids.filter(c => isTranslation(c, wanted));
+    }
+
     if (byLabel.length > 1 && byLabel.some(c => c.visible)) {
         byLabel = byLabel.filter(c => c.visible);
     }
@@ -149,7 +165,7 @@ export const resolveSubgrid = (form: FormDescription, name: string): FormControl
         throw new Error(`There are ${byLabel.length} subgrids labeled "${name}". Use the control name instead: ${byLabel.map(c => c.name).join(", ")}`);
     }
 
-    throw new Error(`Subgrid "${name}" was not found on the ${form.entityName} form.${didYouMean(name, subgrids.flatMap(c => [c.label, c.name]))} Available subgrids: ${subgrids.map(c => `"${c.label || c.name}"`).join(", ") || "none"}`);
+    throw new Error(`Subgrid "${name}" was not found on the ${form.entityName} form.${didYouMean(name, subgrids.flatMap(c => [c.label, c.name]))} Available subgrids: ${subgrids.map(nameAndLabel).join(", ") || "none"}`);
 };
 
 const ORDINALS: Record<string, number> = {

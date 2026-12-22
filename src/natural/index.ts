@@ -5,6 +5,7 @@ export * from "./scenario";
 export * from "./runner";
 export * from "./reporters";
 export * from "./catalog";
+export { defineControl, CustomControl } from "./controls";
 export { builtInSteps } from "./steps";
 export { parseSentence, compilePattern, matchSentence, RawArg, Sentence, SentenceValue } from "./sentence";
 export { resolveField, resolveTab, resolveSection, resolveSubgrid, FieldReference, SectionReference } from "./resolver";

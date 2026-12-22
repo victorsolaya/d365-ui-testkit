@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { LoginError, PortalUiTest, XrmUiTest } from "../../src";
 import { FakeUci, FakeUciOptions, startFakeUci } from "../../src/testing/FakeUci";
+import { isTrustedLoginPage } from "../../src/xrm/Login";
 import { fastSettings, headless } from "../helpers";
 
 const credentials = { userName: "user@example.com", password: "Pass@word1" };
@@ -67,6 +68,37 @@ describe("Login", () => {
 
         const cookies = await xrmTest.context.cookies();
         expect(cookies.find(c => c.name === "fake_auth")?.expires).toBeGreaterThan(Date.now() / 1000);
+    });
+
+    test("chooses the work account if the email is used for a personal account as well", async () => {
+        const { fake, xrmTest } = await start({ accountTypePrompt: true });
+
+        await xrmTest.open(fake.url, credentials);
+
+        expect(fake.loginCount()).toBe(1);
+    });
+
+    test("does not type the password on foreign hosts, unless they are trusted", async () => {
+        const { fake, xrmTest } = await start({});
+        const { page } = xrmTest;
+
+        await page.route("https://adfs.example.com/**", route => route.fulfill({ contentType: "text/html", body: "<input type='password' name='passwd' id='i0118'>" }));
+        await page.route(`${fake.url}/**`, route => route.fulfill({ status: 200, contentType: "text/html", body: "<script>location.href = 'https://adfs.example.com/signin'</script>" }));
+
+        await expect(xrmTest.open(fake.url, credentials)).rejects.toThrow(/https:\/\/adfs\.example\.com asks for the password.*nothing was typed/);
+        expect(await page.locator("#i0118").inputValue()).toBe("");
+    });
+
+    test("knows which pages may ask for the password", () => {
+        const org = "https://contoso.crm4.dynamics.com";
+
+        expect(isTrustedLoginPage("https://login.microsoftonline.com/common/login", org)).toBe(true);
+        expect(isTrustedLoginPage(`${org}/login`, org)).toBe(true);
+        expect(isTrustedLoginPage("https://sso.okta.com/", org, ["*.okta.com"])).toBe(true);
+        expect(isTrustedLoginPage("https://notokta.com/", org, ["*.okta.com"])).toBe(false);
+        expect(isTrustedLoginPage("http://login.microsoftonline.com/", org)).toBe(false);
+        expect(isTrustedLoginPage("https://login.microsoftonline.com.evil.example/", org)).toBe(false);
+        expect(isTrustedLoginPage("https://login.microsoftonline.com@evil.example/", org)).toBe(false);
     });
 
     test("works without the stay signed in prompt", async () => {

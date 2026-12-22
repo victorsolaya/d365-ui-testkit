@@ -53,6 +53,8 @@ export interface FormControlInfo {
     sectionLabel?: string;
     /** For subgrids: logical name of the table which is listed */
     entityName?: string;
+    /** For subgrids: names of that table in all languages of the organization. Only set by Metadata.translateForm. */
+    translations?: Array<string>;
 }
 
 /**
@@ -69,11 +71,21 @@ export interface FormAttributeInfo {
     value: unknown;
     isDirty: boolean;
     /** Available options of option set and boolean attributes */
-    options?: Array<{ text: string; value: number | boolean }>;
+    options?: Array<{ text: string; value: number | boolean; translations?: Array<string> }>;
+    /** Labels in all languages of the organization. Only set by Metadata.translateForm. */
+    translations?: Array<string>;
     /** Tables which a lookup can point to */
     lookupTypes?: Array<string>;
     /** Names of the controls which show this attribute */
     controls: Array<string>;
+}
+
+export interface NotificationInfo {
+    /** Where it is shown: above the form, for the whole app, at a field, or as a toast in the corner */
+    scope: "form" | "app" | "field" | "toast";
+    text: string;
+    /** For fields: logical name */
+    field?: string;
 }
 
 export interface FormTabInfo {
@@ -214,12 +226,59 @@ export class Form extends XrmModule {
     };
 
     /**
+     * Loads the data of the form again, together with its subgrids and timeline. Does nothing if the form has unsaved changes or is not saved yet.
+     */
+    reload = async (): Promise<void> => {
+        await EnsureXrmGetter(this._page);
+
+        await this._page.evaluate(async () => {
+            const page = window.oss_FindXrm().Page as any;
+
+            if (!page?.data?.entity?.getId() || page.data.getIsDirty()) {
+                return;
+            }
+
+            await window.oss_Await(page.data.refresh(false));
+            (page.getControl() as Array<any>).filter(c => /subgrid|timeline|notes/i.test(`${c.getControlType?.()} ${c.getName()}`)).forEach(c => c.refresh?.());
+        });
+
+        await this.xrmUiTest.waitForIdleness();
+    };
+
+    /**
+     * Gets the notifications which are currently shown: of the form, of the app, of fields and toasts
+     */
+    getNotifications = async (): Promise<Array<NotificationInfo>> => {
+        // Several notifications are collapsed into "You have 2 notifications. Select to view."
+        const collapsed = this._page.locator("[data-id='notificationWrapper'][aria-expanded='false']").filter({ visible: true }).first();
+
+        if (await collapsed.isVisible()) {
+            await collapsed.click();
+            await this._page.locator("[data-id='notificationWrapper'][aria-expanded='true']").first().waitFor({ timeout: 5000 }).catch(() => undefined);
+        }
+
+        return this._page.evaluate(() => {
+            const visible = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(e => e.getClientRects().length);
+            const text = (e: HTMLElement) => e.innerText.replace(/\s+/g, " ").trim();
+            const dataId = (e: HTMLElement) => e.getAttribute("data-id")!;
+
+            return [
+                ...visible("span[data-id$='Notification']").map(e => ({ scope: e.closest("#notificationWrapperglobal-notification-list") ? "app" as const : "form" as const, text: text(e) })),
+                ...visible("[data-id$='-error-message']").map(e => ({ scope: "field" as const, text: text(e), field: dataId(e).slice(0, -"-error-message".length) })),
+                ...visible("[data-id^='ToastNotification_']").map(e => ({ scope: "toast" as const, text: text(e) }))
+            ].filter(n => n.text);
+        });
+    };
+
+    /**
      * Describes the form which is currently open: all attributes with their values, options and required levels, all controls with their labels,
      * visibility and disabled states and all tabs with their sections.
      *
      * This is what the natural language steps use for finding fields by their label. It is also very handy for exploring a form when writing tests.
+     *
+     * @param quickView Name or label of a quick view on the form, for describing its fields instead
      */
-    describe = async (): Promise<FormDescription> => {
+    describe = async (quickView?: string): Promise<FormDescription> => {
         let formOpen: boolean;
 
         try {
@@ -240,9 +299,26 @@ export class Form extends XrmModule {
         }
 
         try {
-            return await this._page.evaluate(() => {
+            return await this._page.evaluate((quickView) => {
                 const xrm = window.oss_FindXrm();
-                const page = xrm.Page as any;
+                const main = xrm.Page as any;
+                let page = main;
+
+                if (quickView !== undefined) {
+                    const quickViews = (main.ui.quickForms?.get() ?? []) as Array<any>;
+                    const fold = (text: string) => `${text ?? ""}`.trim().toLowerCase();
+                    const found = quickViews.find(q => [q.getName(), q.getLabel?.()].some(n => fold(n) === fold(quickView)));
+
+                    if (!found) {
+                        throw new Error(`The form has no quick view '${quickView}'. Available: ${quickViews.map(q => `'${q.getLabel?.() || q.getName()}' (${q.getName()})`).join(", ") || "none"}`);
+                    }
+
+                    if (!found.isLoaded()) {
+                        throw new Error(`The quick view '${quickView}' shows no record. Its lookup may be empty, or its tab was not opened yet.`);
+                    }
+
+                    page = { getControl: () => found.getControl(), getAttribute: () => found.getAttribute(), data: main.data, ui: { getFormType: () => 3 } };
+                }
 
                 const safe = <T>(func: () => T, fallback: T): T => {
                     try {
@@ -334,7 +410,7 @@ export class Form extends XrmModule {
                         })), [])
                     }))
                 };
-            });
+            }, quickView);
         }
         catch (e) {
             throw new RethrownError("Error when describing the current form. Is a form open?", e);

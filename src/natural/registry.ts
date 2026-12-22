@@ -89,7 +89,7 @@ export class StepRegistry {
 
                 if (args) {
                     for (const [name, value] of Object.entries(pattern.constants)) {
-                        args[name] = { text: value, quoted: true, items: [value], isVariable: false };
+                        args[name] = { text: value, source: value, quoted: true, items: [value], isVariable: false };
                     }
 
                     return { step, args };
@@ -98,6 +98,15 @@ export class StepRegistry {
         }
 
         return undefined;
+    }
+
+    /**
+     * Finds the check which understands the sentence, for waiting until it holds. Checks which act on the form can't be repeated, so they don't count.
+     */
+    matchCondition(text: string): StepMatch | undefined {
+        const match = this.match(text);
+
+        return match?.step.category === "checks" && match.step.id !== "record.saveFails" ? match : undefined;
     }
 
     /**

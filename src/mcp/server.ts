@@ -214,6 +214,7 @@ export class D365McpServer {
                         assertTimeout: config.assertTimeout,
                         artifactsDir: path.resolve(this._cwd, config.artifactsDir),
                         variables: config.variables,
+                        switchUser: this._session.switchUser,
                         log: message => this._stepLog.push(message)
                     });
 

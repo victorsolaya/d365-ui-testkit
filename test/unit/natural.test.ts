@@ -317,3 +317,74 @@ describe("Scenario files", () => {
         ]);
     });
 });
+
+describe("Scenario outlines", () => {
+    const outline = `
+# Accounts
+
+## Scenario Outline: Credit for <Type>
+- Create a new account
+- Set Relationship Type to "<Type>"
+- Fill in the form:
+  - Credit Limit: <limit>
+- Account Name is empty
+
+### Cleanup
+- Delete {{<type>}} via API
+
+### Examples
+| Type | Limit |
+| --- | --- |
+| Customer | 100 |
+| Partner | 200 |
+
+## Another one
+- Save
+`;
+
+    test("one scenario per row of the examples", () => {
+        const { scenarios } = parseFeature(outline, "x.d365.md", text => !!defaultRegistry.match(text)?.step.needsTable);
+
+        expect(scenarios.map(s => s.name)).toEqual(["Credit for Customer", "Credit for Partner", "Another one"]);
+        expect(scenarios[1].steps.map(s => s.text)).toEqual(["Create a new account", "Set Relationship Type to \"Partner\"", "Fill in the form:", "Account Name is empty"]);
+        expect(scenarios[1].steps[2].table?.rows).toEqual([["Credit Limit", "200"]]);
+        expect(scenarios[1].cleanup[0].text).toBe("Delete {{Partner}} via API");
+        expect(scenarios[2].example).toBeUndefined();
+    });
+
+    test("names stay unique, Spanish headings work", () => {
+        const { scenarios } = parseFeature("## Esquema del escenario: Guardar\n- Establecer Nombre a <nombre>\n### Ejemplos\n| nombre |\n| --- |\n| A |\n| A |\n");
+
+        expect(scenarios.map(s => s.name)).toEqual(["Guardar (A)", "Guardar (A) #2"]);
+    });
+
+    test("missing examples and unknown columns are reported", () => {
+        const messages = (markdown: string) => validateFeature(parseFeature(markdown), defaultRegistry).map(p => p.message);
+
+        expect(messages("## Scenario Outline: A\n- Save")).toEqual([expect.stringContaining("has no examples")]);
+        expect(messages("## A\n- Set Name to \"<nam>\"\n### Examples\n| name |\n| --- |\n| x |")).toEqual(["<nam> is not a column of the examples"]);
+        expect(messages("## A\n- Set Name to \"<b>\"")).toEqual([]);
+    });
+});
+
+describe("Waiting for checks", () => {
+    test.each([
+        ["Wait until Status is \"Approved\" (up to 2 minutes)", { condition: "Status is \"Approved\"", amount: "2", unit: "min" }],
+        ["Wait until the timeline contains {{note}} within 30 seconds", { condition: "the timeline contains {{note}}", amount: "30", unit: "s" }],
+        ["Esperar hasta que Estado sea \"Aprobado\" como máximo 5 minutos", { condition: "Estado sea \"Aprobado\"", amount: "5", unit: "min" }],
+        ["Wait until Status is Approved", { condition: "Status is Approved", unit: "" }]
+    ])("%s", (sentence, args) => {
+        const found = defaultRegistry.match(sentence);
+
+        expect(found?.step.id).toBe("wait.until");
+        expect(Object.fromEntries(Object.entries(found!.args).map(([k, v]) => [k, v.source]))).toEqual(args);
+    });
+
+    test("only checks can be waited for", () => {
+        const messages = (step: string) => validateFeature(parseFeature(`## A\n- ${step}`), defaultRegistry).map(p => p.message);
+
+        expect(messages("Wait until Status is \"Approved\"")).toEqual([]);
+        expect(messages("Wait until save")).toEqual([expect.stringContaining("is not a check")]);
+        expect(messages("Wait until saving fails")).toEqual([expect.stringContaining("is not a check")]);
+    });
+});

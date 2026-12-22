@@ -1,5 +1,50 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Scenarios no longer depend on the language of the user. Tables, fields, options and subgrids are found by their label in any language of the environment, standard buttons by their command. Messages list the schema names of tabs, sections and subgrids, which work in every language. `Metadata.translateForm` does the same for your own code.
+
+- **More of Dynamics 365 in plain language**, in English and Spanish:
+  - lists: "Open the view ...", "Search for ... in the list", "Sort the list by ...", "Select records 1, 2 and 3", "Select all records", "The column ... of row 1 is ...", "The list contains ...". Views and columns are found by their name in any language.
+  - lookups like a user: "Search for "Ja" in Primary Contact and select "Jane Doe"", "The lookup ... offers ...", which respects the filters of the lookup.
+  - notifications of the form, of fields, of the app, toasts and error dialogs of plug-ins: "An error with the text ... is shown", "Main Phone shows the error ...", "No notification is shown".
+  - timeline: "Add a note / task / phone call ...", "The timeline contains ...".
+  - business process flows: "Move to the next stage", "The active stage is ...", "Finish the process".
+  - fields of quick views: "Email of the quick view ... is ...".
+- "Wait until Status is Approved (up to 2 minutes)" repeats any check for flows, workflows and asynchronous plug-ins, and loads the form or list again in between.
+- Scenario outlines: `## Scenario Outline: ...` with `<placeholders>` and a table below `### Examples` runs once per row.
+- "As Salesperson" continues as another test user, also several times in one scenario. Save their sessions with `d365-test login --as Salesperson`.
+- `defineControl` teaches the sentences how to set and read a PCF control with its own markup.
+- New API: `Process`, `Timeline`, `Navigation.openView`, `Grid.getContent`, `search`, `sortBy`, `selectAll` and `getEntityName`, `Attribute.searchLookup` and `pickFromLookup`, `Form.getNotifications` and `reload`, `Form.describe(quickView)`, `Metadata.resolveView` and `findAttributes`, `XrmUiTest.useSession`.
+
+- `trustedLoginHosts` (environment variable `D365_UI_TEST_TRUSTED_LOGIN_HOSTS`) for signing in with ADFS, Okta and the like.
+- A nightly canary workflow against a real environment, and a workflow which publishes the documentation.
+
+### Changed
+
+- **The password and MFA codes are only typed on sign in pages of Microsoft and on the organization itself.** Other identity providers have to be listed in `trustedLoginHosts`.
+
+### Fixed
+
+- Errors of the `Xrm` client API arrive with their message. D365 rejects with plain objects, which used to end up as `page.evaluate: Object`, for example for errors of plugins and of the Web API.
+- `Entity.save` fails with the text of the error dialog ("Business Process Error") if a plugin refuses the record, and closes the dialog. `Dialog.confirm` closes error dialogs as well.
+- `Entity.save` no longer returns the id of an earlier quick create, before the record was even saved, while the notification of that one is still shown.
+- Opening an organization without an app works if D365 shows its list of apps. An app in the url (`main.aspx?appid=...`) is no longer dropped, and an app which is configured by its id is opened right away instead of loading D365 twice.
+- Subgrids open their tab before their records are counted or opened. A total which D365 does not know (-1) is reported as an error instead of being compared.
+- Loading an app gets twice the configured timeout. D365 is busy for about 40 seconds if nothing is cached, which left little of the default 60.
+- Existing records open from start pages which refuse that, such as the work list of the sales accelerator in the Sales Hub.
+- Navigating away from an open quick create form closes it. D365 stayed on the page, and `openEntityList` didn't even report it.
+- `Entity.save` returns the id of quick create records in current versions of D365, where the notification has changed, and names the required fields without a value if saving fails.
+- Buttons are found by their label if D365 appends the tooltip to it, and "New" is the one of the form or list instead of the one in the header. `Button.list` returns labels without tooltip, and `isGlobal` for buttons of the header.
+- `Dialog.get` no longer takes hints on new features and quick create forms for dialogs, and returns the text of error dialogs without their details.
+- Error messages no longer contain the stack trace of the page.
+- Scenarios return to the app of their file if a previous scenario switched to another one.
+- Checking whether a button is visible no longer presses Escape without need, which closed dialogs.
+- The "Work or school account" question of the sign in page is answered.
+- A blank line above the front matter of a scenario file no longer makes it being ignored.
+
 ## 2.0.0-beta.1
 
 First release of the fork. `d365-ui-test` 1.x had not been updated for four years; this release brings it up to date and adds a way of writing tests without code.

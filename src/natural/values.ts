@@ -218,7 +218,11 @@ const describeOptions = (attribute: FormAttributeInfo) => (attribute.options ?? 
 const resolveOption = (text: string, attribute: FormAttributeInfo): number | boolean => {
     const options = attribute.options ?? [];
     const wanted = foldText(text);
-    const byText = options.filter(o => foldText(o.text) === wanted);
+    let byText = options.filter(o => foldText(o.text) === wanted);
+
+    if (!byText.length) {
+        byText = options.filter(o => o.translations?.some(t => foldText(t) === wanted));
+    }
 
     if (byText.length === 1) {
         return byText[0].value;
@@ -251,7 +255,7 @@ const resolveOptions = (arg: StepArg, attribute: FormAttributeInfo): Array<numbe
     if (arg.items.length <= 1) {
         const wanted = foldText(arg.text);
 
-        if ((attribute.options ?? []).some(o => foldText(o.text) === wanted)) {
+        if ((attribute.options ?? []).some(o => [o.text, ...o.translations ?? []].some(t => foldText(t) === wanted))) {
             return [resolveOption(arg.text, attribute)];
         }
     }

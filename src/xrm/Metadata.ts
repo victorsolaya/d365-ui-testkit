@@ -1,5 +1,6 @@
 import { RethrownError } from "../utils/RethrownError";
 import { foldLabel, isGuid, normalizeGuid, suggest } from "../utils/Text";
+import type { FormDescription } from "./Form";
 import { EnsureXrmGetter, XrmModule } from "./Global";
 
 export interface AppInfo {
@@ -16,7 +17,22 @@ export interface EntityInfo {
     displayCollectionName?: string;
     primaryNameAttribute?: string;
     primaryIdAttribute?: string;
+    /** Singular and plural display names in all languages of the organization */
+    translations?: Array<string>;
 }
+
+interface AttributeTranslations {
+    labels: Array<string>;
+    /** Labels of the options by their value */
+    options: Map<number, Array<string>>;
+}
+
+const allLabels = (...labels: Array<any>): Array<string> => {
+    return [...new Set(labels.flatMap(l => (l?.LocalizedLabels ?? []) as Array<any>).map(l => l.Label as string).filter(Boolean))];
+};
+
+/** Types of attributes which have options. The base type can't be queried. */
+const OPTION_TYPES = ["Picklist", "MultiSelectPicklist", "State", "Status", "Boolean"];
 
 /**
  * Module for finding apps, tables and records by the names which users see, instead of ids and logical names
@@ -24,15 +40,26 @@ export interface EntityInfo {
 export class Metadata extends XrmModule {
     private _apps?: Array<AppInfo>;
     private _entities?: Array<EntityInfo>;
+    private _isMultilingual?: boolean;
+    private _translations = new Map<string, Map<string, AttributeTranslations>>();
 
     private fetchJson = async (query: string): Promise<any> => {
         await EnsureXrmGetter(this._page);
 
-        return this._page.evaluate(async (query: string) => {
-            const xrm = window.oss_FindXrm();
-            const clientUrl = xrm.Utility.getGlobalContext().getClientUrl().replace(/\/+$/, "");
+        return this._page.evaluate(async ([query, crmUrl]) => {
+            let clientUrl = crmUrl;
 
-            const response = await fetch(`${clientUrl}/api/data/v9.2/${query}`, {
+            try {
+                clientUrl = window.oss_FindXrm().Utility.getGlobalContext().getClientUrl();
+            }
+            catch (e) {
+                // Xrm is not available on the list of apps, from where an app has to be found by its name
+                if (!clientUrl) {
+                    throw e;
+                }
+            }
+
+            const response = await fetch(`${clientUrl!.replace(/\/+$/, "")}/api/data/v9.2/${query}`, {
                 headers: { "Accept": "application/json", "OData-MaxVersion": "4.0", "OData-Version": "4.0" }
             });
 
@@ -41,7 +68,7 @@ export class Metadata extends XrmModule {
             }
 
             return response.json();
-        }, query);
+        }, [query, this.xrmUiTest.crmUrl] as [string, string | undefined]);
     };
 
     /**
@@ -99,7 +126,8 @@ export class Metadata extends XrmModule {
                     displayName: e.DisplayName?.UserLocalizedLabel?.Label ?? undefined,
                     displayCollectionName: e.DisplayCollectionName?.UserLocalizedLabel?.Label ?? undefined,
                     primaryNameAttribute: e.PrimaryNameAttribute ?? undefined,
-                    primaryIdAttribute: e.PrimaryIdAttribute ?? undefined
+                    primaryIdAttribute: e.PrimaryIdAttribute ?? undefined,
+                    translations: allLabels(e.DisplayName, e.DisplayCollectionName)
                 }));
             }
             catch (e) {
@@ -113,7 +141,7 @@ export class Metadata extends XrmModule {
     /**
      * Finds a table by its logical name or its (plural) display name
      *
-     * @param nameOrLabel For example "account", "Account" or "Accounts". Display names are matched in the language of the current user.
+     * @param nameOrLabel For example "account", "Account" or "Accounts". Display names of the current user's language win, those of the other languages of the organization work as well.
      * @returns The table information including the logical name
      */
     resolveEntity = async (nameOrLabel: string): Promise<EntityInfo> => {
@@ -135,10 +163,11 @@ export class Metadata extends XrmModule {
 
         const match = entities.find(e => e.logicalName === nameOrLabel.toLowerCase())
             ?? entities.find(e => foldLabel(e.displayName ?? "") === wanted)
-            ?? entities.find(e => foldLabel(e.displayCollectionName ?? "") === wanted);
+            ?? entities.find(e => foldLabel(e.displayCollectionName ?? "") === wanted)
+            ?? entities.find(e => e.translations?.some(t => foldLabel(t) === wanted));
 
         if (!match) {
-            const hints = suggest(nameOrLabel, entities.flatMap(e => [e.logicalName, e.displayName ?? "", e.displayCollectionName ?? ""]));
+            const hints = suggest(nameOrLabel, [...new Set(entities.flatMap(e => [e.logicalName, e.displayName ?? "", e.displayCollectionName ?? "", ...e.translations ?? []]))]);
 
             throw new Error(`Table '${nameOrLabel}' was not found by logical name or display name.${hints.length ? ` Did you mean: ${hints.map(h => `'${h}'`).join(", ")}?` : ""}`);
         }
@@ -166,14 +195,14 @@ export class Metadata extends XrmModule {
                 let primaryId = knownPrimaryId;
 
                 if (!primaryName || !primaryId) {
-                    const metadata: any = await xrm.Utility.getEntityMetadata(logicalName, []);
+                    const metadata: any = await window.oss_Await(xrm.Utility.getEntityMetadata(logicalName, []));
 
                     primaryName = metadata.PrimaryNameAttribute;
                     primaryId = metadata.PrimaryIdAttribute;
                 }
 
                 const filter = encodeURIComponent(`${primaryName} eq '${recordName.replace(/'/g, "''")}'`);
-                const result = await xrm.WebApi.retrieveMultipleRecords(logicalName, `?$select=${primaryId},${primaryName}&$filter=${filter}&$top=2`);
+                const result = await window.oss_Await(xrm.WebApi.retrieveMultipleRecords(logicalName, `?$select=${primaryId},${primaryName}&$filter=${filter}&$top=2`));
 
                 if (!result.entities.length) {
                     throw new Error(`No ${logicalName} record named '${recordName}' was found`);
@@ -191,11 +220,134 @@ export class Metadata extends XrmModule {
         }
     };
 
+    private getTranslations = async (entityName: string): Promise<Map<string, AttributeTranslations>> => {
+        const known = this._translations.get(entityName);
+
+        if (known) {
+            return known;
+        }
+
+        const attributes = `EntityDefinitions(LogicalName='${entityName}')/Attributes`;
+
+        const [labels, ...options] = await Promise.all([
+            this.fetchJson(`${attributes}?$select=LogicalName,DisplayName`),
+            ...OPTION_TYPES.map(type => this.fetchJson(`${attributes}/Microsoft.Dynamics.CRM.${type}AttributeMetadata?$select=LogicalName&$expand=OptionSet`))
+        ]);
+
+        const translations = new Map((labels.value as Array<any>).map(a => [a.LogicalName as string, { labels: allLabels(a.DisplayName), options: new Map() } as AttributeTranslations]));
+
+        for (const { LogicalName, OptionSet } of options.flatMap(o => o.value as Array<any>)) {
+            for (const option of OptionSet?.Options ?? [OptionSet?.FalseOption, OptionSet?.TrueOption]) {
+                if (option) {
+                    translations.get(LogicalName)?.options.set(option.Value, allLabels(option.Label));
+                }
+            }
+        }
+
+        this._translations.set(entityName, translations);
+
+        return translations;
+    };
+
+    /**
+     * Adds the labels of all languages of the organization to the description of a form, so that a test which was written with Spanish labels
+     * also works for a user who has D365 in English. Labels of tabs and sections are only available in the language of the user.
+     *
+     * @param form Result of Form.describe
+     * @returns The description with translations. Unchanged if the organization has a single language, or if the definitions can't be read.
+     */
+    translateForm = async (form: FormDescription): Promise<FormDescription> => {
+        try {
+            this._isMultilingual ??= (await this.fetchJson("RetrieveProvisionedLanguages")).RetrieveProvisionedLanguages.length > 1;
+
+            if (!this._isMultilingual || !form.entityName) {
+                return form;
+            }
+
+            const [attributes, entities] = await Promise.all([this.getTranslations(form.entityName), this.getEntities()]);
+
+            return {
+                ...form,
+                attributes: form.attributes.map(a => ({
+                    ...a,
+                    translations: attributes.get(a.name)?.labels,
+                    options: a.options?.map(o => ({ ...o, translations: attributes.get(a.name)?.options.get(Number(o.value)) }))
+                })),
+                controls: form.controls.map(c => c.type === "subgrid" ? { ...c, translations: entities.find(e => e.logicalName === c.entityName)?.translations } : c)
+            };
+        }
+        catch (e) {
+            // Labels of the user's language and logical names work without the definitions.
+            // If D365 refuses them, it will do so again. Anything else, e.g. a network error, may work for the next step.
+            if (/failed with status 4/.test((e as Error)?.message)) {
+                this._isMultilingual = false;
+            }
+
+            return form;
+        }
+    };
+
+    /**
+     * Finds columns of a table by their label in any language of the organization
+     *
+     * @returns Logical names of all columns with this label
+     */
+    findAttributes = async (entityName: string, label: string): Promise<Array<string>> => {
+        const wanted = foldLabel(label);
+
+        return [...await this.getTranslations(entityName)].filter(([, t]) => t.labels.some(l => foldLabel(l) === wanted)).map(([name]) => name);
+    };
+
+    /**
+     * Finds a view of a table by its id or name. The names of the user's language win, the other languages of the organization work as well.
+     *
+     * @param entityName Logical name of the table
+     * @param nameOrId For example "Active Accounts"
+     */
+    resolveView = async (entityName: string, nameOrId: string): Promise<{ id: string; type: "savedquery" | "userquery" }> => {
+        try {
+            const query = `$filter=returnedtypecode eq '${entityName}' and querytype eq 0 and statecode eq 0`;
+            const [system, personal] = await Promise.all([
+                this.fetchJson(`savedqueries?$select=name,savedqueryid&${query}`),
+                this.fetchJson(`userqueries?$select=name,userqueryid&${query}`)
+            ]);
+            const views = [
+                ...(system.value as Array<any>).map(v => ({ id: v.savedqueryid as string, name: v.name as string, type: "savedquery" as const })),
+                ...(personal.value as Array<any>).map(v => ({ id: v.userqueryid as string, name: v.name as string, type: "userquery" as const }))
+            ];
+            const wanted = foldLabel(nameOrId);
+
+            let match = views.find(v => isGuid(nameOrId) ? normalizeGuid(v.id) === normalizeGuid(nameOrId) : foldLabel(v.name) === wanted);
+
+            if (!match && !isGuid(nameOrId)) {
+                const translations = await Promise.all(views.filter(v => v.type === "savedquery").map(async v => ({
+                    view: v,
+                    names: await this.fetchJson(`RetrieveLocLabels(EntityMoniker=@m,AttributeName=@a,IncludeUnpublished=@u)?@m={'@odata.id':'savedqueries(${v.id})'}&@a='name'&@u=false`).then(r => allLabels(r.Label), () => [])
+                })));
+
+                match = translations.find(t => t.names.some(n => foldLabel(n) === wanted))?.view;
+            }
+
+            if (!match) {
+                const hints = suggest(nameOrId, views.map(v => v.name));
+
+                throw new Error(`View '${nameOrId}' was not found.${hints.length ? ` Did you mean: ${hints.map(h => `'${h}'`).join(", ")}?` : ` Available views: ${views.map(v => `'${v.name}'`).join(", ")}`}`);
+            }
+
+            return { id: match.id, type: match.type };
+        }
+        catch (e) {
+            throw new RethrownError(`Error when searching the view '${nameOrId}' of ${entityName}`, e);
+        }
+    };
+
     /**
      * Forgets everything which was cached, e.g. after switching to another organization
      */
     clearCache = () => {
         this._apps = undefined;
         this._entities = undefined;
+        this._isMultilingual = undefined;
+        this._translations.clear();
     };
 }

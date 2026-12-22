@@ -6,6 +6,7 @@ import type { StepRegistry } from "./registry";
 import { Feature, ParsedStep, parseSteps, Scenario } from "./scenario";
 import type { RawArg } from "./sentence";
 import { StepArg, StepContext, StepTable, UnknownStepError } from "./types";
+import { normalizeGuid } from "../utils/Text";
 import { interpolate, lookupVariable, variableName, variableToText } from "./values";
 
 export type StepPhase = "background" | "scenario" | "cleanup";
@@ -67,6 +68,8 @@ export interface NaturalRunnerOptions {
     /** Variables which are available in every scenario as {{name}} */
     variables?: Record<string, unknown>;
     log?: (message: string) => void;
+    /** Continues as another test user, or as the original one if no name is passed. Used by the step "As Salesperson". */
+    switchUser?: (name?: string) => Promise<void>;
     listener?: RunListener;
     /**
      * Wraps the execution of every step of a scenario, e.g. into test.step of Playwright Test, so that steps show up in its reports.
@@ -106,7 +109,8 @@ export class NaturalRunner {
     readonly variables = new Map<string, unknown>();
 
     private readonly _options: NaturalRunnerOptions;
-    private _openedApp?: string;
+    /** Set while a scenario acts as another user */
+    private _user?: string;
 
     constructor(private readonly xrm: XrmUiTest, options: NaturalRunnerOptions = {}) {
         this._options = options;
@@ -155,6 +159,10 @@ export class NaturalRunner {
      * @param table Table of the step, for steps like "Fill in the form"
      */
     async runStep(text: string, table?: StepTable): Promise<void> {
+        await this.execute(text, table, this._options.assertTimeout ?? 5000);
+    }
+
+    private async execute(text: string, table: StepTable | undefined, assertTimeout: number): Promise<void> {
         const match = this.registry.match(text);
 
         if (!match) {
@@ -169,16 +177,29 @@ export class NaturalRunner {
         const args: Record<string, StepArg> = {};
 
         for (const [name, raw] of Object.entries(match.args)) {
-            args[name] = this.toStepArg(raw, names.has(name));
+            args[name] = name === match.step.conditionArg ? { text: raw.source, quoted: true, items: [raw.source] } : this.toStepArg(raw, names.has(name));
         }
 
         const context: StepContext = {
             xrm: this.xrm,
             variables: this.variables,
             table,
-            assertTimeout: this._options.assertTimeout ?? 5000,
+            assertTimeout,
             artifactsDir: this._options.artifactsDir,
-            log: this._options.log ?? (() => undefined)
+            log: this._options.log ?? (() => undefined),
+            runCheck: async check => {
+                if (!this.registry.matchCondition(check)) {
+                    throw new UnknownStepError(check, this.registry.suggest(check));
+                }
+
+                await this.execute(check, undefined, 0);
+            },
+            ...(this._options.switchUser ? {
+                switchUser: async name => {
+                    await this._options.switchUser!(name);
+                    this._user = name;
+                }
+            } : {})
         };
 
         await match.step.run(context, args);
@@ -276,9 +297,18 @@ export class NaturalRunner {
         try {
             await this.recover();
 
-            if (owner.meta.app && this._openedApp !== owner.meta.app) {
-                await this.xrm.Navigation.openAppByName(owner.meta.app);
-                this._openedApp = owner.meta.app;
+            if (this._user) {
+                await this._options.switchUser?.();
+                this._user = undefined;
+            }
+
+            if (owner.meta.app) {
+                const appId = await this.xrm.Metadata.resolveAppId(owner.meta.app);
+
+                // Steps of the previous scenario may have opened another app
+                if (appId !== normalizeGuid(this.xrm.AppId ?? "")) {
+                    await this.xrm.Navigation.openAppById(appId);
+                }
             }
         }
         catch (e) {

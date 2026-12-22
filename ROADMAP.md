@@ -7,24 +7,26 @@ Ideas and votes are welcome in the [issues](https://github.com/victorsolaya/d365
 
 The beta is feature complete. What is missing for dropping the "beta":
 
-- [ ] **Validation against real environments.** Run the example scenarios against a Dynamics 365 Sales trial and a custom model-driven app, in English and Spanish, and fix the selectors which differ (command bar, dialogs, grids, quick create, sign in pages).
-- [ ] **A scheduled "canary" pipeline** which runs a smoke scenario against a real environment every night, so that UI changes by Microsoft are noticed within a day instead of by users.
+- [ ] **Validation against real environments.** Done for the Sales Hub with an English user and Spanish labels; a user with a Spanish interface and a custom app are open. Run the example scenarios against a Dynamics 365 Sales trial and a custom model-driven app, in English and Spanish, and fix the selectors which differ (command bar, dialogs, grids, quick create, sign in pages).
+- [x] **A scheduled "canary" pipeline** which runs a smoke scenario against a real environment every night, so that UI changes by Microsoft are noticed within a day instead of by users.
 - [ ] **Publish to npm** as `d365-ui-testkit` with provenance, so that `npm install d365-ui-testkit` replaces the install from GitHub.
-- [ ] **Credential entry only on trusted hosts**: type the password only on Microsoft sign in hosts, plus a setting for federated identity providers (ADFS, Okta, ...).
-- [ ] Publish the API reference and the tutorials as a documentation site (GitHub Pages).
+- [x] **Credential entry only on trusted hosts**: type the password only on Microsoft sign in hosts, plus a setting for federated identity providers (ADFS, Okta, ...).
+- [x] Publish the API reference and the tutorials as a documentation site (GitHub Pages).
 
 ## Next: 2.1, more of Dynamics 365 in plain language
 
-- [ ] **Business process flows**: "Move to the next stage", "The active stage is Qualify", "Finish the process".
-- [ ] **Views and grids**: switch view, filter and sort columns, search in a list, check the value of a cell, editable grids, select several rows and run a command.
-- [ ] **Lookups like a user**: type into the lookup and pick from the results, "Advanced lookup", check which records a filtered lookup offers.
-- [ ] **Notifications and messages**: form notifications, field notifications, toast and global notifications, error dialogs of plug-ins ("An error with the text ... is shown").
-- [ ] **Timeline and activities**: add a note, a task, a phone call, "The timeline contains ...".
-- [ ] **Security roles in a sentence**: "As Salesperson" runs the scenario with the saved session of another test user. Several users in one scenario for approval processes.
-- [ ] **Scenario outlines**: one scenario, a table of examples, one run per row.
-- [ ] **Asynchronous logic**: "Wait until Status is Approved (up to 2 minutes)" for flows, workflows and asynchronous plug-ins, with polling through the Web API.
+- [x] **Business process flows**: "Move to the next stage", "The active stage is Qualify", "Finish the process".
+- [x] **Views and lists**: switch view, sort, search in a list, check the value of a cell, select several rows and run a command.
+- [ ] Filters of columns and editable grids.
+- [x] **Lookups like a user**: type into the lookup and pick from the results, check which records a filtered lookup offers.
+- [x] **Notifications and messages**: form notifications, field notifications, toast and global notifications, error dialogs of plug-ins ("An error with the text ... is shown").
+- [x] **Timeline and activities**: add a note, a task, a phone call, "The timeline contains ...".
+- [x] **Security roles in a sentence**: "As Salesperson" runs the scenario with the saved session of another test user. Several users in one scenario for approval processes.
+- [x] **Scenario outlines**: one scenario, a table of examples, one run per row.
+- [x] **Asynchronous logic**: "Wait until Status is Approved (up to 2 minutes)" for flows, workflows and asynchronous plug-ins, which repeats any check and loads the form again.
 - [ ] **More languages**: German, French and Portuguese sentence patterns. The engine is language independent, each language is a set of patterns.
-- [ ] Quick view forms, form headers, card forms, PCF controls with their own markup (a way to register how a custom control is set and read).
+- [x] Quick view forms, form headers, PCF controls with their own markup (a way to register how a custom control is set and read).
+- [ ] Card forms, "Advanced lookup".
 
 ## Next: 2.2, writing tests even faster
 

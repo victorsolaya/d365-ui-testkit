@@ -1,5 +1,8 @@
 import * as playwright from "playwright";
+import { RethrownError } from "../utils/RethrownError";
 import { Navigation } from "./Navigation";
+import { Process } from "./Process";
+import { Timeline } from "./Timeline";
 import { Entity } from "./Entity";
 import { Dialog } from "./Dialog";
 import { Control } from "./Control";
@@ -48,6 +51,8 @@ export class XrmUiTest {
     private _grid?: Grid;
     private _subGrid?: SubGrid;
     private _button?: Button;
+    private _process?: Process;
+    private _timeline?: Timeline;
     private _tab?: Tab;
     private _section?: Section;
     private _webApi?: WebApi;
@@ -213,6 +218,20 @@ export class XrmUiTest {
     }
 
     /**
+     * Gets the subfunctions for business process flows, for example moving to the next stage
+     */
+    get Process() {
+        return this._process ??= new Process(this);
+    }
+
+    /**
+     * Gets the subfunctions for the timeline of a record, for example adding a note
+     */
+    get Timeline() {
+        return this._timeline ??= new Timeline(this);
+    }
+
+    /**
      * Gets the subfunctions for interacting with tabs in D365, for example to open one
      */
     get Tab() {
@@ -314,6 +333,22 @@ export class XrmUiTest {
     };
 
     /**
+     * Without an app, D365 shows the list of apps. It is no app itself, so Xrm and the idle state might not be available there.
+     */
+    private isAppSelection = async (): Promise<boolean> => {
+        try {
+            return await this.page.evaluate(host => location.host === host
+                && document.readyState === "complete"
+                && !(window as any).UCWorkBlockTracker
+                && (/[?&]pagetype=apps\b/i.test(location.search) || /^\/apps\b/i.test(location.pathname) || !!document.querySelector("iframe#AppLandingPage, iframe[name='AppLandingPage']")),
+            new URL(this.crmUrl).host);
+        }
+        catch {
+            return false;
+        }
+    };
+
+    /**
      * Waits for all pending UCI operations to settle
      *
      * @param timeout Time in ms after which waiting is aborted. Defaults to the timeout of the settings.
@@ -351,6 +386,11 @@ export class XrmUiTest {
     };
 
     /**
+     * Waits until an app is loaded. Without anything in the cache, D365 is busy for about 40 seconds, so this gets twice the usual time.
+     */
+    waitForAppLoad = async (): Promise<void> => this.waitForIdleness(this.settings.timeout * 2);
+
+    /**
      * Builds the URL for opening D365, optionally in a specific app
      */
     buildUrl = (url: string, appId?: string) => {
@@ -372,24 +412,42 @@ export class XrmUiTest {
         }
 
         this._crmUrl = url.replace(/\/+$/, "").replace(/\/main\.aspx.*$/i, "");
-        this._appId = extendedProperties.appId;
+        this._appId = extendedProperties.appId ?? /[?&]appid=([^&#]+)/i.exec(url)?.[1];
 
         const navigationUrl = this.buildUrl(this._crmUrl, this._appId);
         const retries = Math.max(0, this.settings.loginRetries);
 
         for (let attempt = 0; ; attempt++) {
+            let appSelectionSince: number | undefined;
+
+            // An app which is still loading may look like the list of apps for a moment, so it has to stay like that
+            const isAppReady = async () => {
+                if (await this.isIdle()) {
+                    return true;
+                }
+
+                appSelectionSince = (await this.isAppSelection()) ? appSelectionSince ?? Date.now() : undefined;
+
+                return appSelectionSince !== undefined && Date.now() - appSelectionSince >= this.settings.settleTime;
+            };
+
             try {
                 await this.page.goto(navigationUrl, { waitUntil: "load", timeout: this.settings.timeout });
 
                 await performLogin({
                     page: this.page,
                     properties: extendedProperties,
-                    timeout: this.settings.timeout,
-                    isAppReady: this.isIdle,
+                    crmUrl: this._crmUrl,
+                    // Includes loading the app, see waitForAppLoad
+                    timeout: this.settings.timeout * 2,
+                    isAppReady,
                     log: message => this.logIfDebug(message)
                 });
 
-                await this.waitForIdleness();
+                if (!(await this.isAppSelection())) {
+                    await this.waitForAppLoad();
+                }
+
                 return;
             }
             catch (e) {
@@ -442,11 +500,78 @@ export class XrmUiTest {
     };
 
     private _naturalRunner?: NaturalRunner;
+    /** Sessions which are open at the same time, by the file of their user. The one we started with has no file. */
+    private readonly _sessions = new Map<string | undefined, { context: playwright.BrowserContext; page: playwright.Page; appId?: string }>();
+    private _sessionFile?: string;
+
+    /**
+     * Continues as another user, whose session was saved with saveSession or "d365-test login --as". The sessions stay open side by side,
+     * so switching back returns to the page where the other user was.
+     *
+     * @param path File with the saved session. If left out, the user we started with continues.
+     * @example await xrmTest.useSession(".auth/Manager.json");
+     */
+    useSession = async (path?: string): Promise<void> => {
+        if (path === this._sessionFile) {
+            return;
+        }
+
+        const previous = { context: this.context, page: this.page, appId: this._appId };
+        const known = this._sessions.get(path);
+
+        this._sessions.set(this._sessionFile, previous);
+
+        try {
+            if (known) {
+                this._context = known.context;
+                this._page = known.page;
+                this._appId = known.appId;
+            }
+            else {
+                if (!this._browser || !this._crmUrl) {
+                    throw new Error("Open D365 as the first user before switching to another one");
+                }
+
+                this._context = await this._browser.newContext({ viewport: previous.page.viewportSize(), storageState: path });
+                this._page = await this._context.newPage();
+                await this.open(this._crmUrl, { appId: this._appId });
+            }
+        }
+        catch (e) {
+            if (!known && this._context !== previous.context) {
+                await this._context?.close().catch(() => undefined);
+            }
+
+            this._context = previous.context;
+            this._page = previous.page;
+            this._appId = previous.appId;
+
+            throw new RethrownError(`Error when switching to the session '${path ?? "of the first user"}'`, e);
+        }
+
+        this._sessionFile = path;
+        // Another user may have another language and other permissions
+        this.Metadata.clearCache();
+    };
 
     /**
      * Closes the playwright browser session. If you attached to an existing page, nothing is closed, as it does not belong to us.
      */
     close = async () => {
+        if (this._context && this._page) {
+            this._sessions.set(this._sessionFile, { context: this._context, page: this._page });
+        }
+
+        // All except the one of the first user, which may not belong to us
+        for (const [file, { context }] of this._sessions) {
+            if (file) {
+                await context.close().catch(() => undefined);
+            }
+        }
+
+        this._sessions.clear();
+        this._sessionFile = undefined;
+
         if (this._ownsBrowser && this._browser) {
             await this._browser.close();
         }

@@ -82,6 +82,12 @@
                 },
                 { name: "ADMIN_TAB", label: { en: "Administration", es: "Administración" }, visible: false, sections: [{ name: "ADMIN_SECTION", label: { en: "Administration", es: "Administración" }, controls: ["statecode"] }] }
             ],
+            quickViews: [{ name: "ContactQuickView", label: { en: "Contact Card", es: "Tarjeta de contacto" }, lookup: "primarycontactid", entity: "contact" }],
+            timeline: true,
+            views: [
+                { id: "00000000-0000-0000-00aa-000010001002", name: { en: "Active Accounts", es: "Cuentas activas" }, filter: r => r.statecode !== 1 },
+                { id: "00000000-0000-0000-00aa-000010001005", name: { en: "Inactive Accounts", es: "Cuentas inactivas" }, filter: r => r.statecode === 1 }
+            ],
             /** Fake business logic, comparable to business rules / form scripts */
             onChange(form) {
                 const onHold = form.attribute("creditonhold").getValue() === true;
@@ -90,6 +96,8 @@
                 const type = form.attribute("customertypecode").getValue();
                 form.attribute("creditlimit").setRequiredLevel(type === 10 ? "required" : "none");
                 form.section("DETAILS_TAB", "PARTNER_SECTION").setVisible(type === 8);
+                form.xrmPage.ui.clearFormNotification("competitor");
+                if (type === 1) { form.xrmPage.ui.setFormNotification(lang === "es" ? "Esta cuenta es un competidor" : "This account is a competitor", "WARNING", "competitor"); }
             }
         },
         contact: {
@@ -123,6 +131,7 @@
             collectionName: { en: "Opportunities", es: "Oportunidades" },
             primaryName: "name",
             primaryId: "opportunityid",
+            process: { name: { en: "Opportunity Sales Process", es: "Proceso de ventas de oportunidad" }, stages: [{ en: "Qualify", es: "Calificar" }, { en: "Develop", es: "Desarrollar" }, { en: "Propose", es: "Proponer" }, { en: "Close", es: "Cerrar" }] },
             forms: [{ id: "c9e7ec2d-efca-4e4c-b3e3-f63c4bba5e4b", label: { en: "Opportunity", es: "Oportunidad" } }],
             attributes: {
                 name: { type: "string", required: "required", label: { en: "Topic", es: "Tema" } },
@@ -135,7 +144,16 @@
                     sections: [{ name: "OPPORTUNITY_INFORMATION", label: { en: "Opportunity Information", es: "Información de la oportunidad" }, controls: ["name", "parentaccountid", "estimatedvalue"] }]
                 }
             ]
-        }
+        },
+        // What the timeline shows. Notes and activities have no forms here.
+        ...Object.fromEntries([
+            ["annotation", "Note", "Nota", "Notes", "Notas", "notetext"],
+            ["task", "Task", "Tarea", "Tasks", "Tareas", "subject"],
+            ["phonecall", "Phone Call", "Llamada de teléfono", "Phone Calls", "Llamadas de teléfono", "subject"]
+        ].map(([name, en, es, enPlural, esPlural, primaryName]) => [name, {
+            displayName: { en, es }, collectionName: { en: enPlural, es: esPlural }, primaryName, primaryId: name === "annotation" ? "annotationid" : "activityid",
+            forms: [{ id: `${name}-form`, label: { en, es } }], attributes: { [primaryName]: { type: "string", label: { en: "Text", es: "Texto" } } }, tabs: []
+        }]))
     };
 
     const apps = [
@@ -165,8 +183,8 @@
         return node;
     };
 
-    /** Mimics the thenables of the Xrm API, which also offer fail / always */
-    const toXrmPromise = (promise) => promise;
+    /** Just like the Xrm API, this rejects with plain objects instead of errors */
+    const toXrmPromise = (promise) => promise.catch(e => { throw { errorCode: e.errorCode || 2147746581, message: e.message }; });
 
     // ---------------------------------------------------------------- idle tracking
 
@@ -226,11 +244,11 @@
 
     const dialogHost = () => document.getElementById("dialog-host");
 
-    const showDialog = ({ dataId, title, text, buttons }) => new Promise(resolve => {
+    const showDialog = ({ dataId, title, text, buttons, textId = "dialogMessageText" }) => new Promise(resolve => {
         const close = (result) => { dialog.remove(); resolve(result); };
         const dialog = el("div", { role: "dialog", "data-id": dataId, class: "dialog", "aria-modal": "true" }, [
             el("h2", { id: "dialogTitleText", "data-id": "dialogTitleText", text: title }),
-            el("p", { id: "dialogMessageText", "data-id": "dialogMessageText", text }),
+            el("p", { id: textId, "data-id": textId, text }),
             el("div", { class: "dialog-buttons" }, buttons.map(b => el("button", { id: b.id, "data-id": b.dataId || b.id, text: b.text, onclick: () => close(b.result) })))
         ]);
         dialogHost().appendChild(dialog);
@@ -326,6 +344,8 @@
         getParent() { return this.section; }
         getOptions() { return this.attribute.getOptions(); }
         getEntityTypes() { return (this.attribute.definition.targets || []).slice(); }
+        setNotification(message) { this.notification = message; this.form.render(); return true; }
+        clearNotification() { this.notification = undefined; this.form.render(); return true; }
     }
 
     class FakeSubGrid {
@@ -346,6 +366,9 @@
         getGrid() {
             const entity = this.definition.entity;
             const meta = metadata[entity];
+            // Records are only loaded while the tab is shown. The total is -1 as long as it is not known.
+            this.loaded = this.loaded || this.section.tab.getDisplayState() === "expanded";
+            if (!this.loaded) { return { getTotalRecordCount: () => -1, getRows: () => new Collection([]) }; }
             const rows = this.records().map(record => ({
                 getData: () => ({ getEntity: () => ({ getEntityReference: () => ({ entityType: entity, id: bracedId(record[meta.primaryId]), name: record[meta.primaryName] }), getEntityName: () => entity, getId: () => bracedId(record[meta.primaryId]) }) })
             }));
@@ -418,7 +441,12 @@
                 });
                 return tab;
             }));
+            if (this.meta.timeline) {
+                this.controlList.push({ getName: () => "notescontrol", getLabel: () => (lang === "es" ? "Escala de tiempo" : "Timeline"), getControlType: () => "timelinewall", getVisible: () => true, getDisabled: () => false, getParent: () => null, getAttribute: () => null, refresh: () => void work().then(() => this.render()) });
+            }
             this.controls = new Collection(this.controlList);
+            this.notifications = [];
+            this.stage = (record && record.stage) || 0;
             this.xrmPage = this.buildPage();
             this.suspendRender = true;
             this.runBusinessLogic();
@@ -446,6 +474,11 @@
             await work();
             this.validate();
 
+            if (this.entityName === "account" && this.attribute("telephone1").value === "invalid") {
+                this.control("telephone1").setNotification(lang === "es" ? "Número de teléfono no válido" : "Invalid phone number");
+                throw new Error(lang === "es" ? "Hay campos con errores" : "Some fields have errors");
+            }
+
             if (this.entityName === "account" && this.attribute("name").value === "Duplicate Corp" && !this.duplicatesIgnored) {
                 const ignore = await showDialog({
                     dataId: "ManageDuplicates", title: lang === "es" ? "Se encontraron registros duplicados" : "Duplicate records found",
@@ -454,6 +487,16 @@
                 });
                 if (!ignore) { throw new Error(lang === "es" ? "Guardado cancelado por duplicados" : "Save was cancelled because of duplicates"); }
                 this.duplicatesIgnored = true;
+            }
+
+            // Stands for a plugin which refuses the record. The save stays pending until the error dialog is closed.
+            if (this.entityName === "account" && this.attribute("name").value === "Plugin Error Corp") {
+                const message = lang === "es" ? "El plugin rechazó el registro." : "The plugin refused the record.";
+                await showDialog({
+                    dataId: "errorDialogdialog", textId: "errorDialog_subtitle", title: lang === "es" ? "Error del proceso de negocio" : "Business Process Error", text: message,
+                    buttons: [{ id: "errorOkButton", text: lang === "es" ? "Aceptar" : "OK", result: true }]
+                });
+                throw new Error(message);
             }
 
             await work();
@@ -488,8 +531,15 @@
                     isValid: () => { try { form.validate(); return true; } catch { return false; } },
                     save: () => toXrmPromise(form.save().then(record => {
                         if (form.isQuickCreate) { shell.finishQuickCreate(form, record); }
-                        return undefined;
+                        return { savedEntityReference: { entityType: form.entityName, id: record[form.meta.primaryId], name: record[form.meta.primaryName] } };
                     })),
+                    process: form.meta.process ? {
+                        getActiveProcess: () => ({ getName: () => t(form.meta.process.name) }),
+                        getActiveStage: () => ({ getName: () => t(form.meta.process.stages[form.stage]) }),
+                        moveNext: (callback) => void work().then(() => callback(form.moveStage(1))),
+                        movePrevious: (callback) => void work().then(() => callback(form.moveStage(-1))),
+                        setStatus: (status, callback) => void work().then(() => callback(form.stage === form.meta.process.stages.length - 1 ? status : "invalid"))
+                    } : { getActiveProcess: () => null, getActiveStage: () => null },
                     refresh: (save) => toXrmPromise((save ? form.save() : work()).then(() => {
                         const record = form.id ? findRecord(form.entityName, form.id) : undefined;
                         if (record) { form.attributes.items.forEach(a => { a.value = record[a.name] === undefined ? a.value : record[a.name]; a.dirty = false; }); }
@@ -503,9 +553,28 @@
                         getCurrentItem: () => formItem(form, form.formDefinition),
                         items: new Collection(form.meta.forms.map(f => formItem(form, f)))
                     },
-                    controls: form.controls
+                    controls: form.controls,
+                    quickForms: new Collection((form.meta.quickViews || []).map(quickView => {
+                        const reference = () => (form.attribute(quickView.lookup).value || [])[0];
+                        const content = () => new FakeForm(quickView.entity, findRecord(quickView.entity, reference().id)).xrmPage;
+                        return { getName: () => quickView.name, getLabel: () => t(quickView.label), isLoaded: () => !!reference(), getControl: (name) => reference() ? content().getControl(name) : null, getAttribute: (name) => reference() ? content().getAttribute(name) : null };
+                    })),
+                    setFormNotification: (text, level, id) => { form.notifications = [...form.notifications.filter(n => n.id !== id), { text, level, id }]; form.render(); return true; },
+                    clearFormNotification: (id) => { form.notifications = form.notifications.filter(n => n.id !== id); form.render(); return true; }
                 }
             };
+        }
+
+        moveStage(step) {
+            const next = this.stage + step;
+            if (!this.id || this.isDirty()) { return "dirtyForm"; }
+            if (next < 0) { return "beginning"; }
+            if (next >= this.meta.process.stages.length) { return "end"; }
+            this.stage = next;
+            findRecord(this.entityName, this.id).stage = next;
+            persist();
+            this.render();
+            return "success";
         }
 
         render() { if (!this.suspendRender) { shell.renderForm(this); } }
@@ -542,7 +611,8 @@
         renderCommandBar(form) {
             const prefix = `${form.entityName}|NoRelationship|Form|Mscrm.Form.${form.entityName}`;
             const label = (en, es) => lang === "es" ? es : en;
-            const button = (id, text, ariaLabel, onclick) => el("li", { role: "presentation" }, [el("button", { "data-id": id, "aria-label": ariaLabel || text, role: "menuitem", text, onclick })]);
+            // Just like in UCI, the tooltip follows the label
+            const button = (id, text, ariaLabel, onclick) => el("li", { role: "presentation" }, [el("button", { "data-id": id, "aria-label": `${ariaLabel || text}\n\n${label("Tooltip of", "Ayuda de")} ${text}`, role: "menuitem", text, onclick })]);
             const inactive = form.readOnly;
 
             const stateButton = inactive
@@ -592,7 +662,10 @@
             const required = attribute.getRequiredLevel() === "required";
             return el("div", { class: `field${control.getDisabled() ? " disabled" : ""}`, "data-control-name": control.getName(), "data-id": `${control.getName()}-FieldSectionItemContainer`, hidden: !control.getVisible() }, [
                 el("label", { text: `${control.getLabel()}${required ? " *" : ""}` }),
-                el("div", { class: "value", "data-id": `${control.getName()}.fieldControl-value`, text: formatValue(attribute) || "---" })
+                attribute.definition.type === "lookup" && !attribute.value && !control.getDisabled()
+                    ? this.renderLookup(control)
+                    : el("div", { class: "value", "data-id": `${control.getName()}.fieldControl-value`, text: formatValue(attribute) || "---" }),
+                control.notification ? el("span", { "data-id": `${control.getName()}-error-message`, class: "error", role: "alert", text: `${control.getLabel()}: ${control.notification}` }) : null
             ]);
         },
 
@@ -609,7 +682,41 @@
                 ...section.controls.items.map(control => this.renderControl(form, control))
             ])) : []);
 
-            return [tabList, body];
+            const timeline = form.meta.timeline && form.id && expanded === tabs[0] ? el("section", { class: "section", "data-id": "notescontrol" }, [
+                el("h3", { text: lang === "es" ? "Escala de tiempo" : "Timeline" }),
+                ...["annotation", "task", "phonecall"].flatMap(name => table(name).filter(r => Object.values(r).some(v => typeof v === "string" && v.toLowerCase().includes(`(${cleanId(form.id)})`))).map(r =>
+                    el("div", { id: `timeline_record_container${r[metadata[name].primaryId]}notescontrol`, text: `${t(metadata[name].displayName)} ${r[metadata[name].primaryName]}` })))
+            ]) : null;
+
+            const stages = form.meta.process ? el("ul", { "data-id": "MscrmControls.Containers.ProcessBreadCrumb-headerStageContainer", class: "tablist" }, form.meta.process.stages.map((stage, i) => el("li", { "aria-current": i === form.stage ? "step" : undefined, text: `${i === form.stage ? "● " : ""}${t(stage)}` }))) : null;
+
+            return [this.renderNotifications(form), stages, tabList, body, timeline].filter(Boolean);
+        },
+
+        renderNotifications(form) {
+            if (!form.notifications.length) { return null; }
+            const list = el("ul", { "data-id": "notificationList" }, form.notifications.map(n => el("li", {}, [el("div", { id: `message-${n.id}` }, [el("span", { "data-id": "warningNotification", text: n.text })])])));
+            // Just like in UCI, several notifications are collapsed until someone opens them
+            if (form.notifications.length === 1) { return el("div", { "data-id": "notificationWrapper" }, [list]); }
+            list.hidden = true;
+            const wrapper = el("div", { "data-id": "notificationWrapper", role: "button", "aria-expanded": "false", onclick: () => { list.hidden = false; wrapper.setAttribute("aria-expanded", "true"); } }, [el("span", { "data-id": "notificationWrapper_message", text: lang === "es" ? `Tiene ${form.notifications.length} notificaciones.` : `You have ${form.notifications.length} notifications. Select to view.` })]);
+            return el("div", {}, [wrapper, list]);
+        },
+
+        renderLookup(control) {
+            const attribute = control.getAttribute();
+            const id = `${control.getName()}.fieldControl-LookupResultsDropdown_${control.getName()}`;
+            const results = el("ul", { role: "tree" });
+            const input = el("input", { type: "text", "data-id": `${id}_textInputBox_with_filter_new`, placeholder: "---" });
+            input.addEventListener("input", () => void work().then(() => {
+                const wanted = input.value.toLowerCase();
+                results.replaceChildren(...attribute.definition.targets.flatMap(entity => table(entity).filter(r => wanted && `${r[metadata[entity].primaryName] || ""}`.toLowerCase().startsWith(wanted)).map(r => el("li", {
+                    role: "treeitem", "data-id": `${id}_resultsContainer`, text: r[metadata[entity].primaryName],
+                    onclick: () => { attribute.setValue([{ id: r[metadata[entity].primaryId], name: r[metadata[entity].primaryName], entityType: entity }]); attribute.fireOnChange(); }
+                }))));
+            }));
+            input.addEventListener("keydown", (e) => { if (e.key === "Escape") { results.replaceChildren(); input.value = ""; } });
+            return el("div", { class: "value" }, [input, results]);
         },
 
         renderForm(form) {
@@ -641,8 +748,14 @@
 
         renderList(entityName) {
             const meta = metadata[entityName];
+            const options = this.listOptions;
+            const view = (meta.views || []).find(v => v.id === cleanId(options.viewId));
+            const matches = (record) => (!view || view.filter(record)) && (!options.search || Object.values(record).some(v => typeof v === "string" && v.toLowerCase().includes(options.search.toLowerCase())));
+            const compare = (a, b) => `${a[options.sort] === undefined ? "" : a[options.sort]}`.localeCompare(`${b[options.sort] === undefined ? "" : b[options.sort]}`) * (options.direction === "descending" ? -1 : 1);
+            const update = (changes) => void work().then(() => { Object.assign(options, changes); this.renderList(entityName); });
+            const selected = new Set();
             const columns = [meta.primaryName, ...Object.keys(meta.attributes).filter(a => a !== meta.primaryName && ["string", "money", "integer"].includes(meta.attributes[a].type)).slice(0, 2)];
-            const rows = table(entityName).map((record, index) => {
+            const rows = table(entityName).filter(matches).sort(options.sort ? compare : () => 0).map((record, index) => {
                 const checkbox = el("div", { role: "checkbox", "aria-checked": "false", class: "checkbox" });
                 const row = el("div", { role: "row", "row-index": `${index}`, "row-id": record[meta.primaryId], class: "ag-row", ondblclick: () => void this.openForm({ entityName, entityId: record[meta.primaryId] }) }, [
                     el("div", { role: "gridcell", "col-id": "__row_status", class: "ag-cell" }, [checkbox]),
@@ -654,23 +767,48 @@
                 ]);
                 checkbox.addEventListener("click", (e) => {
                     e.stopPropagation();
-                    const selected = checkbox.getAttribute("aria-checked") !== "true";
-                    checkbox.setAttribute("aria-checked", `${selected}`);
-                    row.classList.toggle("ag-row-selected", selected);
-                    row.setAttribute("aria-selected", `${selected}`);
+                    const isSelected = checkbox.getAttribute("aria-checked") !== "true";
+                    checkbox.setAttribute("aria-checked", `${isSelected}`);
+                    row.classList.toggle("ag-row-selected", isSelected);
+                    row.setAttribute("aria-selected", `${isSelected}`);
+                    if (isSelected) { selected.add(record); } else { selected.delete(record); }
                 });
                 checkbox.addEventListener("dblclick", (e) => e.stopPropagation());
                 return row;
             });
 
+            const search = el("input", { type: "text", id: "SearchBoxWithTypeAhead-input", placeholder: lang === "es" ? "Filtrar por palabra clave" : "Filter by keyword" });
+            search.value = options.search || "";
+            search.addEventListener("keydown", (e) => { if (e.key === "Enter") { update({ search: search.value }); } });
+
+            const header = (c) => {
+                const menu = el("div", { role: "menu", class: "flyout", hidden: true }, [["ascending", "A to Z", "A a Z"], ["descending", "Z to A", "Z a A"]].map(([direction, en, es]) => el("button", { role: "menuitemradio", text: lang === "es" ? es : en, onclick: () => update({ sort: c, direction }) })));
+                return el("div", { role: "columnheader", class: "ag-cell", "col-id": c, "aria-sort": options.sort === c ? options.direction : "none" }, [el("div", { "data-testid": "columnHeader", role: "button", text: t(meta.attributes[c].label), onclick: () => { menu.hidden = !menu.hidden; } }), menu]);
+            };
+
+            const command = (id, en, es, onclick) => el("li", {}, [el("button", { "data-id": `${entityName}|NoRelationship|HomePageGrid|Mscrm.HomepageGrid.${entityName}.${id}`, "aria-label": lang === "es" ? es : en, role: "menuitem", text: lang === "es" ? es : en, onclick })]);
+
+            const deleteSelected = async () => {
+                if (!selected.size || !await confirmDialog(lang === "es" ? "Confirmar eliminación" : "Confirm Deletion", lang === "es" ? `¿Desea eliminar ${selected.size} registros?` : `Do you want to delete ${selected.size} records?`, lang === "es" ? "Eliminar" : "Delete")) { return; }
+                store[entityName] = table(entityName).filter(r => !selected.has(r));
+                persist();
+                update({});
+            };
+
             document.getElementById("page-host").replaceChildren(
                 el("ul", { "data-lp-id": `commandbar-HomePageGrid:${entityName}`, "data-id": "CommandBar", role: "menubar", class: "commandbar" }, [
-                    el("li", {}, [el("button", { "data-id": `${entityName}|NoRelationship|HomePageGrid|Mscrm.HomepageGrid.${entityName}.NewRecord`, "aria-label": lang === "es" ? "Nuevo" : "New", role: "menuitem", text: lang === "es" ? "Nuevo" : "New", onclick: () => void this.openForm({ entityName }) })])
+                    el("li", {}, [el("button", { "data-id": `${entityName}|NoRelationship|HomePageGrid|Mscrm.HomepageGrid.${entityName}.NewRecord`, "aria-label": lang === "es" ? "Nuevo" : "New", role: "menuitem", text: lang === "es" ? "Nuevo" : "New", onclick: () => void this.openForm({ entityName }) })]),
+                    command("DeleteMenu", "Delete", "Eliminar", () => void deleteSelected()),
+                    command("RefreshModernButton", "Refresh", "Actualizar", () => update({}))
                 ]),
                 el("div", { class: "list", "data-id": "entity_control-powerapps_onegrid_control_container" }, [
-                    el("h1", { text: `${lang === "es" ? "Mis" : "My Active"} ${t(meta.collectionName)}` }),
+                    el("h1", { text: view ? t(view.name) : `${lang === "es" ? "Mis" : "My Active"} ${t(meta.collectionName)}` }),
+                    search,
                     el("div", { class: "ag-root", role: "grid" }, [
-                        el("div", { class: "ag-header", role: "row", "aria-rowindex": "1" }, [el("div", { role: "columnheader", class: "ag-cell" }), ...columns.map(c => el("div", { role: "columnheader", class: "ag-cell", "col-id": c, text: t(meta.attributes[c].label) }))]),
+                        el("div", { class: "ag-header", role: "row", "aria-rowindex": "1" }, [
+                            el("div", { role: "columnheader", class: "ag-cell", "col-id": "__row_status", onclick: () => rows.forEach(r => r.querySelector("[role='checkbox']").click()) }, [el("input", { type: "checkbox", tabindex: "-1" })]),
+                            ...columns.map(header)
+                        ]),
                         el("div", { class: "ag-center-cols-container", role: "rowgroup" }, rows)
                     ])
                 ])
@@ -684,9 +822,10 @@
             setTimeout(() => notification.remove(), 4000);
         },
 
+        /** Resolves with false if the page is not left */
         async confirmLeave(skipDirtyCheck) {
-            const form = this.mainForm;
-            if (skipDirtyCheck || !form || !form.isDirty()) { return; }
+            const form = this.quickCreateForm || this.mainForm;
+            if (skipDirtyCheck || !form || !(form.isQuickCreate || form.isDirty())) { return true; }
 
             const save = await confirmDialog(
                 lang === "es" ? "Cambios sin guardar" : "Unsaved changes",
@@ -695,6 +834,12 @@
                 lang === "es" ? "Descartar cambios" : "Discard changes"
             );
             if (save) { await form.save(); }
+            // Just like in UCI, an open quick create form stays open and keeps the page
+            return !form.isQuickCreate;
+        },
+
+        cancelNavigation() {
+            throw Object.assign(new Error("Navigation was cancelled by the user."), { errorCode: 2415919106 });
         },
 
         async openForm(options, internal) {
@@ -716,7 +861,9 @@
                 if (!record) { throw new Error(`${options.entityName} with id ${options.entityId} does not exist`); }
             }
 
-            await this.confirmLeave(internal.skipDirtyCheck);
+            // The work list of the sales accelerator does this
+            if (config.workList && record && !this.mainForm && !this.list) { this.cancelNavigation(); }
+            if (!await this.confirmLeave(internal.skipDirtyCheck)) { this.cancelNavigation(); }
             await work();
             this.closeQuickCreate();
             this.list = null;
@@ -727,13 +874,15 @@
             return { savedEntityReference: [] };
         },
 
-        async openList(entityName) {
+        async openList(entityName, viewId) {
             if (!metadata[entityName]) { throw new Error(`Entity '${entityName}' does not exist in the fake organization`); }
-            await this.confirmLeave(false);
+            // Just like in UCI, nobody is told that the list was not opened
+            if (!await this.confirmLeave(false)) { return; }
             await work();
             this.closeQuickCreate();
             this.mainForm = null;
             this.list = entityName;
+            this.listOptions = { viewId };
             this.renderList(entityName);
         },
 
@@ -746,7 +895,7 @@
         finishQuickCreate(form, record) {
             const id = record[form.meta.primaryId];
             this.closeQuickCreate();
-            document.getElementById("notification-host").appendChild(el("div", { id: `quickcreate_${id}`, class: "notification", text: lang === "es" ? "Registro creado" : "Your changes were saved" }));
+            document.getElementById("notification-host").appendChild(el("div", { "data-id": `ToastNotification_quickcreate_${id}`, class: "notification", text: lang === "es" ? "Registro creado" : "Your changes were saved" }));
             if (this.quickCreateResolve) { this.quickCreateResolve({ savedEntityReference: [{ entityType: form.entityName, id, name: record[form.meta.primaryName] }] }); }
             if (this.mainForm) { this.mainForm.render(); }
         },
@@ -764,6 +913,7 @@
             if (index >= 0) { records.splice(index, 1); persist(); }
             this.mainForm = null;
             this.list = form.entityName;
+            this.listOptions = {};
             this.renderList(form.entityName);
         },
 
@@ -811,7 +961,7 @@
         Navigation: {
             openForm: (options) => toXrmPromise(shell.openForm(options || {})),
             navigateTo: (pageInput, navigationOptions) => {
-                if (pageInput.pageType === "entitylist") { return toXrmPromise(shell.openList(pageInput.entityName)); }
+                if (pageInput.pageType === "entitylist") { return toXrmPromise(shell.openList(pageInput.entityName, pageInput.viewId)); }
                 if (pageInput.pageType === "entityrecord") {
                     if (navigationOptions && navigationOptions.target === 2) {
                         // Dialogs resolve once they are closed, which never happens automatically
@@ -888,12 +1038,39 @@
 
         return work(20).then(() => {
             if (resource === "appmodules") { return json({ value: apps }); }
+            if (resource === "RetrieveProvisionedLanguages") { return json({ RetrieveProvisionedLanguages: [1033, 3082] }); }
+
+            const labels = (label) => ({ LocalizedLabels: [{ Label: label.en, LanguageCode: 1033 }, { Label: label.es, LanguageCode: 3082 }], UserLocalizedLabel: { Label: t(label) } });
+            if (resource === "savedqueries") {
+                const owner = /returnedtypecode eq '(\w+)'/.exec(url.searchParams.get("$filter"))[1];
+                return json({ value: (metadata[owner].views || []).map(v => ({ savedqueryid: v.id, name: t(v.name) })) });
+            }
+            if (resource === "userqueries") { return json({ value: [] }); }
+            if (resource.startsWith("RetrieveLocLabels")) {
+                const id = /savedqueries\(([^)]+)\)/.exec(url.searchParams.get("@m"))[1];
+                return json({ Label: labels(Object.values(metadata).flatMap(m => m.views || []).find(v => v.id === id).name) });
+            }
+            const entity = /EntityDefinitions\(LogicalName='(\w+)'\)\/Attributes(?:\/Microsoft\.Dynamics\.CRM\.(\w+)AttributeMetadata)?$/.exec(decodeURIComponent(url.pathname));
+            if (entity) {
+                const type = { Picklist: "optionset", MultiSelectPicklist: "multiselectoptionset", Boolean: "boolean" }[entity[2]];
+                const toOption = (o) => ({ Value: Number(o.value), Label: labels(o.text) });
+                return json({
+                    value: Object.entries(metadata[entity[1]].attributes)
+                        .filter(([, a]) => !entity[2] || a.type === type)
+                        .map(([LogicalName, a]) => ({
+                            LogicalName,
+                            DisplayName: labels(a.label),
+                            ...(type === "boolean" ? { OptionSet: { FalseOption: toOption(a.options.find(o => !o.value)), TrueOption: toOption(a.options.find(o => o.value)) } } : {}),
+                            ...(type && type !== "boolean" ? { OptionSet: { Options: a.options.map(toOption) } } : {})
+                        }))
+                });
+            }
             if (resource === "EntityDefinitions") {
                 return json({
                     value: Object.entries(metadata).map(([logicalName, meta]) => ({
                         LogicalName: logicalName,
-                        DisplayName: { UserLocalizedLabel: { Label: t(meta.displayName) } },
-                        DisplayCollectionName: { UserLocalizedLabel: { Label: t(meta.collectionName) } },
+                        DisplayName: labels(meta.displayName),
+                        DisplayCollectionName: labels(meta.collectionName),
                         PrimaryNameAttribute: meta.primaryName,
                         PrimaryIdAttribute: meta.primaryId
                     }))
@@ -913,9 +1090,15 @@
         const app = apps.find(a => a.appmoduleid === appId) || apps[0];
         document.getElementById("app-name").textContent = app.name;
         document.getElementById("app-name").setAttribute("data-app-id", app.appmoduleid);
+        // The header has a "New" button as well, it comes before the one of the form
+        const newLabel = lang === "es" ? "Nuevo" : "New";
+        document.getElementById("global-commands").replaceChildren(el("li", {}, [el("button", { "data-id": "quickCreateLauncher", "aria-label": `${newLabel}\n\n${lang === "es" ? "Crear un registro" : "Create a new record"}`, role: "menuitem", text: "+" })]));
         document.getElementById("page-host").replaceChildren(el("div", { class: "dashboard" }, [el("h1", { text: lang === "es" ? "Panel" : "Dashboard" }), el("p", { text: lang === "es" ? "Organización de demostración sin conexión." : "Offline demo organization." })]));
         // Loading an app takes a moment in real life as well
         setTimeout(() => { pendingWork--; }, config.latency === undefined ? 150 : config.latency);
+
+        // The list of apps is not an app itself
+        if (config.appSelection) { delete window.Xrm; delete window.UCWorkBlockTracker; }
     };
 
     document.addEventListener("keydown", (e) => {

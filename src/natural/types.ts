@@ -37,6 +37,10 @@ export interface StepContext {
     /** Folder for screenshots and other files which steps produce */
     artifactsDir?: string;
     log: (message: string) => void;
+    /** Runs a check once, without waiting for it to hold */
+    runCheck: (text: string) => Promise<void>;
+    /** Continues as another test user. Not set if the runner knows no other users. */
+    switchUser?: (name: string) => Promise<void>;
 }
 
 export type StepCategory = "navigation" | "fields" | "record" | "buttons" | "subgrids" | "checks" | "data" | "other";
@@ -46,7 +50,7 @@ export type StepCategory = "navigation" | "fields" | "record" | "buttons" | "sub
  *
  * - `{name}` takes one word or a quoted text, `{name+}` takes as few words as possible, `{name*}` takes the rest of the sentence,
  *   `{name!}` only takes quoted text and `{name#}` takes a number
- * - `(a|b)` are alternatives, `[optional ]` is optional, `~` allows an optional article (the, a, el, la, un, una, ...)
+ * - `(a|b)` are alternatives, `[optional ]` is optional, a backslash takes the next character literally, `~` allows an optional article (the, a, el, la, un, una, ...)
  *
  * @example "(open|go to) ~tab {tab+}"
  */
@@ -66,6 +70,8 @@ export interface StepDefinition {
     needsTable?: boolean;
     /** Slots which hold a name instead of a value, e.g. the name of a variable to remember. Variables are not replaced in them. */
     rawArgs?: Array<string>;
+    /** Slot which holds another sentence, a check. It is passed on as it was written, for context.runCheck. */
+    conditionArg?: string;
     run: (context: StepContext, args: Record<string, StepArg>) => Promise<void>;
 }
 

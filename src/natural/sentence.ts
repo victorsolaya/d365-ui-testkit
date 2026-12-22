@@ -106,6 +106,7 @@ export const compilePattern = (template: string): RegExp => {
 
             i = end;
         }
+        else if (char === "\\") { source += escapeRegex(template[++i]); }
         else if (char === "[") { source += "(?:"; }
         else if (char === "]") { source += ")?"; }
         else if (char === "(") { source += "(?:"; }
@@ -122,6 +123,8 @@ export const compilePattern = (template: string): RegExp => {
 
 export interface RawArg {
     text: string;
+    /** The text as it was written, including quotes */
+    source: string;
     quoted: boolean;
     items: Array<string>;
     isVariable: boolean;
@@ -150,16 +153,23 @@ export const matchSentence = (sentence: Sentence, pattern: RegExp): Record<strin
         const slice = sentence.tokenized.slice(range[0], range[1]).trim();
         const single = singleToken.exec(slice);
 
+        const source = slice.replace(anyToken, (_, index: string) => {
+            const { text, isVariable } = sentence.values[Number(index)];
+
+            return isVariable ? text : text.includes("\"") ? `“${text}”` : `"${text}"`;
+        });
+
         if (single) {
             const value = sentence.values[Number(single[1])];
 
-            args[name] = { text: value.text, quoted: !value.isVariable, items: [value.text], isVariable: value.isVariable };
+            args[name] = { text: value.text, source, quoted: !value.isVariable, items: [value.text], isVariable: value.isVariable };
         }
         else {
             const items = Array.from(slice.matchAll(anyToken), m => sentence.values[Number(m[1])].text);
 
             args[name] = {
                 text: slice.replace(anyToken, (_, index: string) => sentence.values[Number(index)].text),
+                source,
                 quoted: false,
                 items,
                 isVariable: false

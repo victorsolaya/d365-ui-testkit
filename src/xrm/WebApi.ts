@@ -18,7 +18,7 @@ export class WebApi extends XrmModule {
 
             return await this._page.evaluate(async ([entityLogicalName, data]) => {
                 const xrm = window.oss_FindXrm();
-                const result = await xrm.WebApi.createRecord(entityLogicalName, data);
+                const result = await window.oss_Await(xrm.WebApi.createRecord(entityLogicalName, data));
 
                 return { entityType: result.entityType, id: result.id } as Xrm.CreateResponse;
             }, [entityLogicalName, data] as [string, any]);
@@ -43,7 +43,7 @@ export class WebApi extends XrmModule {
             return await this._page.evaluate(([entityLogicalName, id, options]) => {
                 const xrm = window.oss_FindXrm();
 
-                return xrm.WebApi.retrieveRecord(entityLogicalName, id, options);
+                return window.oss_Await(xrm.WebApi.retrieveRecord(entityLogicalName, id, options));
             }, [entityLogicalName, id, options] as [string, string, string | undefined]);
         }
         catch (e) {
@@ -66,7 +66,7 @@ export class WebApi extends XrmModule {
             return await this._page.evaluate(([entityLogicalName, options, maxPageSize]) => {
                 const xrm = window.oss_FindXrm();
 
-                return xrm.WebApi.retrieveMultipleRecords(entityLogicalName, options, maxPageSize);
+                return window.oss_Await(xrm.WebApi.retrieveMultipleRecords(entityLogicalName, options, maxPageSize));
             }, [entityLogicalName, options, maxPageSize] as [string, string | undefined, number | undefined]);
         }
         catch (e) {
@@ -89,7 +89,7 @@ export class WebApi extends XrmModule {
             return await this._page.evaluate(([entityLogicalName, id, data]) => {
                 const xrm = window.oss_FindXrm();
 
-                return xrm.WebApi.updateRecord(entityLogicalName, id, data);
+                return window.oss_Await(xrm.WebApi.updateRecord(entityLogicalName, id, data));
             }, [entityLogicalName, id, data] as [string, string, any]);
         }
         catch (e) {
@@ -111,7 +111,7 @@ export class WebApi extends XrmModule {
             return await this._page.evaluate(([entityLogicalName, id]) => {
                 const xrm = window.oss_FindXrm();
 
-                return xrm.WebApi.deleteRecord(entityLogicalName, id);
+                return window.oss_Await(xrm.WebApi.deleteRecord(entityLogicalName, id));
             }, [entityLogicalName, id] as [string, string]);
         }
         catch (e) {

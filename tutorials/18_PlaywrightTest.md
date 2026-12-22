@@ -124,8 +124,8 @@ const session = ".auth/d365.json";
 
 export default defineConfig<{ d365: D365Options }>({
     testDir: "./tests",
-    // A scenario may take a while
-    timeout: 120_000,
+    // Loading an app takes up to a minute, every save some seconds
+    timeout: 300_000,
     // Scenarios share one test user
     workers: 1,
     retries: process.env.CI ? 1 : 0,

@@ -6,7 +6,7 @@ The module is called `SubGrid`, with a capital G: `xrmTest.SubGrid`.
 
 ## Get the record count
 
-Gets the number of records of the subgrid. If there is no such subgrid, it returns `undefined`.
+Gets the number of records of the subgrid. Its tab is opened if needed, as D365 does not load the records before. If there is no such subgrid, it returns `undefined`.
 
 ```ts
 const count = await xrmTest.SubGrid.getRecordCount("Contacts");

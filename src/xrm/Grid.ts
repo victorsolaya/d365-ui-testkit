@@ -1,8 +1,15 @@
 import type * as playwright from "playwright";
-import { XrmModule } from "./Global";
+import { EnsureXrmGetter, XrmModule } from "./Global";
 import { D365Selectors } from "../domain/D365Selectors";
-import { formatSelector } from "../domain/SharedLogic";
+import { formatSelector, sleep } from "../domain/SharedLogic";
 import { RethrownError } from "../utils/RethrownError";
+
+export interface GridContent {
+    /** Logical names and labels of the columns. Only the ones which fit on screen are rendered. */
+    columns: Array<{ name: string; label: string }>;
+    /** Texts of the cells by the logical name of the column. Only the rows which fit on screen are rendered. */
+    rows: Array<{ id: string; cells: Record<string, string> }>;
+}
 
 /**
  * Module for interacting with D365 Grids / Entity Lists
@@ -75,6 +82,108 @@ export class Grid extends XrmModule {
         }
         catch (e) {
             throw new RethrownError(`Error when selecting record ${recordNumber} of the grid`, e);
+        }
+    };
+
+    /**
+     * Reads the grid as it is shown
+     */
+    getContent = async (): Promise<GridContent> => {
+        return this._page.evaluate(() => {
+            const text = (e: Element) => (e as HTMLElement).innerText.replace(/[\uE000-\uF8FF]/g, "").replace(/\s+/g, " ").trim();
+            const all = (parent: ParentNode, selector: string) => Array.from(parent.querySelectorAll(selector)).filter(e => e.getAttribute("col-id") !== "__row_status");
+
+            return {
+                columns: all(document, "div[role='columnheader'][col-id]").map(e => ({ name: e.getAttribute("col-id")!, label: text(e) })),
+                rows: all(document, "div.ag-center-cols-container div[role='row'][row-index]")
+                    // The order in the DOM is not the one on screen
+                    .sort((a, b) => Number(a.getAttribute("row-index")) - Number(b.getAttribute("row-index")))
+                    .map(row => ({ id: row.getAttribute("row-id") ?? "", cells: Object.fromEntries(all(row, "[role='gridcell'][col-id]").map(c => [c.getAttribute("col-id")!, text(c)])) }))
+            };
+        });
+    };
+
+    /**
+     * Gets the logical name of the table whose list is open
+     *
+     * @returns undefined if the current page is no list
+     */
+    getEntityName = async (): Promise<string | undefined> => {
+        await EnsureXrmGetter(this._page);
+
+        return this._page.evaluate(() => {
+            const input = (window.oss_FindXrm().Utility as any).getPageContext()?.input;
+
+            return input?.pageType === "entitylist" ? input.entityName as string : undefined;
+        });
+    };
+
+    /**
+     * Searches the list by keyword, just like typing into the search box above it
+     *
+     * @param text What to search for. An empty text shows all records again.
+     */
+    search = async (text: string): Promise<void> => {
+        try {
+            const input = this._page.locator("#SearchBoxWithTypeAhead-input, input[id*='quickFind_text']").first();
+            const rows = async () => (await this.getContent()).rows.map(r => r.id).join();
+
+            await input.waitFor({ timeout: Math.min(this.xrmUiTest.settings.timeout, 10_000) }).catch(() => {
+                throw new Error("The list has no search box. Is a list open?");
+            });
+
+            const before = await rows();
+
+            await input.fill(text);
+            await input.press("Enter");
+            await this.xrmUiTest.waitForIdleness();
+
+            // The list keeps its old rows for a moment. If the result is the same as before, there is nothing to notice.
+            for (const deadline = Date.now() + 5000; Date.now() < deadline && await rows() === before;) {
+                await sleep(200);
+            }
+
+            await this.xrmUiTest.waitForIdleness();
+        }
+        catch (e) {
+            throw new RethrownError(`Error when searching the list for '${text}'`, e);
+        }
+    };
+
+    /**
+     * Sorts the list by a column, using the menu of its header
+     *
+     * @param column Logical name of the column, see getContent
+     */
+    sortBy = async (column: string, direction: "ascending" | "descending" = "ascending"): Promise<void> => {
+        try {
+            const header = this._page.locator(`div[role='columnheader'][col-id='${column}']`).first();
+
+            if (await header.getAttribute("aria-sort") !== direction) {
+                await header.locator("[data-testid='columnHeader']").first().click();
+                // The labels depend on the type of the column and on the language, the order does not: ascending comes first
+                await this._page.locator("[role='menuitemradio']").filter({ visible: true }).nth(direction === "ascending" ? 0 : 1).click();
+                await this._page.locator(`div[role='columnheader'][col-id='${column}'][aria-sort='${direction}']`).first().waitFor({ timeout: 10_000 });
+            }
+
+            await this.xrmUiTest.waitForIdleness();
+        }
+        catch (e) {
+            throw new RethrownError(`Error when sorting the list by '${column}'`, e);
+        }
+    };
+
+    /**
+     * Selects all records of the list with the check box in its header
+     */
+    selectAll = async (): Promise<void> => {
+        try {
+            // The check box itself is hidden and drawn by an overlay, so click the cell it is in
+            await this._page.locator("div[role='columnheader']:has(input[type='checkbox'])").first().click({ timeout: 10_000 });
+            await this.xrmUiTest.waitForIdleness();
+        }
+        catch (e) {
+            throw new RethrownError("Error when selecting all records of the list", e);
         }
     };
 

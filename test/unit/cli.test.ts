@@ -64,7 +64,7 @@ describe("d365-test command line", () => {
         expect(json.en.find(s => s.id === "record.save")?.examples).toContain("Save");
         expect(markdown.out).toContain("# Step catalog");
         // The documentation is generated from the steps, "npm run docs:steps" brings it up to date
-        expect(await readFile(path.join(root, "tutorials", "16_StepCatalog.md"), "utf8")).toBe(`${markdown.out}\n`);
+        expect((await readFile(path.join(root, "tutorials", "16_StepCatalog.md"), "utf8")).replaceAll("\r\n", "\n")).toBe(`${markdown.out}\n`);
         expect((await run("steps", "--search", "zzzz")).out).toContain("No step matches");
     });
 

@@ -23,6 +23,8 @@ export const D365Selectors = {
         submit: "#idSIButton9, button[data-testid='primaryButton'], input[type='submit']",
         /** "Use another account" tile of the account picker */
         otherAccountTile: "#otherTile, #otherTileText",
+        /** "Work or school account" tile, shown if the email belongs to a personal account as well */
+        workAccountTile: "#aadTile",
         /** Link for choosing a different MFA method when a push notification is the default */
         mfaOtherWay: "#signInAnotherWay",
         /** MFA method tile for entering a code of an authenticator app */
@@ -33,12 +35,18 @@ export const D365Selectors = {
     PopUp: {
         cancel: "#cancelButton, button[data-id='cancelButton']",
         confirm: "#confirmButton, button[data-id='confirmButton']",
-        ok: "#okButton, button[data-id='okButton'], button[data-id*='ok_id']",
-        /** Any open UCI dialog */
-        container: "div[role='dialog'], div[role='alertdialog'], section[role='dialog']",
+        ok: "#okButton, button[data-id='okButton'], button[data-id*='ok_id'], button[data-id='errorOkButton']",
+        /** Any open UCI dialog. Quick create forms and hints on new features ("Check out the new org chart") have the role as well, but are none. */
+        container: ":is(div[role='dialog'], div[role='alertdialog'], section[role='dialog']):not(.ms-TeachingBubble-content, [data-id*='quickCreateRoot'], :has([data-id*='quickCreateRoot']))",
         /** Text of a confirm / alert dialog */
-        text: "[data-id='dialogMessageText'], #dialogMessageText, [id^='dialogMessageText']",
+        text: "[data-id='dialogMessageText'], #dialogMessageText, [id^='dialogMessageText'], [data-id*='errorDialog_subtitle']",
         title: "[data-id='dialogTitleText'], #dialogTitleText, [id^='dialogTitleText']"
+    },
+    /** Dialog which reports errors of plugins and the like, e.g. "Business Process Error" */
+    ErrorDialog: {
+        container: "[data-id='errorDialogdialog']",
+        text: "[data-id*='errorDialog_subtitle']",
+        ok: "button[data-id='errorOkButton']"
     },
     DuplicateDetection: {
         ignore: "button[data-id*='ignore_save']",
@@ -50,10 +58,11 @@ export const D365Selectors = {
     },
     QuickCreate: {
         root: "section[data-id*='quickCreateRoot']",
-        /** Notification which is shown once a quick create record has been saved. Its id contains the id of the new record */
-        savedNotification: "div[id^=quickcreate_]"
+        cancel: "button[data-id='quickCreateCancelBtn']"
     },
     CommandBar: {
+        /** Command bar of the header, which is there on every page. It has a "New" button of its own. */
+        global: "[data-lp-id^='commandbar-Global']",
         /** More commands ("...") button of a command bar */
         overflowButton: "button[data-id*='OverflowButton']",
         /** Fly out which contains the commands that did not fit into the command bar */

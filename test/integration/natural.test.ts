@@ -241,6 +241,38 @@ app: Sales Hub
         expect((await runner.runFeature(feature, { name: "thr" })).scenarios.map(s => s.name)).toEqual(["Three"]);
     });
 
+    test("returns to the app of the feature after a scenario switched to another one", async () => {
+        const result = await run(session, `
+---
+app: Sales Hub
+---
+# Apps
+## Switches
+- Open the app "Customer Service Hub"
+## Stays
+- Wait 1 ms
+`);
+
+        expect(failures(result)).toEqual([]);
+        expect(await session.xrmTest.page.locator("#app-name").textContent()).toBe("Sales Hub");
+    });
+
+    test("only closes the overflow menu if it was opened for looking up a button", async () => {
+        const { page } = session.xrmTest;
+
+        await session.xrmTest.Navigation.openRecordByName("account", "Contoso");
+        await page.evaluate(() => {
+            (window as any).escapes = 0;
+            document.addEventListener("keydown", e => { (window as any).escapes += e.key === "Escape" ? 1 : 0; });
+        });
+
+        await session.xrmTest.runSteps("The button \"Deactivate\" is visible");
+        expect(await page.evaluate(() => (window as any).escapes as number)).toBe(0);
+
+        await session.xrmTest.runSteps("The button \"Assign\" is visible");
+        expect(await page.locator("#__flyoutRootNode").isVisible()).toBe(false);
+    });
+
     test("runs steps straight from code", async () => {
         await session.xrmTest.runSteps(`
             Create a new contact
@@ -261,6 +293,42 @@ app: Sales Hub
         expect((error as Error).message).toBe("Step failed: Full Name is \"Somebody else\"\nExpected \"Full Name\" to be \"Somebody else\", but it is \"Ada Lovelace\"");
 
         await session.xrmTest.Form.noSubmit();
+    });
+
+    test("understands labels of the other languages of the organization", async () => {
+        // The user has D365 in English
+        const result = await run(session, `
+# Cuentas
+
+## Etiquetas en español
+- Crear una nueva cuenta
+- Guardar falla con "Nombre de cuenta"
+- Rellenar el formulario:
+  - Nombre de cuenta: Contoso {{aleatorio}}
+  - Tipo de relación: Cliente
+  - Etiquetas de sector: Comercio, Finanzas
+- Método de envío tiene las opciones "Aéreo", "DHL"
+- Método de envío no tiene la opción "Socio"
+- Pulsar el botón "Guardar"
+- El registro está guardado
+- Tipo de relación es "Cliente"
+- Etiquetas de sector es "Finanzas", "Comercio"
+- El subgrid Oportunidades tiene 0 registros
+- El botón "Desactivar" es visible
+- El botón "Eliminar" es visible
+- Abrir la pestaña DETAILS_TAB
+
+## La etiqueta del usuario gana
+- Create a new account
+- Set Relationship Type to Customer
+- Relationship Type is "Cliente"
+
+## Tab
+- Create a new account
+- Open the tab Resumen
+`);
+
+        expect(failures(result)).toEqual([expect.stringContaining("Available tabs: \"Summary\" (SUMMARY_TAB)")]);
     });
 
     test("tells that no form is open when a step needs one", async () => {

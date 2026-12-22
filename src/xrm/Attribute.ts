@@ -1,4 +1,5 @@
 import { RethrownError } from "../utils/RethrownError";
+import { foldText } from "../utils/Text";
 import { EnsureXrmGetter, XrmModule } from "./Global";
 
 /**
@@ -179,6 +180,72 @@ export class Attribute extends XrmModule {
     };
 
     /**
+     * Types into a lookup and reads which records it offers. Unlike setLookupByName this respects the filters of the lookup.
+     * The results stay open, press Escape for closing them.
+     *
+     * @param attributeName Name of the lookup attribute. The lookup has to be visible and empty.
+     * @param text What to type
+     * @returns Names of the records
+     */
+    searchLookup = async (attributeName: string, text: string): Promise<Array<string>> => {
+        try {
+            const input = this._page.locator(`input[data-id*='LookupResultsDropdown_${attributeName}_textInputBox']`).first();
+            const read = () => this._page.locator(`li[data-id*='LookupResultsDropdown_${attributeName}_resultsContainer']`).filter({ visible: true })
+                .evaluateAll(items => items.map(e => (e as HTMLElement).innerText.trim().split("\n")[0].trim()));
+
+            await input.waitFor({ timeout: Math.min(this.xrmUiTest.settings.timeout, 10_000) }).catch(() => {
+                throw new Error("The lookup can't be typed into. Is its tab open, and is it editable and empty?");
+            });
+
+            await input.click();
+            await input.fill(text);
+            // Opening the lookup shows the recent records, they have to be gone before the results count
+            await this._page.waitForTimeout(Math.min(1500, this.xrmUiTest.settings.settleTime));
+            await this.xrmUiTest.waitForIdleness();
+
+            let results = await read();
+
+            for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
+                await this._page.waitForTimeout(300);
+
+                const next = await read();
+
+                if (next.length && next.join("\n") === results.join("\n")) {
+                    break;
+                }
+
+                results = next;
+            }
+
+            return results;
+        }
+        catch (e) {
+            throw new RethrownError(`Error when searching '${text}' in lookup '${attributeName}'`, e);
+        }
+    };
+
+    /**
+     * Fills a lookup like a user: types a text and picks one of the records which are offered
+     *
+     * @example await xrmTest.Attribute.pickFromLookup("primarycontactid", "Jane", "Jane Doe");
+     */
+    pickFromLookup = async (attributeName: string, text: string, recordName: string): Promise<void> => {
+        await this.setValue(attributeName, null);
+
+        const results = await this.searchLookup(attributeName, text);
+        const index = results.findIndex(r => foldText(r) === foldText(recordName));
+
+        if (index < 0) {
+            await this._page.keyboard.press("Escape");
+            throw new Error(`Lookup '${attributeName}' does not offer '${recordName}' when searching for '${text}'. It offers: ${results.map(r => `'${r}'`).join(", ") || "nothing"}`);
+        }
+
+        await this._page.locator(`li[data-id*='LookupResultsDropdown_${attributeName}_resultsContainer']`).filter({ visible: true }).nth(index).click();
+        await this._page.waitForTimeout(this.xrmUiTest.settings.settleTime > 500 ? 500 : this.xrmUiTest.settings.settleTime);
+        await this.xrmUiTest.waitForIdleness();
+    };
+
+    /**
      * Sets a lookup attribute by searching the record with the specified name, just like a user would do it.
      *
      * @param attributeName Name of the lookup attribute
@@ -226,12 +293,12 @@ export class Attribute extends XrmModule {
                 const matches: Array<Xrm.LookupValue> = [];
 
                 for (const type of entityTypes) {
-                    const metadata: any = await xrm.Utility.getEntityMetadata(type, []);
+                    const metadata: any = await window.oss_Await(xrm.Utility.getEntityMetadata(type, []));
                     const primaryName = metadata.PrimaryNameAttribute;
                     const primaryId = metadata.PrimaryIdAttribute;
                     const filter = encodeURIComponent(`${primaryName} eq '${recordName.replace(/'/g, "''")}'`);
 
-                    const result = await xrm.WebApi.retrieveMultipleRecords(type, `?$select=${primaryId},${primaryName}&$filter=${filter}&$top=2`);
+                    const result = await window.oss_Await(xrm.WebApi.retrieveMultipleRecords(type, `?$select=${primaryId},${primaryName}&$filter=${filter}&$top=2`));
 
                     matches.push(...result.entities.map((e: any) => ({ entityType: type, id: e[primaryId], name: e[primaryName] })));
                 }

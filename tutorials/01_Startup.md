@@ -149,7 +149,8 @@ await xrmTest.open(url, {
     userName: process.env.D365_UI_TEST_USERNAME,
     password: process.env.D365_UI_TEST_PASSWORD,
     userNameFieldSelector: "#userName_input",
-    passwordFieldSelector: "#password_input"
+    passwordFieldSelector: "#password_input",
+    trustedLoginHosts: ["adfs.contoso.com"]
 });
 ```
 
@@ -193,6 +194,7 @@ const code = TestUtils.generateOtp(process.env.D365_UI_TEST_MFA_SECRET!);
 | `userName`, `password` | Credentials. Leave them out for a saved session or SSO. |
 | `mfaSecret` | The MFA secret |
 | `userNameFieldSelector`, `passwordFieldSelector` | CSS selectors for custom sign in pages |
+| `trustedLoginHosts` | Hosts which may receive the password and MFA codes, besides the ones of Microsoft and the organization itself. Needed for ADFS, Okta and the like, `*.okta.com` stands for all subdomains. Environment variable: `D365_UI_TEST_TRUSTED_LOGIN_HOSTS`, comma separated |
 | `mfaFieldSelector`, `mfaToggleFieldSelector` | CSS selectors for a non Microsoft MFA provider |
 | `staySignedIn` | Answer "Stay signed in?" with Yes. Default: No. |
 

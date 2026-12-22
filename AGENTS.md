@@ -38,6 +38,7 @@ Browsers: `npx playwright install chromium`, or set `D365_UI_TEST_BROWSER_PATH` 
 
 - Inside `try`/`catch`, write `return await promise`. A bare `return promise` skips the `catch`. ESLint enforces it.
 - Everything which touches `Xrm` runs in the browser through `page.evaluate`. Arguments and results have to be serializable.
+- Wrap every promise of `Xrm` in `window.oss_Await(...)`. Xrm rejects with plain objects, and Playwright only passes on "Object" for them.
 - New steps go into `src/natural/steps.ts` with patterns and examples for **both** languages. Order matters: the first step which matches wins, so specific sentences are registered before generic ones. `test/unit/natural.test.ts` checks that every example is understood by its own step.
 - If a step needs something the simulated UCI can't do yet, extend `fake-uci/fake-xrm.js` and cover it in `test/integration`.
 - Passwords and MFA secrets are only ever read from environment variables. Never add a command line flag, config key or tool argument for them, and never log them.

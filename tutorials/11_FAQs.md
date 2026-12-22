@@ -22,7 +22,7 @@ It prints the labels, logical names, types and options of fields, plus tabs, sec
 
 ## My Dynamics 365 is not in English. Which labels do I use?
 
-The ones which the test user sees. Sentences are English or Spanish (and can be mixed), but names of fields, tabs and buttons are matched as they are shown in the language of the user. Logical names (`name`, `creditlimit`) work in every language.
+Any language which is installed in the environment works for tables, fields and options, no matter which one the test user has. Tabs, sections and custom buttons are matched as the user sees them, or by their schema name. Schema names (`name`, `SUMMARY_TAB`) work in every language. See "Labels and languages" in [15_NaturalLanguage.md](./15_NaturalLanguage.md).
 
 ## How do I create test data?
 

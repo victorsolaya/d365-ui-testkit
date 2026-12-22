@@ -64,8 +64,8 @@ export class Button extends XrmModule {
         if (identifier.byLabel) {
             const label = cssEscapeValue(identifier.byLabel);
 
-            // Labels of some buttons are followed by their keyboard shortcut, e.g. "Save (CTRL+S)"
-            return `button[aria-label='${label}'], button[aria-label^='${label} ('], button[title='${label}']`;
+            // Labels may be followed by a keyboard shortcut and by a tooltip on a new line, e.g. "Save (CTRL+S)\n\nSave this Account."
+            return `button[aria-label='${label}'], button[aria-label^='${label} ('], button[aria-label^='${label}\\a '], button[title='${label}']`;
         }
 
         if (identifier.custom) {
@@ -77,9 +77,11 @@ export class Button extends XrmModule {
 
     private findButton = async (identifier: ButtonIdentifier, openMoreCommands: boolean): Promise<playwright.Locator | undefined> => {
         const selector = this.buildSelector(identifier);
-        const candidates = this._page.locator(selector);
+        const all = this._page.locator(selector);
+        // The header has a "New" button on every page, the one of the form or list comes first
+        const own = all.and(this._page.locator(`:not(${D365Selectors.CommandBar.global} *)`));
 
-        const firstVisible = async () => {
+        const firstVisible = async (candidates = own) => {
             const count = await candidates.count();
 
             for (let i = 0; i < count; i++) {
@@ -106,10 +108,10 @@ export class Button extends XrmModule {
                 await this._page.keyboard.press("Escape");
             }
 
-            return overflowButton;
+            return overflowButton ?? firstVisible(all);
         }
 
-        return undefined;
+        return firstVisible(all);
     };
 
     /**
@@ -152,14 +154,15 @@ export class Button extends XrmModule {
     /**
      * Lists the labels of all buttons which are currently visible. Useful for finding out how a button is called.
      *
-     * @returns Labels and data-ids of the visible buttons of all command bars on the page
+     * @returns Labels and data-ids of the visible buttons of all command bars on the page. isGlobal tells the ones of the header.
      */
-    list = async (): Promise<Array<{ label: string; dataId: string }>> => {
-        return this._page.evaluate(() => {
+    list = async (): Promise<Array<{ label: string; dataId: string; isGlobal: boolean }>> => {
+        return this._page.evaluate((global) => {
             return Array.from(document.querySelectorAll<HTMLElement>("ul[data-lp-id*='commandbar'] button, [data-id='CommandBar'] button, ul[role='menubar'] button, ul[data-id*='OverflowFlyout'] button, #__flyoutRootNode button"))
                 .filter(b => b.offsetParent !== null)
-                .map(b => ({ label: (b.getAttribute("aria-label") ?? b.textContent ?? "").trim(), dataId: b.getAttribute("data-id") ?? "" }))
+                // The tooltip follows the label on a new line
+                .map(b => ({ label: (b.getAttribute("aria-label") ?? b.textContent ?? "").trim().split("\n")[0].trim(), dataId: b.getAttribute("data-id") ?? "", isGlobal: !!b.closest(global) }))
                 .filter(b => b.label || b.dataId);
-        });
+        }, D365Selectors.CommandBar.global);
     };
 }

@@ -176,7 +176,7 @@ Every name in a sentence is the **label as the user sees it**, or the logical na
 | Section | Label or name | Add the tab if several sections have the same label: `The section Billing of tab Details is visible` |
 | Subgrid | Label or control name | `Open the first record of Contacts` |
 | Button | Label of a command bar button, also inside the "more commands" menu, or its data-id | A shortcut in the label, like `Save (CTRL+S)`, is ignored. |
-| Table | Logical name, display name or plural name | `account`, `Account` and `Accounts` work. Display names are in the language of the user. |
+| Table | Logical name, display name or plural name | `account`, `Account` and `Accounts` work. Display names work in all languages of the environment. |
 | App | Name, unique name or id | |
 | Record | By its primary name (has to be unique), by id, or as a remembered `{{variable}}` | |
 
@@ -413,7 +413,89 @@ app: Centro de ventas
 - Eliminar {{cliente}} por API
 ```
 
-Labels are the labels of the Dynamics 365 language of the user. An environment in English has `Account Name` even if the scenario is written in Spanish, so write `Nombre de cuenta` only if the user sees it that way, or use logical names (`name`), which work in every language.
+### Labels and languages
+
+The language of the scenario, of the user and of the environment don't have to be the same. A scenario with Spanish labels also runs for a user who has D365 in English, as long as both languages are installed in the environment.
+
+| What | Names which work |
+| --- | --- |
+| Tables, fields, options | Logical name, or label in any language of the environment |
+| Subgrids | Schema name, label in the language of the user, or name of the listed table in any language if there is only one such subgrid |
+| Buttons | Label in the language of the user, `data-id`, or its last part (`Deactivate`). Save, save & close, new, delete, activate, deactivate, assign and refresh also work in English and Spanish. |
+| Tabs, sections | Schema name (`SUMMARY_TAB`), or label in the language of the user. D365 does not offer other languages for these. |
+| Texts of dialogs and messages | Language of the user |
+
+Schema names work in every language and survive relabeling. `npx d365-test describe account` lists them next to the labels.
+
+If a label exists in several languages with different meanings, the language of the user wins.
+
+## Scenario outlines
+
+One scenario, several sets of values: write the values as `<placeholders>` and list them below a heading "Examples". Every row is a run of its own, with its own result in the reports.
+
+```markdown
+## Scenario Outline: Credit limit of a <type>
+- Create a new account
+- Set Relationship Type to "<type>"
+- Open the Details tab
+- Credit Limit is <state>
+
+### Examples
+| type | state |
+| --- | --- |
+| Customer | optional |
+| Preferred Customer | required |
+```
+
+In Spanish: `## Esquema del escenario: ...` and `### Ejemplos`.
+
+## Waiting for flows, workflows and asynchronous plug-ins
+
+Checks wait for a few seconds. For everything which happens later in the background, put "Wait until" in front of a check:
+
+```markdown
+- Wait until Status is "Approved" (up to 2 minutes)
+- Wait until the subgrid Tasks has 1 record
+```
+
+Between the attempts, the form or list is loaded again. A form with unsaved changes is not, so save first. Without a time, one minute is the limit.
+
+## Several users
+
+Sign in once per test user, which saves their session next to the default one:
+
+```bash
+npx d365-test login
+npx d365-test login --as "Sales Manager"
+```
+
+Then switch in the middle of a scenario. Everyone stays on the page where they were:
+
+```markdown
+## A discount needs an approval
+- Open the account {{customer}}
+- Set Description to "Please approve"
+- Save
+- As "Sales Manager"
+- Open the account {{customer}}
+- Click the button "Approve"
+```
+
+Every scenario starts as the default user. If the files are somewhere else, name them in `users` of `d365-test.config.json`, or in `use.d365.users` for Playwright Test. They grant access as these users, so keep them out of git like the default one.
+With `--fake`, the app is only loaded again: the simulated environment has a single user who may do everything.
+
+## Controls with their own markup
+
+Setting a field sets its column, which updates most PCF controls as well. For the others, tell the sentences how the control is used:
+
+```ts
+import { defineControl } from "d365-ui-testkit";
+
+defineControl("new_rating", {
+    set: (control, value) => control.getByRole("radio", { name: value }).click(),
+    get: control => control.locator("[aria-checked='true']").getAttribute("aria-label")
+});
+```
 
 ## Your own sentences
 

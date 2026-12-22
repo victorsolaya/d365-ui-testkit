@@ -1,9 +1,11 @@
 import * as path from "node:path";
 import { expect, test as base } from "@playwright/test";
+import { createUserSwitch } from "../cli/config";
 import type { TestSettings } from "../domain/TestSettings";
 import { defaultRegistry } from "../natural/defaults";
 import { NaturalRunner } from "../natural/runner";
 import { findScenarioFilesSync, loadFeatureSync, parseSteps, ScenarioProblem, validateFeature } from "../natural/scenario";
+import { isGuid, normalizeGuid } from "../utils/Text";
 import { XrmUiTest } from "../xrm/XrmUITest";
 
 /**
@@ -20,6 +22,10 @@ export interface D365Options {
     password?: string;
     /** TOTP secret of the user, if MFA is enforced. Default: D365_UI_TEST_MFA_SECRET */
     mfaSecret?: string;
+    /** Hosts besides the ones of Microsoft which may receive the password, e.g. ["adfs.contoso.com"]. Default: D365_UI_TEST_TRUSTED_LOGIN_HOSTS (comma separated) */
+    trustedLoginHosts?: Array<string>;
+    /** Saved sessions of further test users for the step "As Salesperson", as user: file. Default: .auth/<user>.json, as saved by "d365-test login --as Salesperson" */
+    users?: Record<string, string>;
     /** Timeouts and other behaviour of the testkit */
     settings?: TestSettings;
     /** [5000] How long checks of natural language steps wait for the expected state, in ms */
@@ -79,16 +85,19 @@ export const test = base.extend<D365Fixtures>({
         }
 
         const xrm = XrmUiTest.fromPage(page, d365.settings);
+        const app = d365App ?? d365.app ?? process.env.D365_UI_TEST_APP;
+        // With its id, the app is opened right away. A name can only be looked up once we are signed in.
+        const appId = app && isGuid(app) ? normalizeGuid(app) : undefined;
 
         await xrm.open(url, {
+            appId,
             userName: d365.userName ?? process.env.D365_UI_TEST_USERNAME,
             password: d365.password ?? process.env.D365_UI_TEST_PASSWORD,
-            mfaSecret: d365.mfaSecret ?? process.env.D365_UI_TEST_MFA_SECRET
+            mfaSecret: d365.mfaSecret ?? process.env.D365_UI_TEST_MFA_SECRET,
+            trustedLoginHosts: d365.trustedLoginHosts ?? process.env.D365_UI_TEST_TRUSTED_LOGIN_HOSTS?.split(",")
         });
 
-        const app = d365App ?? d365.app ?? process.env.D365_UI_TEST_APP;
-
-        if (app) {
+        if (app && !appId) {
             await xrm.Navigation.openAppByName(app);
         }
 
@@ -102,6 +111,7 @@ export const test = base.extend<D365Fixtures>({
         await use(new NaturalRunner(xrm, {
             assertTimeout: d365.assertTimeout,
             variables: d365.variables,
+            switchUser: createUserSwitch(xrm, { users: d365.users }),
             artifactsDir: testInfo.outputDir,
             wrapStep: (label, run) => base.step(label, run)
         }));

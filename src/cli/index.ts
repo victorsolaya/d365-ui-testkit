@@ -10,7 +10,7 @@ import { Feature, findScenarioFiles, loadFeature, ScenarioProblem, validateFeatu
 import { startFakeUci } from "../testing/FakeUci";
 import type { BrowserName } from "../xrm/XrmUITest";
 import { catalogAsMarkdown, catalogAsText } from "../natural/catalog";
-import { CONFIG_FILE, D365TestConfig, resolveConfig, ResolvedConfig } from "./config";
+import { CONFIG_FILE, D365TestConfig, resolveConfig, ResolvedConfig, sessionFileOf } from "./config";
 import { formatDescription } from "./describe";
 import { openSession } from "./session";
 
@@ -33,6 +33,7 @@ Commands
   steps                     List all sentences which are understood  (--lang es, --search text, --json, --markdown)
   describe [table]          Show fields, tabs, subgrids and buttons of a form, with the names to use in scenarios
   login                     Sign in by hand once (also with MFA) and save the session for later runs
+                            (--as Salesperson for further test users, see the step "As Salesperson")
   init                      Create a config file and an example scenario in this folder  (--lang es)
   demo                      Run the example scenarios against the simulated environment which ships with this package
   fake                      Serve the simulated environment for trying things out  (--port 4173, --lang es)
@@ -80,6 +81,7 @@ const OPTIONS = {
     junit: { type: "string" },
     "no-junit": { type: "boolean" },
     session: { type: "string" },
+    as: { type: "string" },
     timeout: { type: "string" },
     "assert-timeout": { type: "string" },
     lang: { type: "string" },
@@ -189,6 +191,7 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
             assertTimeout: config.assertTimeout,
             artifactsDir: config.artifactsDir,
             variables: config.variables,
+            switchUser: session.switchUser,
             listener: consoleReporter({ write: io.out }),
             log: message => io.out(`      ${message}`)
         });
@@ -361,21 +364,22 @@ const loginCommand = async (flags: Flags, io: CliIo): Promise<number> => {
     const { XrmUiTest } = await import("../xrm/XrmUITest.js");
     const xrm = new XrmUiTest({ timeout: config.timeout });
     const host = new URL(config.url).host;
+    const file = flags.as ? sessionFileOf(flags.as, config) : config.session;
 
     try {
         const [, , page] = await xrm.launch(config.browser, { headless: false, ...(config.channel ? { channel: config.channel } : {}) });
 
-        io.out(`A browser opens ${config.url}. Sign in as the test user. The session is saved as soon as Dynamics 365 has loaded.`);
+        io.out(`A browser opens ${config.url}. Sign in as ${flags.as ? `the test user "${flags.as}"` : "the test user"}. The session is saved as soon as Dynamics 365 has loaded.`);
         await page.goto(config.url);
         await page.waitForURL(url => url.host === host && /main\.aspx|\/apps/i.test(url.pathname), { timeout: 10 * 60 * 1000 });
         await page.waitForLoadState("networkidle", { timeout: 60_000 }).catch(() => undefined);
-        await xrm.saveSession(config.session);
+        await xrm.saveSession(file);
     }
     finally {
         await xrm.close();
     }
 
-    io.out(`✓ Session saved to ${config.session}. It is used automatically by "d365-test run". Keep this file secret, it grants access as this user.`);
+    io.out(`✓ Session saved to ${file}. ${flags.as ? `Scenarios use it with the step "As ${flags.as}".` : "It is used automatically by \"d365-test run\"."} Keep this file secret, it grants access as this user.`);
     return 0;
 };
 

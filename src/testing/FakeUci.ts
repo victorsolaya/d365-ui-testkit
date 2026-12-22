@@ -51,6 +51,27 @@ export interface FakeUciOptions {
     accountPicker?: boolean;
 
     /**
+     * Whether sign in asks if the email belongs to a work or to a personal account
+     *
+     * @default false
+     */
+    accountTypePrompt?: boolean;
+
+    /**
+     * Whether opening the organization without an app shows the list of apps, where the Xrm client API is not available
+     *
+     * @default false
+     */
+    appSelection?: boolean;
+
+    /**
+     * Whether the start page refuses to open existing records, as the work list of the sales accelerator does
+     *
+     * @default false
+     */
+    workList?: boolean;
+
+    /**
      * Whether to ask "Stay signed in?" after signing in
      *
      * @default true
@@ -163,11 +184,17 @@ export const startFakeUci = async (options: FakeUciOptions = {}): Promise<FakeUc
                 return send(response, 302, "", { Location: `/login?redirect=${encodeURIComponent(`/main.aspx${url.search}`)}` });
             }
 
-            return sendAsset(response, "main.html", { language: options.language ?? "en", latency: options.latency });
+            const appSelection = !!options.appSelection && !url.searchParams.has("appid");
+
+            if (appSelection && url.searchParams.get("pagetype") !== "apps") {
+                return send(response, 302, "", { Location: "/main.aspx?forceUCI=1&pagetype=apps" });
+            }
+
+            return sendAsset(response, "main.html", { language: options.language ?? "en", latency: options.latency, appSelection, workList: options.workList });
         }
 
         if (route === "/login") {
-            return sendAsset(response, "login.html", { accountPicker: !!options.accountPicker });
+            return sendAsset(response, "login.html", { accountPicker: !!options.accountPicker, accountTypePrompt: !!options.accountTypePrompt });
         }
 
         if (route === "/login/verify" && request.method === "POST") {

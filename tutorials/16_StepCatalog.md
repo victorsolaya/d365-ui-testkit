@@ -8,6 +8,17 @@ Most sentences accept several wordings, the examples show the most common ones. 
 
 ## Navigation / Navegación
 
+### users.switch
+
+Continues as another test user, whose session was saved with: npx d365-test login --as Salesperson. Each user keeps the page they were on, so approvals can go back and forth. Every scenario starts as the default user.
+
+*Continúa como otro usuario de prueba, cuya sesión se guardó con: npx d365-test login --as Comercial. Cada usuario conserva la página en la que estaba, así que las aprobaciones pueden ir y volver. Cada escenario empieza con el usuario predeterminado.*
+
+| English | Español |
+| --- | --- |
+| `As Salesperson` | `Como Comercial` |
+| `Continue as "Sales Manager"` | `Continuar como "Jefe de ventas"` |
+
 ### navigation.openApp
 
 Opens a model-driven app by its name, unique name or id.
@@ -37,6 +48,49 @@ Opens a record which was remembered or created before.
 | English | Español |
 | --- | --- |
 | `Open the record {{customer}}` | `Abrir el registro {{cliente}}` |
+
+### navigation.openView
+
+Switches the view of the list, or opens the list of a table with a view.
+
+*Cambia la vista de la lista, o abre la lista de una tabla con una vista.*
+
+| English | Español |
+| --- | --- |
+| `Switch to the view "Active Accounts"` | `Cambiar a la vista "Cuentas activas"` |
+| `Open the view "Active Accounts" of accounts` | `Abrir la vista "Cuentas activas" de cuentas` |
+
+### grid.search
+
+Searches the list by keyword, with the search box above it.
+
+*Busca en la lista por palabra clave, con el cuadro de búsqueda situado encima.*
+
+| English | Español |
+| --- | --- |
+| `Search for "Contoso" in the list` | `Buscar "Contoso" en la lista` |
+
+### grid.sort
+
+Sorts the list by a column.
+
+*Ordena la lista por una columna.*
+
+| English | Español |
+| --- | --- |
+| `Sort the list by Account Name` | `Ordenar la lista por Nombre de cuenta` |
+| `Sort the list by Account Name descending` | `Ordenar la lista por Nombre de cuenta descendente` |
+
+### grid.selectRecords
+
+Selects all or several records of the list, for running a command on them with the next step. Counting starts at 1.
+
+*Selecciona todos o varios registros de la lista, para ejecutar un comando sobre ellos en el paso siguiente. Se empieza a contar en 1.*
+
+| English | Español |
+| --- | --- |
+| `Select records 1, 2 and 3 of the list` | `Seleccionar los registros 1, 2 y 3 de la lista` |
+| `Select all records` | `Seleccionar todos los registros` |
 
 ### grid.openRecord
 
@@ -127,6 +181,16 @@ Sets several fields at once. Needs a table (or a nested list) below it with one 
 
 Needs a table or a nested list below it. / Necesita una tabla o una lista anidada debajo.
 
+### fields.pick
+
+Types into a lookup and picks one of the records which it offers. Unlike setting the field, this respects the filters of the lookup.
+
+*Escribe en un lookup y elige uno de los registros que ofrece. A diferencia de establecer el campo, respeta los filtros del lookup.*
+
+| English | Español |
+| --- | --- |
+| `Search for "Jane" in Primary Contact and select "Jane Doe"` | `Buscar "Jane" en Contacto principal y elegir "Jane Doe"` |
+
 ### fields.clear
 
 Clears the value of a field.
@@ -194,6 +258,30 @@ Activates the record which is open.
 | English | Español |
 | --- | --- |
 | `Activate the record` | `Activar el registro` |
+
+### process.move
+
+Moves the business process flow to the next or previous stage, or finishes it. The record has to be saved.
+
+*Pasa el flujo de proceso de negocio a la fase siguiente o anterior, o lo finaliza. El registro tiene que estar guardado.*
+
+| English | Español |
+| --- | --- |
+| `Move to the next stage` | `Pasar a la siguiente fase` |
+| `Go back to the previous stage` | `Volver a la fase anterior` |
+| `Finish the process` | `Finalizar el proceso` |
+
+### timeline.add
+
+Adds a note, a task or a phone call to the timeline of the record. It is created through the Web API. The record has to be saved.
+
+*Añade una nota, una tarea o una llamada a la escala de tiempo del registro. Se crea mediante la Web API. El registro tiene que estar guardado.*
+
+| English | Español |
+| --- | --- |
+| `Add a note "Called back"` | `Añadir una nota "Llamado de vuelta"` |
+| `Add a task "Send the offer" to the timeline` | `Añadir una tarea "Enviar la oferta" a la escala de tiempo` |
+| `Add a phone call "First contact"` | `Añadir una llamada "Primer contacto"` |
 
 ### record.refresh
 
@@ -295,6 +383,81 @@ Checks whether a dialog is open, and optionally what it says.
 | `The dialog says "Do you want to delete this record?"` | `El diálogo dice "¿Desea eliminar este registro?"` |
 | `A dialog is open` | `Aparece un diálogo` |
 | `No dialog is open` | `No aparece ningún diálogo` |
+
+### checks.notification
+
+Checks whether an error, warning or other notification is shown: above the form, at a field, for the whole app, as a toast, or as the error dialog of a plug-in.
+
+*Comprueba si se muestra un error, una advertencia u otra notificación: sobre el formulario, en un campo, para toda la aplicación, como aviso emergente o como diálogo de error de un plug-in.*
+
+| English | Español |
+| --- | --- |
+| `The notification "Credit limit exceeded" is shown` | `Se muestra la notificación "Límite de crédito superado"` |
+| `An error with the text "refused" is shown` | `Aparece un error con el texto "rechazó"` |
+| `Main Phone shows the error "Invalid number"` | `Teléfono principal muestra el error "Número no válido"` |
+| `No notification is shown` | `No se muestra ninguna notificación` |
+
+### checks.stage
+
+Checks the active stage of the business process flow.
+
+*Comprueba la fase activa del flujo de proceso de negocio.*
+
+| English | Español |
+| --- | --- |
+| `The active stage is "Qualify"` | `La fase activa es "Calificar"` |
+
+### checks.timeline
+
+Checks whether an entry of the timeline contains a text. Only the entries which are loaded count, the latest ones.
+
+*Comprueba si una entrada de la escala de tiempo contiene un texto. Solo cuentan las entradas cargadas, es decir, las más recientes.*
+
+| English | Español |
+| --- | --- |
+| `The timeline contains "Called back"` | `La escala de tiempo contiene "Llamado de vuelta"` |
+
+### checks.lookupOffers
+
+Checks which records a lookup offers, e.g. because it is filtered. The lookup has to be empty.
+
+*Comprueba qué registros ofrece un lookup, p. ej. porque está filtrado. El lookup tiene que estar vacío.*
+
+| English | Español |
+| --- | --- |
+| `The lookup Primary Contact offers "Jane Doe"` | `El lookup Contacto principal ofrece "Jane Doe"` |
+| `The lookup Primary Contact does not offer "Contoso"` | `El lookup Contacto principal no ofrece "Contoso"` |
+
+### checks.cell
+
+Checks the text of a cell in the list, exactly as it is shown. Counting starts at 1.
+
+*Comprueba el texto de una celda de la lista, tal como se muestra. Se empieza a contar en 1.*
+
+| English | Español |
+| --- | --- |
+| `The column Main Phone of row 1 is "555-0100"` | `La columna Teléfono principal de la fila 1 es "555-0100"` |
+
+### checks.listContains
+
+Checks whether the list shows a text in any cell. Only the rows which fit on screen count, so search for the record first in long lists.
+
+*Comprueba si la lista muestra un texto en alguna celda. Solo cuentan las filas que caben en pantalla, así que en listas largas conviene buscar antes el registro.*
+
+| English | Español |
+| --- | --- |
+| `The list contains "Contoso"` | `La lista contiene "Contoso"` |
+| `The list does not contain "Fabrikam"` | `La lista no contiene "Fabrikam"` |
+
+### checks.quickView
+
+Checks the value of a field in a quick view, found by its name or label.
+
+*Comprueba el valor de un campo de una vista rápida, buscada por su nombre o etiqueta.*
+
+| English | Español |
+| --- | --- |
+| `Email of the quick view "Contact Card" is "jane.doe@example.com"` | `Correo electrónico de la vista rápida "Tarjeta de contacto" es "jane.doe@example.com"` |
 
 ### checks.recordSaved
 
@@ -507,6 +670,17 @@ Waits until D365 has finished all pending work.
 | English | Español |
 | --- | --- |
 | `Wait until the form is ready` | `Esperar a que el formulario esté listo` |
+
+### wait.until
+
+Waits until a check holds, e.g. for flows, workflows and asynchronous plug-ins. Any sentence of the category checks can be used. The form or list is loaded again between the attempts, unless the form has unsaved changes. Waits up to one minute if no time is given.
+
+*Espera a que se cumpla una comprobación, p. ej. por flujos, flujos de trabajo y plug-ins asíncronos. Sirve cualquier frase de la categoría de comprobaciones. Entre intentos se vuelve a cargar el formulario o la lista, salvo que el formulario tenga cambios sin guardar. Sin tiempo indicado espera hasta un minuto.*
+
+| English | Español |
+| --- | --- |
+| `Wait until Status is "Approved" (up to 2 minutes)` | `Esperar a que Estado sea "Aprobado" (hasta 2 minutos)` |
+| `Wait until the subgrid Contacts has 2 records` | `Esperar a que la subcuadrícula Contactos tenga 2 registros` |
 
 ## Variables
 

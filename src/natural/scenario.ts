@@ -20,6 +20,8 @@ export interface Scenario {
     steps: Array<ParsedStep>;
     /** Steps which always run after the scenario, even if it failed */
     cleanup: Array<ParsedStep>;
+    /** For scenario outlines: the row of the examples this scenario was made from, by column. Empty if there are no examples. */
+    example?: Record<string, string>;
 }
 
 export interface Feature {
@@ -50,7 +52,10 @@ export const SCENARIO_EXTENSION = ".d365.md";
 
 const BACKGROUND_TITLES = new Set(["background", "antecedentes", "contexto", "preparacion", "setup", "set up", "before each", "before each scenario", "antes de cada escenario", "precondiciones", "preconditions"]);
 const CLEANUP_TITLES = new Set(["cleanup", "clean up", "limpieza", "teardown", "tear down", "after each", "after each scenario", "despues de cada escenario"]);
-const SCENARIO_PREFIX = /^(?:scenario outline|scenario|escenario|test case|test|caso de prueba|caso|prueba|example|ejemplo)\s*[:\-–—]\s*/i;
+const EXAMPLES_TITLES = new Set(["examples", "example", "ejemplos", "ejemplo"]);
+const OUTLINE_PREFIX = /^(?:scenario outline|scenario template|esquema del escenario|esquema de escenario)\s*[:\-–—]/i;
+const PLACEHOLDER = /<([\p{L}\p{N}_][\p{L}\p{N}_ .-]*)>/gu;
+const SCENARIO_PREFIX = /^(?:scenario outline|scenario template|esquema del escenario|esquema de escenario|scenario|escenario|test case|test|caso de prueba|caso|prueba|example|ejemplo)\s*[:\-–—]\s*/i;
 const GHERKIN_LINE = /^\s*(?:given|when|then|and|but|dado|dada|cuando|entonces|y|pero)\s+\S/i;
 const LIST_ITEM = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/;
 const TAG = /(^|\s)(@[\p{L}\p{N}_-]+)/gu;
@@ -86,6 +91,45 @@ const extractTags = (title: string): { title: string; tags: Array<string> } => {
 };
 
 const indentOf = (whitespace: string) => whitespace.replace(/\t/g, "    ").length;
+
+/** Turns a scenario outline into one scenario per row of its examples */
+const expandOutline = (outline: Scenario, examples: Array<ParsedStep>): Array<Scenario> => {
+    const rows = examples.flatMap(({ table }) => {
+        const [header, ...body] = table?.header ? [table.header, ...table.rows] : table?.rows ?? [];
+
+        return body.map(row => Object.fromEntries((header ?? []).map((column, i) => [column, row[i] ?? ""])));
+    });
+
+    // Stays in the file as it is, so that validateFeature can tell what is missing
+    if (!rows.length) {
+        return [{ ...outline, example: {} }];
+    }
+
+    const names = new Set<string>();
+
+    return rows.map(example => {
+        const values = new Map(Object.entries(example).map(([column, value]) => [foldText(column), value]));
+        const fill = (text: string) => text.replace(PLACEHOLDER, (placeholder, column: string) => values.get(foldText(column)) ?? placeholder);
+        const fillSteps = (steps: Array<ParsedStep>) => steps.map(step => ({
+            ...step,
+            text: fill(step.text),
+            ...(step.table ? { table: { ...step.table, rows: step.table.rows.map(row => row.map(fill)) } } : {})
+        }));
+
+        const filled = fill(outline.name);
+        const base = filled === outline.name ? `${filled} (${Object.values(example).join(", ")})` : filled;
+        let name = base;
+
+        // Playwright Test and JUnit need unique names
+        for (let i = 2; names.has(name); i++) {
+            name = `${base} #${i}`;
+        }
+
+        names.add(name);
+
+        return { ...outline, name, example, steps: fillSteps(outline.steps), cleanup: fillSteps(outline.cleanup) };
+    });
+};
 
 /**
  * Parses plain text into steps: one step per line. Lines starting with | are the table of the step above them,
@@ -151,12 +195,14 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
 
     let index = 0;
 
-    // Front matter
-    if (lines[0]?.trim() === "---") {
-        const end = lines.findIndex((line, i) => i > 0 && line.trim() === "---");
+    // Front matter, blank lines above it do no harm
+    const start = lines.findIndex(line => line.trim());
+
+    if (lines[start]?.trim() === "---") {
+        const end = lines.findIndex((line, i) => i > start && line.trim() === "---");
 
         if (end > 0) {
-            for (const line of lines.slice(1, end)) {
+            for (const line of lines.slice(start + 1, end)) {
                 const pair = /^\s*([\p{L}\p{N}_.-]+)\s*:\s*(.*)$/u.exec(line);
 
                 if (pair) {
@@ -174,6 +220,8 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
 
     let target: Array<ParsedStep> | undefined;
     let scenario: Scenario | undefined;
+    // Tables of examples by scenario
+    const outlines = new Map<Scenario, Array<ParsedStep>>();
     let current: (ParsedStep & { indent: number }) | undefined;
     let fence: string | undefined;
     let inComment = false;
@@ -241,11 +289,22 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
                     scenario = { name: title.replace(SCENARIO_PREFIX, "") || `Scenario ${feature.scenarios.length + 1}`, tags, line: lineNumber, steps: [], cleanup: [] };
                     feature.scenarios.push(scenario);
                     target = scenario.steps;
+
+                    if (OUTLINE_PREFIX.test(title)) {
+                        outlines.set(scenario, []);
+                    }
                 }
             }
             else if (scenario) {
                 // Sub headings only group steps, except for the cleanup of a scenario
                 target = CLEANUP_TITLES.has(key) ? scenario.cleanup : scenario.steps;
+
+                if (EXAMPLES_TITLES.has(key)) {
+                    current = { text: title, line: lineNumber, indent: 0 };
+                    // Only the table counts, lists below the heading are read as notes
+                    target = [];
+                    outlines.set(scenario, [...outlines.get(scenario) ?? [], current]);
+                }
             }
 
             continue;
@@ -301,6 +360,7 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
     clean(feature.background);
     clean(feature.cleanup);
     feature.scenarios.forEach(s => { clean(s.steps); clean(s.cleanup); });
+    feature.scenarios = feature.scenarios.flatMap(s => outlines.has(s) ? expandOutline(s, outlines.get(s)!) : [s]);
 
     return feature;
 };
@@ -326,6 +386,10 @@ export const validateFeature = (feature: Feature, registry: StepRegistry, knownV
             problems.push({ file: feature.file, line: scenario.line, scenario: scenario.name, step: "", message: `Scenario "${scenario.name}" has no steps. Steps are list items, e.g. "- Save"`, suggestions: [] });
         }
 
+        if (scenario.example && !Object.keys(scenario.example).length) {
+            problems.push({ file: feature.file, line: scenario.line, scenario: scenario.name, step: "", message: `Scenario outline "${scenario.name}" has no examples. Add a heading "### Examples" with a table below it: the first row names the columns, each further row is one run`, suggestions: [] });
+        }
+
         for (const step of steps) {
             const problem = (message: string, suggestions: Array<string> = []) => problems.push({ file: feature.file, line: step.line, scenario: scenario.name, step: step.text, message, suggestions });
             const match = registry.match(step.text);
@@ -333,6 +397,20 @@ export const validateFeature = (feature: Feature, registry: StepRegistry, knownV
             if (!match) {
                 problem("Step is not understood", registry.suggest(step.text));
                 continue;
+            }
+
+            if (scenario.example) {
+                for (const [placeholder] of [step.text, ...(step.table?.rows.flat() ?? [])].join("\n").matchAll(PLACEHOLDER)) {
+                    problem(`${placeholder} is not a column of the examples`, Object.keys(scenario.example).map(column => `<${column}>`));
+                }
+            }
+
+            if (match.step.conditionArg) {
+                const condition = match.args[match.step.conditionArg].source;
+
+                if (!registry.matchCondition(condition)) {
+                    problem(`"${condition}" is not a check which can be waited for`, registry.suggest(condition));
+                }
             }
 
             if (match.step.needsTable && !step.table?.rows.length) {

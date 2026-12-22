@@ -146,7 +146,21 @@ const waitFor = async (context: StepContext, check: () => Promise<string | undef
     }
 };
 
+/** Without this, a page which is still loading would pass as one which does not show something */
+export const waitForCustomPage = async (context: StepContext): Promise<void> => {
+    try {
+        await context.xrm.page.frameLocator(CANVAS_FRAME).locator("[data-control-name]").filter({ visible: true }).first().waitFor({ timeout: context.xrm.settings.timeout });
+    }
+    catch (e) {
+        throw new Error("No custom page is open, or it did not load in time. Start with: Open the custom page \"Name\"", { cause: e });
+    }
+};
+
 export const expectText = async (context: StepContext, target: WebTarget, text: string, shown: boolean): Promise<void> => {
+    if (target === "custom") {
+        await waitForCustomPage(context);
+    }
+
     const matches = rootOf(context, target).getByText(text).filter({ visible: true });
 
     await waitFor(context, async () => !!await matches.count() === shown ? undefined : `Expected "${text}" ${shown ? "" : "not "}to be shown on the ${NAMES[target]}`);

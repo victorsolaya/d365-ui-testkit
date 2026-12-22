@@ -110,7 +110,8 @@ describe("Test data, accessibility, load time and pictures", () => {
     });
 
     test("finds the tables of a solution", async () => {
-        expect(await session.xrmTest.Metadata.getSolutionTables("SalesDemo")).toEqual(["account"]);
+        expect(await session.xrmTest.Metadata.getSolutionTables("SalesDemo")).toEqual({ tables: ["account"], others: [] });
+        expect(await session.xrmTest.Metadata.getSolutionTables("ScriptsDemo")).toEqual({ tables: ["account"], others: ["script.js"] });
         await expect(session.xrmTest.Metadata.getSolutionTables("Nope")).rejects.toThrow("does not exist");
     });
 });

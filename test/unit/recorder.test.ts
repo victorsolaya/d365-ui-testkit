@@ -23,6 +23,17 @@ test("a new record is saved once, although D365 cleans the form before it sets t
     expect(describeChanges(form("", true, "A"), form("1", false, "A"), { touched })).toEqual(["Save"]);
 });
 
+test("a control may have another name than its column", () => {
+    const renamed = (value: string | null) => {
+        const page = form("1", !!value, value);
+
+        page.form!.attributes[0].controls = ["ct_name", "name"];
+        return page;
+    };
+
+    expect(describeChanges(renamed(null), renamed("A"), { touched: new Set(["ct_name"]) })).toEqual(["Set \"Account Name\" to \"A\""]);
+});
+
 test("effects only count after the user did something", () => {
     expect(describeChanges(form("", false, null), form("", false, null, true))).toEqual([]);
     expect(describeChanges(form("", false, null), form("", true, "A", true), { touched })).toEqual(["Set \"Account Name\" to \"A\"", "\"City\" is locked"]);

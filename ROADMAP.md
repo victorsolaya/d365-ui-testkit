@@ -43,9 +43,10 @@ The beta is feature complete. What is missing for dropping the "beta":
 ## Later: 3.0, the platform around the tests
 
 - [x] **HTML report** with screenshots per step and a Playwright trace, which contains the film of the scenario, for sharing with people who do not open a pipeline.
-- [x] **Test data**: related records which are created through the Web API and removed afterwards, including many-to-many relationships.
+- [ ] Declarative fixtures ("an account with three contacts and an open opportunity") as one sentence.
+- [x] **Test data**: related records which are created through the Web API and removed afterwards, including many-to-many relationships (these are not yet verified against a real environment).
 - [x] **Parallel runs**, each worker with its own browser.
-- [ ] Different test users per worker.
+- [ ] Different test users and isolated test data per worker.
 - [ ] **Authentication without a user interface**: service principal and certificate flows where the scenario allows it, token injection for skipping the sign in pages.
 - [x] **Azure DevOps Test Plans and Xray integration**: results linked to test cases, scenarios generated from the steps of a test case. Not yet verified against a real project.
 - [x] **Power Pages in plain language**: sign in with local accounts, forms, texts, a user per web role. Not yet verified against a real site.
@@ -55,6 +56,7 @@ The beta is feature complete. What is missing for dropping the "beta":
 - [x] **Accessibility and performance checks** as sentences: "The form has no accessibility violations" (axe), "The form loads within 3 seconds".
 - [x] **Visual comparison** of forms and dashboards between releases.
 - [x] **Solution aware test selection**: run only the scenarios which touch the tables changed by a solution, or a list of tables.
+- [ ] Selection by changed forms, and from the files of a pull request.
 - [ ] Dynamics 365 Customer Service, Field Service and Project Operations specifics (schedule board, case resolution, ...), driven by demand.
 
 ## Done

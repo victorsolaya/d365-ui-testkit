@@ -51,6 +51,12 @@ test("runs files in parallel and writes a report with pictures and traces", asyn
 
 test("only runs what a solution or a list of tables touches", async () => {
     expect((await run("--solution", "SalesDemo")).out).toContain("1 scenario(s): 1 passed");
+
+    // Scripts can affect everything
+    const all = await run("--solution", "ScriptsDemo", "--assert-timeout", "300");
+
+    expect(all.out).toContain("so all are run");
+    expect(all.out).toContain("2 scenario(s)");
     expect((await run("--tables", "Accounts")).out).toContain("1 scenario(s): 1 passed");
 
     const none = await run("--tables", "opportunity");

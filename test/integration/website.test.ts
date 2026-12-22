@@ -56,6 +56,12 @@ describe("Websites and custom pages", () => {
 `)).error).toBeUndefined();
     });
 
+    test("a check does not pass because there is no custom page", async () => {
+        const { error } = await run("- Open the list of accounts\n- On the custom page, \"Error\" is not shown");
+
+        expect(error?.message).toContain("No custom page is open");
+    });
+
     test("says what there is if a name is wrong", async () => {
         expect((await run("- Open the custom page \"Overwiew\"")).error?.message).toContain("Overview");
         expect((await run("- Open the custom page \"Overview\"\n- On the custom page, click \"IconButton_Acept1\"")).error?.message).toContain("Did you mean: \"IconButton_Accept1\"");

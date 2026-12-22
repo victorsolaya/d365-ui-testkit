@@ -10,7 +10,7 @@ import { translateSteps } from "./languages";
 import { CountWords, countSentences, filterSentences, stateSentences, StateWords, waitPatterns, webSentences, withConstants } from "./patterns";
 import { FieldReference, parseCount, resolveField, resolveSection, resolveSubgrid, resolveTab } from "./resolver";
 import { StepArg, StepAssertionError, StepContext, StepDefinition } from "./types";
-import { clickOnPage, expectText, expectValue, openWebsite, setOnPage, signInToWebsite, WebTarget } from "./webPages";
+import { clickOnPage, expectText, expectValue, openWebsite, setOnPage, signInToWebsite, waitForCustomPage, WebTarget } from "./webPages";
 import { argFromText, coerceValue, displayValue, isEmptyValue, parseDate, parseNumber, valueMatches } from "./values";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -494,6 +494,7 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
         examples: { en: ["Open the custom page \"Overview\""], es: ["Abrir la página personalizada \"Resumen\""] },
         run: async (context, { name }) => {
             await context.xrm.Navigation.openCustomPage(name.text);
+            await waitForCustomPage(context);
         }
     },
     {

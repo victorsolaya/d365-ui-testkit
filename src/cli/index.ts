@@ -258,25 +258,30 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
         const [session] = sessions;
         const signedIn = workers > 1 && !fake ? await session.xrm.context.storageState({ indexedDB: true }) : undefined;
 
-        for (const opened of await Promise.allSettled(Array.from({ length: workers - 1 }, () => openSession(config, { fake, skipApp: true, signedIn })))) {
-            if (opened.status === "rejected") {
-                throw opened.reason;
-            }
+        const opened = await Promise.allSettled(Array.from({ length: workers - 1 }, () => openSession(config, { fake, skipApp: true, signedIn })));
 
-            sessions.push(opened.value);
+        // Those which did open have to be closed again, even if another one failed
+        sessions.push(...opened.flatMap(o => o.status === "fulfilled" ? o.value : []));
+
+        for (const failed of opened.filter(o => o.status === "rejected")) {
+            throw failed.reason;
         }
 
         let selected: Set<Scenario> | undefined;
 
         if (flags.tables || flags.solution) {
             const { resolveEntity, getSolutionTables } = session.xrm.Metadata;
-            const tables = [
-                ...(await Promise.all((toList(flags.tables) ?? []).map(resolveEntity))).map(e => e.logicalName),
-                ...(flags.solution ? await getSolutionTables(flags.solution) : [])
-            ];
+            const solution = flags.solution ? await getSolutionTables(flags.solution) : { tables: [], others: [] };
+            const tables = [...(await Promise.all((toList(flags.tables) ?? []).map(resolveEntity))).map(e => e.logicalName), ...solution.tables];
 
-            io.out(`Scenarios for the tables: ${tables.join(", ") || "none"}`);
-            selected = await selectByTables(features, tables, session.xrm.Metadata);
+            // A script or plug-in can change the behaviour of any form
+            if (solution.others.length) {
+                io.out(`The solution has ${solution.others.length} component(s) which belong to no table, e.g. "${solution.others[0]}". They can affect any scenario, so all are run.`);
+            }
+            else {
+                io.out(`Scenarios for the tables: ${tables.join(", ") || "none"}`);
+                selected = await selectByTables(features, tables, session.xrm.Metadata);
+            }
         }
 
         const runFeature = async (feature: Feature, { xrm, switchUser, portal } = session) => {

@@ -350,8 +350,9 @@ export class Metadata extends XrmModule {
      * Finds the tables which a solution changes: by itself or through its columns, forms, views and processes
      *
      * @param uniqueName Unique name of the solution
+     * @returns Logical names of the tables, and the components which belong to no table, such as scripts and plug-ins. They can affect any table.
      */
-    getSolutionTables = async (uniqueName: string): Promise<Array<string>> => {
+    getSolutionTables = async (uniqueName: string): Promise<{ tables: Array<string>; others: Array<string> }> => {
         try {
             const solutions = await this.fetchJson(`solutions?$select=solutionid&$filter=uniquename eq '${uniqueName.replace(/'/g, "''")}'`);
 
@@ -361,7 +362,12 @@ export class Metadata extends XrmModule {
 
             const { value } = await this.fetchJson(`msdyn_solutioncomponentsummaries?$select=msdyn_objectid,msdyn_name,msdyn_primaryentityname,msdyn_componenttype&$filter=msdyn_solutionid eq '${solutions.value[0].solutionid as string}'`);
 
-            return [...new Set((value as Array<any>).map(c => (c.msdyn_componenttype === 1 ? c.msdyn_name : c.msdyn_primaryentityname) as string | undefined).filter((n): n is string => !!n).map(n => n.toLowerCase()))].sort();
+            const components = (value as Array<any>).map(c => ({ name: c.msdyn_name as string, table: ((c.msdyn_componenttype === 1 ? c.msdyn_name : c.msdyn_primaryentityname) as string | undefined)?.toLowerCase() }));
+
+            return {
+                tables: [...new Set(components.flatMap(c => c.table || []))].sort(),
+                others: components.filter(c => !c.table).map(c => c.name)
+            };
         }
         catch (e) {
             throw new RethrownError(`Error when reading the solution '${uniqueName}'`, e);

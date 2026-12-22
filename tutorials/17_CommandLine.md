@@ -52,13 +52,12 @@ Selecting scenarios:
 | `--tags a,b` | Scenarios having one of these tags (tags of the file count too). `smoke` and `@smoke` are the same. |
 | `--exclude-tags a,b` | Skips scenarios having one of these tags. |
 | `--name <text>` | Scenarios whose name contains this text, case does not matter. |
-
-`@skip` scenarios are reported as skipped. If a file has scenarios tagged `@only`, only those run in that file.
-
 | `--tables a,b` | Scenarios which use one of these tables, by logical name or label. |
 | `--solution <name>` | Scenarios which use a table that this solution contains, or of which it contains columns, forms, views or processes. The unique name of the solution is needed. |
 
-Scenarios which name no table always run with `--tables` and `--solution`. If none is left, the run succeeds.
+`@skip` scenarios are reported as skipped. If a file has scenarios tagged `@only`, only those run in that file.
+
+`--tables` and `--solution` look at the tables which sentences name, as in "Create a new account". Tables which are only reached through a subgrid or lookup don't count. Scenarios which name no table always run, and if a solution contains scripts, plug-ins or other components without a table, all scenarios run. If none is left, the run succeeds.
 
 While writing, `--watch` keeps the browser open and runs a file again whenever it is saved.
 

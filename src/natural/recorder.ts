@@ -111,7 +111,8 @@ export const describeChanges = (before: PageSnapshot, after: PageSnapshot, { lan
         if (JSON.stringify(previous.value ?? null) !== JSON.stringify(attribute.value ?? null)) {
             const isEmpty = isEmptyValue(attribute.value);
 
-            if (touched.has(attribute.name)) {
+            // Controls can have a name of their own, e.g. if a column is on the form twice
+            if ([attribute.name, ...attribute.controls].some(n => touched.has(n))) {
                 steps.push(isEmpty ? words.clear(name) : words.set(name, valueOf(attribute)));
             }
             // Fields which nobody sees, and what the server fills in while saving, would only be noise

@@ -1165,10 +1165,10 @@
                 return new Response(null, { status: 204 });
             }
             if (resource === "solutions") {
-                return json({ value: /uniquename eq 'SalesDemo'/.test(url.searchParams.get("$filter")) ? [{ solutionid: "50100000-0000-4000-8000-000000000001" }] : [] });
+                return json({ value: ["SalesDemo", "ScriptsDemo"].filter(name => url.searchParams.get("$filter").includes(`'${name}'`)).map(name => ({ solutionid: name })) });
             }
             if (resource === "msdyn_solutioncomponentsummaries") {
-                return json({ value: [{ msdyn_componenttype: 1, msdyn_name: "account" }, { msdyn_componenttype: 60, msdyn_name: "Main form", msdyn_primaryentityname: "account" }, { msdyn_componenttype: 61, msdyn_name: "script.js" }] });
+                return json({ value: [{ msdyn_componenttype: 1, msdyn_name: "account" }, { msdyn_componenttype: 60, msdyn_name: "Main form", msdyn_primaryentityname: "account" }, ...(url.searchParams.get("$filter").includes("ScriptsDemo") ? [{ msdyn_componenttype: 61, msdyn_name: "script.js" }] : [])] });
             }
             return json({ error: { message: `'${resource}' is not supported by the fake UCI` } }, 404);
         });

@@ -377,10 +377,8 @@ export class NaturalRunner {
 
         let failed: StepResult | undefined;
         let screenshot: string | undefined;
-        // Another user has another context, the trace shows the one which the scenario starts with
-        const tracing = this._options.trace && this._options.artifactsDir ? this.xrm.context.tracing : undefined;
-
-        await tracing?.start({ screenshots: true, snapshots: true, title: scenario.name });
+        let tracing: playwright.Tracing | undefined;
+        let trace: string | undefined;
 
         try {
             await this.recover();
@@ -388,6 +386,14 @@ export class NaturalRunner {
             if (this._user) {
                 await this._options.switchUser?.();
                 this._user = undefined;
+            }
+
+            if (this._options.trace && this._options.artifactsDir) {
+                // Every user has a context, the trace shows the one of the default user
+                const { tracing: own } = this.xrm.context;
+
+                await own.start({ screenshots: true, snapshots: true, title: scenario.name });
+                tracing = own;
             }
 
             if (owner.meta.app) {
@@ -400,7 +406,7 @@ export class NaturalRunner {
             }
         }
         catch (e) {
-            failed = { text: `Open app "${owner.meta.app}"`, phase: "background", status: "failed", durationMs: Date.now() - start, error: e instanceof Error ? e : new Error(String(e)) };
+            failed = { text: owner.meta.app ? `Open app "${owner.meta.app}"` : "Prepare the scenario", phase: "background", status: "failed", durationMs: Date.now() - start, error: e instanceof Error ? e : new Error(String(e)) };
             steps.push(failed);
             this._options.listener?.onStepEnd?.(failed);
         }
@@ -431,9 +437,11 @@ export class NaturalRunner {
 
         await this.closeWebsite();
 
-        const trace = tracing && path.join(this._options.artifactsDir!, "traces", `${fileSafe(owner.name)}--${fileSafe(scenario.name)}-${randomUUID().slice(0, 8)}.zip`);
+        if (tracing) {
+            const file = path.join(this._options.artifactsDir!, "traces", `${fileSafe(owner.name)}--${fileSafe(scenario.name)}-${randomUUID().slice(0, 8)}.zip`);
 
-        await tracing?.stop({ path: trace });
+            trace = await tracing.stop({ path: file }).then(() => file, () => undefined);
+        }
 
         const result: ScenarioResult = {
             name: scenario.name,

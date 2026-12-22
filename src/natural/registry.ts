@@ -1,8 +1,9 @@
 import { foldText, similarity } from "../utils/Text";
 import { compilePattern, matchSentence, parseSentence, RawArg } from "./sentence";
-import type { StepCategory, StepDefinition, StepLanguage, StepPattern } from "./types";
+import { isStepLanguage, STEP_LANGUAGES, StepCategory, StepDefinition, StepLanguage, StepPattern } from "./types";
 
 interface CompiledPattern {
+    language: StepLanguage;
     regex: RegExp;
     constants: Record<string, string>;
 }
@@ -21,7 +22,8 @@ export interface StepCatalogEntry {
     needsTable: boolean;
 }
 
-const LANGUAGES: Array<StepLanguage> = ["en", "es"];
+/** These two are tried together, step by step. The others follow one after the other, so that similar languages (es and pt) do not take each other's sentences. */
+const BASE_LANGUAGES: Array<StepLanguage> = ["en", "es"];
 
 const patternText = (pattern: StepPattern) => typeof pattern === "string" ? pattern : pattern.pattern;
 
@@ -53,10 +55,11 @@ export class StepRegistry {
             throw new Error(`A step with id '${step.id}' is already registered`);
         }
 
-        const compiled = LANGUAGES.flatMap(language => (step.patterns[language] ?? []).map(pattern => {
+        const compiled = STEP_LANGUAGES.flatMap(language => (step.patterns[language] ?? []).map(pattern => {
             try {
                 return {
-                    regex: compilePattern(patternText(pattern)),
+                    language,
+                    regex: compilePattern(patternText(pattern), language),
                     constants: typeof pattern === "string" ? {} : pattern.with
                 };
             }
@@ -79,20 +82,26 @@ export class StepRegistry {
 
     /**
      * Finds the step which understands the sentence
+     *
+     * @param language Language of the scenario, its sentences are tried first. Anything which is not a language counts as not given.
      */
-    match(text: string): StepMatch | undefined {
+    match(text: string, language?: string): StepMatch | undefined {
         const sentence = parseSentence(text);
+        const others = STEP_LANGUAGES.filter(l => !BASE_LANGUAGES.includes(l)).map(l => [l]);
+        const own = isStepLanguage(language) && !BASE_LANGUAGES.includes(language) ? [[language]] : [];
 
-        for (const step of this._steps) {
-            for (const pattern of this._compiled.get(step.id)!) {
-                const args = matchSentence(sentence, pattern.regex);
+        for (const languages of [...own, BASE_LANGUAGES, ...others]) {
+            for (const step of this._steps) {
+                for (const pattern of this._compiled.get(step.id)!) {
+                    const args = languages.includes(pattern.language) ? matchSentence(sentence, pattern.regex) : undefined;
 
-                if (args) {
-                    for (const [name, value] of Object.entries(pattern.constants)) {
-                        args[name] = { text: value, source: value, quoted: true, items: [value], isVariable: false };
+                    if (args) {
+                        for (const [name, value] of Object.entries(pattern.constants)) {
+                            args[name] = { text: value, source: value, quoted: true, items: [value], isVariable: false };
+                        }
+
+                        return { step, args };
                     }
-
-                    return { step, args };
                 }
             }
         }
@@ -101,10 +110,15 @@ export class StepRegistry {
     }
 
     /**
+     * Tells whether a step expects a table, so that nested lists below it can be read as its rows
+     */
+    isTableStep = (text: string, language?: string): boolean => !!this.match(text, language)?.step.needsTable;
+
+    /**
      * Finds the check which understands the sentence, for waiting until it holds. Checks which act on the form can't be repeated, so they don't count.
      */
-    matchCondition(text: string): StepMatch | undefined {
-        const match = this.match(text);
+    matchCondition(text: string, language?: string): StepMatch | undefined {
+        const match = this.match(text, language);
 
         return match?.step.category === "checks" && match.step.id !== "record.saveFails" ? match : undefined;
     }
@@ -116,7 +130,7 @@ export class StepRegistry {
         const wanted = foldText(text.replace(/"[^"]*"|\{\{[^}]*\}\}/g, "\"\""));
 
         return this._steps
-            .flatMap(step => LANGUAGES.flatMap(language => step.examples[language] ?? []))
+            .flatMap(step => STEP_LANGUAGES.flatMap(language => step.examples[language] ?? []))
             .map(example => ({ example, score: similarity(wanted, foldText(example.replace(/"[^"]*"|\{\{[^}]*\}\}/g, "\"\""))) }))
             .filter(e => e.score >= 0.4)
             .sort((a, b) => b.score - a.score)
@@ -131,7 +145,7 @@ export class StepRegistry {
         return this._steps.map(step => ({
             id: step.id,
             category: step.category,
-            description: step.description[language],
+            description: step.description[language] ?? step.description.en,
             examples: step.examples[language] ?? [],
             patterns: (step.patterns[language] ?? []).map(patternText),
             needsTable: !!step.needsTable

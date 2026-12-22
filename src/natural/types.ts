@@ -1,6 +1,11 @@
 import type { XrmUiTest } from "../xrm/XrmUITest";
 
-export type StepLanguage = "en" | "es";
+/** Languages with sentences of their own. English and Spanish can be mixed freely, a file in another language should name it in its front matter: "language: de" */
+export const STEP_LANGUAGES = ["en", "es", "de", "fr", "pt"] as const;
+
+export type StepLanguage = typeof STEP_LANGUAGES[number];
+
+export const isStepLanguage = (value: unknown): value is StepLanguage => (STEP_LANGUAGES as ReadonlyArray<unknown>).includes(value);
 
 /**
  * A value which was extracted from a step, e.g. the field name or the value to set
@@ -50,7 +55,7 @@ export type StepCategory = "navigation" | "fields" | "record" | "buttons" | "sub
  *
  * - `{name}` takes one word or a quoted text, `{name+}` takes as few words as possible, `{name*}` takes the rest of the sentence,
  *   `{name!}` only takes quoted text and `{name#}` takes a number
- * - `(a|b)` are alternatives, `[optional ]` is optional, a backslash takes the next character literally, `~` allows an optional article (the, a, el, la, un, una, ...)
+ * - `(a|b)` are alternatives, `[optional ]` is optional, a backslash takes the next character literally, `~` allows an optional article of the language (the, a, el, la, un, una, ...)
  *
  * @example "(open|go to) ~tab {tab+}"
  */
@@ -61,8 +66,8 @@ export interface StepDefinition {
     id: string;
     category: StepCategory;
     /** What the step does, in one sentence */
-    description: Record<StepLanguage, string>;
-    /** Sentence templates per language. Both languages can always be used, no matter how the scenario is written. */
+    description: { en: string } & Partial<Record<StepLanguage, string>>;
+    /** Sentence templates per language. All languages can always be used, the one of the scenario file is tried first. */
     patterns: Partial<Record<StepLanguage, Array<StepPattern>>>;
     /** Example sentences for the documentation and for "did you mean" hints */
     examples: Partial<Record<StepLanguage, Array<string>>>;

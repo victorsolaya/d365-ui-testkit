@@ -6,9 +6,9 @@ const pad = (value: number) => `${value}`.padStart(2, "0");
 const toIsoDate = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 const addDays = (date: Date, days: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 
-const EMPTY_WORDS = new Set(["vacio", "vacia", "nada", "nulo", "null", "empty", "blank", "nothing", "none", "sin valor", "no value"]);
-const TRUE_WORDS = new Set(["si", "yes", "true", "verdadero", "cierto", "1", "on", "activado", "activo", "marcado", "checked", "enabled", "y"]);
-const FALSE_WORDS = new Set(["no", "false", "falso", "0", "off", "desactivado", "inactivo", "desmarcado", "unchecked", "disabled", "n"]);
+const EMPTY_WORDS = new Set(["vacio", "vacia", "nada", "nulo", "null", "empty", "blank", "nothing", "none", "sin valor", "no value", "leer", "nichts", "kein wert", "vide", "rien", "aucune valeur", "vazio", "vazia", "sem valor"]);
+const TRUE_WORDS = new Set(["si", "yes", "true", "verdadero", "cierto", "1", "on", "activado", "activo", "marcado", "checked", "enabled", "y", "ja", "wahr", "aktiviert", "oui", "vrai", "active", "sim", "verdadeiro", "ativado"]);
+const FALSE_WORDS = new Set(["no", "false", "falso", "0", "off", "desactivado", "inactivo", "desmarcado", "unchecked", "disabled", "n", "nein", "falsch", "deaktiviert", "non", "faux", "desactive", "nao", "desativado"]);
 
 /**
  * Values which are available in every scenario without having been remembered before
@@ -176,16 +176,16 @@ export const parseDate = (text: string): ParsedDate | undefined => {
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-    const relative = /^(hoy|today|manana|tomorrow|ayer|yesterday)(?:\s*([+-])\s*(\d+)\s*(?:d|dia|dias|day|days)?)?$/.exec(key);
+    const relative = /^(hoy|today|manana|tomorrow|ayer|yesterday|heute|morgen|gestern|aujourd'hui|demain|hier|hoje|amanha|ontem)(?:\s*([+-])\s*(\d+)\s*(?:d|dia|dias|day|days|tag|tage|tagen|jour|jours)?)?$/.exec(key);
 
     if (relative) {
-        const base = ["manana", "tomorrow"].includes(relative[1]) ? 1 : ["ayer", "yesterday"].includes(relative[1]) ? -1 : 0;
+        const base = ["manana", "tomorrow", "morgen", "demain", "amanha"].includes(relative[1]) ? 1 : ["ayer", "yesterday", "gestern", "hier", "ontem"].includes(relative[1]) ? -1 : 0;
         const offset = relative[3] ? Number(relative[3]) * (relative[2] === "-" ? -1 : 1) : 0;
 
         return { date: addDays(today, base + offset), hasTime: false };
     }
 
-    if (key === "ahora" || key === "now") {
+    if (["ahora", "now", "jetzt", "maintenant", "agora"].includes(key)) {
         return { date: now, hasTime: true };
     }
 

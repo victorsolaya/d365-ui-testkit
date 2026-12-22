@@ -4,14 +4,14 @@ import type { StepCategory, StepLanguage } from "./types";
 import { BUILT_IN_VARIABLES } from "./values";
 
 const CATEGORY_TITLES: Record<StepCategory, Record<StepLanguage, string>> = {
-    navigation: { en: "Navigation", es: "Navegación" },
-    fields: { en: "Fields", es: "Campos" },
-    record: { en: "Record", es: "Registro" },
-    buttons: { en: "Buttons and dialogs", es: "Botones y diálogos" },
-    subgrids: { en: "Subgrids", es: "Subcuadrículas" },
-    checks: { en: "Checks", es: "Comprobaciones" },
-    data: { en: "Test data", es: "Datos de prueba" },
-    other: { en: "Variables, waiting and screenshots", es: "Variables, esperas y capturas" }
+    navigation: { en: "Navigation", es: "Navegación", de: "Navigation", fr: "Navigation", pt: "Navegação" },
+    fields: { en: "Fields", es: "Campos", de: "Felder", fr: "Champs", pt: "Campos" },
+    record: { en: "Record", es: "Registro", de: "Datensatz", fr: "Enregistrement", pt: "Registo" },
+    buttons: { en: "Buttons and dialogs", es: "Botones y diálogos", de: "Schaltflächen und Dialoge", fr: "Boutons et boîtes de dialogue", pt: "Botões e caixas de diálogo" },
+    subgrids: { en: "Subgrids", es: "Subcuadrículas", de: "Unterraster", fr: "Sous-grilles", pt: "Subgrelhas" },
+    checks: { en: "Checks", es: "Comprobaciones", de: "Prüfungen", fr: "Vérifications", pt: "Verificações" },
+    data: { en: "Test data", es: "Datos de prueba", de: "Testdaten", fr: "Données de test", pt: "Dados de teste" },
+    other: { en: "Variables, waiting and screenshots", es: "Variables, esperas y capturas", de: "Variablen, Warten und Screenshots", fr: "Variables, attentes et captures d'écran", pt: "Variáveis, esperas e capturas de ecrã" }
 };
 
 const CATEGORY_ORDER: Array<StepCategory> = ["navigation", "fields", "record", "buttons", "subgrids", "checks", "data", "other"];
@@ -54,19 +54,24 @@ export const catalogAsText = (registry: StepRegistry, language: StepLanguage, se
 };
 
 /**
- * The step catalog as Markdown in both languages, for the documentation
+ * The step catalog as Markdown in English and a second language, for the documentation
  */
-export const catalogAsMarkdown = (registry: StepRegistry): string => {
+export const catalogAsMarkdown = (registry: StepRegistry, language: Exclude<StepLanguage, "en"> = "es"): string => {
+    const names = { es: "Spanish", de: "German", fr: "French", pt: "Portuguese" };
+    const ownNames = { es: "Español", de: "Deutsch", fr: "Français", pt: "Português" };
     const english = registry.catalog("en");
-    const spanish = new Map(registry.catalog("es").map(s => [s.id, s]));
+    const translations = new Map(registry.catalog(language).map(s => [s.id, s]));
     const lines = [
-        "# Step catalog",
+        `# Step catalog${language === "es" ? "" : ` (${names[language]})`}`,
         "",
         "<!-- Generated with \"npm run docs:steps\". Do not edit by hand. -->",
         "",
-        "All sentences which are understood out of the box, in English and Spanish. Case and accents do not matter, articles (the, a, el, la, un, una) are optional and so are",
+        `All sentences which are understood out of the box, in English and ${names[language]}. Case and accents do not matter, articles (the, a, el, la, un, una) are optional and so are`,
         "the Gherkin keywords (Given, When, Then, And, Dado, Cuando, Entonces, Y) and the subject (I, the user, el usuario) in front of a sentence.",
         "Most sentences accept several wordings, the examples show the most common ones. Run `npx d365-test steps` for seeing this list in the terminal.",
+        language === "es"
+            ? "Catalogs of the other languages: [German](16_StepCatalog.de.md), [French](16_StepCatalog.fr.md), [Portuguese](16_StepCatalog.pt.md)."
+            : `Write \`language: ${language}\` into the front matter of the file, so that these sentences are tried first.`,
         ""
     ];
 
@@ -77,13 +82,13 @@ export const catalogAsMarkdown = (registry: StepRegistry): string => {
             continue;
         }
 
-        lines.push(`## ${CATEGORY_TITLES[category].en} / ${CATEGORY_TITLES[category].es}`, "");
+        lines.push(`## ${CATEGORY_TITLES[category].en} / ${CATEGORY_TITLES[category][language]}`, "");
 
         for (const step of inCategory) {
-            const translated = spanish.get(step.id);
+            const translated = translations.get(step.id);
 
             lines.push(`### ${step.id}`, "", step.description, "", `*${translated?.description ?? ""}*`, "");
-            lines.push("| English | Español |", "| --- | --- |");
+            lines.push(`| English | ${ownNames[language]} |`, "| --- | --- |");
 
             const count = Math.max(step.examples.length, translated?.examples.length ?? 0);
 
@@ -94,14 +99,14 @@ export const catalogAsMarkdown = (registry: StepRegistry): string => {
             }
 
             if (step.needsTable) {
-                lines.push("", "Needs a table or a nested list below it. / Necesita una tabla o una lista anidada debajo.");
+                lines.push("", "Needs a table or a nested list below it.");
             }
 
             lines.push("");
         }
     }
 
-    lines.push("## Variables", "", `Always available / Siempre disponibles: ${BUILT_IN_VARIABLES.map(v => `\`{{${v}}}\``).join(", ")}`, "");
+    lines.push("## Variables", "", `Always available: ${BUILT_IN_VARIABLES.map(v => `\`{{${v}}}\``).join(", ")}`, "");
 
     return lines.join("\n");
 };

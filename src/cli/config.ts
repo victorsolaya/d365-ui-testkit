@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
+import type { StepLanguage } from "../natural/types";
 import { foldText } from "../utils/Text";
 import type { BrowserName, XrmUiTest } from "../xrm/XrmUITest";
 
@@ -50,7 +51,7 @@ export interface D365TestConfig {
     /** [5000] How long checks wait for the expected state, in ms */
     assertTimeout?: number;
     /** [en] Language for messages which have a translation, and of the example files */
-    language?: "en" | "es";
+    language?: StepLanguage;
     /** Size of the browser window */
     viewport?: { width: number; height: number };
     /** Variables which are available in every scenario as {{name}} */

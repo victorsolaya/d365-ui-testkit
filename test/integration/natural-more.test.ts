@@ -48,6 +48,14 @@ describe("Views, lookups, notifications, processes and waiting", () => {
 - The column Account Name of row 1 is "Fabrikam"
 - Sort the list by "Nombre de cuenta"
 - The column name in row 1 is "Adventure Works"
+- Filter the list by Account Name starting with "Con"
+- The list shows exactly 1 record
+- Filtrar la lista por "Teléfono principal" sin datos
+- The list is empty
+- Clear the filter of Main Phone
+- The list contains "Contoso"
+- Clear the filter of name
+- The list contains "Fabrikam"
 
 ## Commands on several records
 - Create a contact via API
@@ -83,6 +91,9 @@ describe("Views, lookups, notifications, processes and waiting", () => {
 - The lookup Primary Contact does not offer "Contoso"
 - Search for "Ja" in Primary Contact and select "Jane Doe"
 - Primary Contact is "Jane Doe"
+- Search for "Jo" in the advanced lookup of Primary Contact and select "John Smith"
+- Primary Contact is "John Smith"
+- Search for "Ja" in Primary Contact and select "Jane Doe"
 - Email of the quick view "Contact Card" is "jane.doe@example.com"
 - "Full Name" in the quick view ContactQuickView is not "John Smith"
 

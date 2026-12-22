@@ -3,7 +3,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import * as path from "node:path";
 import { foldText } from "../utils/Text";
 import type { StepRegistry } from "./registry";
-import type { StepTable } from "./types";
+import { isStepLanguage, STEP_LANGUAGES, StepTable } from "./types";
 import { BUILT_IN_VARIABLES } from "./values";
 
 export interface ParsedStep {
@@ -50,13 +50,13 @@ export interface ScenarioProblem {
 /** File extension of scenario files */
 export const SCENARIO_EXTENSION = ".d365.md";
 
-const BACKGROUND_TITLES = new Set(["background", "antecedentes", "contexto", "preparacion", "setup", "set up", "before each", "before each scenario", "antes de cada escenario", "precondiciones", "preconditions"]);
-const CLEANUP_TITLES = new Set(["cleanup", "clean up", "limpieza", "teardown", "tear down", "after each", "after each scenario", "despues de cada escenario"]);
-const EXAMPLES_TITLES = new Set(["examples", "example", "ejemplos", "ejemplo"]);
-const OUTLINE_PREFIX = /^(?:scenario outline|scenario template|esquema del escenario|esquema de escenario)\s*[:\-–—]/i;
+const BACKGROUND_TITLES = new Set(["background", "antecedentes", "contexto", "preparacion", "setup", "set up", "before each", "before each scenario", "antes de cada escenario", "precondiciones", "preconditions", "grundlage", "hintergrund", "voraussetzungen", "vor jedem szenario", "contexte", "prerequis", "avant chaque scenario", "pre-condicoes", "antes de cada cenario"]);
+const CLEANUP_TITLES = new Set(["cleanup", "clean up", "limpieza", "teardown", "tear down", "after each", "after each scenario", "despues de cada escenario", "aufraumen", "nach jedem szenario", "nettoyage", "apres chaque scenario", "limpeza", "depois de cada cenario"]);
+const EXAMPLES_TITLES = new Set(["examples", "example", "ejemplos", "ejemplo", "beispiele", "beispiel", "exemples", "exemple", "exemplos", "exemplo"]);
+const OUTLINE_PREFIX = /^(?:scenario outline|scenario template|esquema del escenario|esquema de escenario|szenariogrundriss|plan du scénario|plan de scénario|esquema do cenário|esquema de cenário)\s*[:\-–—]/i;
 const PLACEHOLDER = /<([\p{L}\p{N}_][\p{L}\p{N}_ .-]*)>/gu;
-const SCENARIO_PREFIX = /^(?:scenario outline|scenario template|esquema del escenario|esquema de escenario|scenario|escenario|test case|test|caso de prueba|caso|prueba|example|ejemplo)\s*[:\-–—]\s*/i;
-const GHERKIN_LINE = /^\s*(?:given|when|then|and|but|dado|dada|cuando|entonces|y|pero)\s+\S/i;
+const SCENARIO_PREFIX = /^(?:scenario outline|scenario template|esquema del escenario|esquema de escenario|szenariogrundriss|plan du scénario|plan de scénario|esquema do cenário|esquema de cenário|scenario|escenario|szenario|scénario|cenário|test case|testfall|cas de test|caso de teste|test|caso de prueba|caso|prueba|example|ejemplo|beispiel|exemple|exemplo)\s*[:\-–—]\s*/i;
+const GHERKIN_LINE = /^\s*(?:given|when|then|and|but|dado|dada|cuando|entonces|y|pero|angenommen|wenn|dann|und|aber|étant donné|quand|lorsque|alors|et|mais|quando|então|e|mas)\s+\S/i;
 const LIST_ITEM = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/;
 const TAG = /(^|\s)(@[\p{L}\p{N}_-]+)/gu;
 const KEY_VALUE = /^([^:=|]+?)\s*[:=]\s*(.*)$/;
@@ -179,7 +179,7 @@ export const parseSteps = (text: string | Array<string>, isTableStep?: (step: st
  * @param file Path of the file, for messages
  * @param isTableStep Tells whether a step expects a table, so nested lists below it are read as its rows
  */
-export const parseFeature = (markdown: string, file?: string, isTableStep?: (step: string) => boolean): Feature => {
+export const parseFeature = (markdown: string, file?: string, isTableStep?: (step: string, language?: string) => boolean): Feature => {
     const lines = markdown.replace(/^\uFEFF/, "").split(/\r?\n/);
 
     const feature: Feature = {
@@ -212,6 +212,12 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
 
             index = end + 1;
         }
+    }
+
+    const language = feature.meta.language ?? feature.meta.idioma ?? feature.meta.sprache ?? feature.meta.langue;
+
+    if (language) {
+        feature.meta.language = language.toLowerCase().slice(0, 2);
     }
 
     if (feature.meta.tags) {
@@ -268,7 +274,7 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
 
             if (level === 1) {
                 if (!hasTitle) {
-                    feature.name = title.replace(/^(?:feature|funcionalidad|caracteristica|característica)\s*[:\-–—]\s*/i, "") || feature.name;
+                    feature.name = title.replace(/^(?:feature|funcionalidad|caracteristica|característica|funktionalität|funktion|fonctionnalité|funcionalidade)\s*[:\-–—]\s*/i, "") || feature.name;
                     feature.tags.push(...tags);
                     hasTitle = true;
                 }
@@ -333,7 +339,7 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
             const content = item[2].trim();
             const pair = KEY_VALUE.exec(content);
 
-            if (current && pair && indent > current.indent && (current.text.endsWith(":") || !!current.table || !!isTableStep?.(current.text))) {
+            if (current && pair && indent > current.indent && (current.text.endsWith(":") || !!current.table || !!isTableStep?.(current.text, feature.meta.language))) {
                 addTableRow(current, [pair[1].trim(), pair[2].trim()]);
                 continue;
             }
@@ -374,6 +380,10 @@ const builtIn = new Set(BUILT_IN_VARIABLES.map(v => foldText(v)));
 export const validateFeature = (feature: Feature, registry: StepRegistry, knownVariables: Array<string> = []): Array<ScenarioProblem> => {
     const problems: Array<ScenarioProblem> = [];
 
+    if (feature.meta.language && !isStepLanguage(feature.meta.language)) {
+        problems.push({ file: feature.file, line: 1, step: "", message: `The language "${feature.meta.language}" of the front matter is not supported. Languages: ${STEP_LANGUAGES.join(", ")}`, suggestions: [] });
+    }
+
     if (!feature.scenarios.length) {
         problems.push({ file: feature.file, line: 1, step: "", message: "The file contains no scenario. Scenarios start with a second level heading, e.g. \"## Create an account\"", suggestions: [] });
     }
@@ -392,7 +402,7 @@ export const validateFeature = (feature: Feature, registry: StepRegistry, knownV
 
         for (const step of steps) {
             const problem = (message: string, suggestions: Array<string> = []) => problems.push({ file: feature.file, line: step.line, scenario: scenario.name, step: step.text, message, suggestions });
-            const match = registry.match(step.text);
+            const match = registry.match(step.text, feature.meta.language);
 
             if (!match) {
                 problem("Step is not understood", registry.suggest(step.text));
@@ -408,7 +418,7 @@ export const validateFeature = (feature: Feature, registry: StepRegistry, knownV
             if (match.step.conditionArg) {
                 const condition = match.args[match.step.conditionArg].source;
 
-                if (!registry.matchCondition(condition)) {
+                if (!registry.matchCondition(condition, feature.meta.language)) {
                     problem(`"${condition}" is not a check which can be waited for`, registry.suggest(condition));
                 }
             }
@@ -457,7 +467,7 @@ export const validateFeature = (feature: Feature, registry: StepRegistry, knownV
 /**
  * Reads and parses a scenario file
  */
-export const loadFeature = async (file: string, isTableStep?: (step: string) => boolean): Promise<Feature> => {
+export const loadFeature = async (file: string, isTableStep?: (step: string, language?: string) => boolean): Promise<Feature> => {
     return parseFeature(await readFile(file, "utf8"), file, isTableStep);
 };
 
@@ -544,6 +554,6 @@ export const findScenarioFilesSync = (paths: Array<string>): Array<string> => {
 /**
  * Like loadFeature, but synchronous
  */
-export const loadFeatureSync = (file: string, isTableStep?: (step: string) => boolean): Feature => {
+export const loadFeatureSync = (file: string, isTableStep?: (step: string, language?: string) => boolean): Feature => {
     return parseFeature(readFileSync(file, "utf8"), file, isTableStep);
 };

@@ -81,6 +81,29 @@ Sorts the list by a column.
 | `Sort the list by Account Name` | `Ordenar la lista por Nombre de cuenta` |
 | `Sort the list by Account Name descending` | `Ordenar la lista por Nombre de cuenta descendente` |
 
+### grid.clearFilter
+
+Removes the filter of a column of the list.
+
+*Quita el filtro de una columna de la lista.*
+
+| English | Español |
+| --- | --- |
+| `Clear the filter of Account Name` | `Quitar el filtro de Nombre de cuenta` |
+
+### grid.filter
+
+Filters the list by a column with the menu of its header: is, is not, contains, starts with, ends with, with data, without data, greater than, less than, since and until. Choices accept several values.
+
+*Filtra la lista por una columna con el menú de su cabecera: es, no es, contiene, empieza por, termina en, con datos, sin datos, mayor que, menor que, desde y hasta. Las opciones admiten varios valores.*
+
+| English | Español |
+| --- | --- |
+| `Filter the list by City containing "Madrid"` | `Filtrar la lista por Ciudad que contenga "Madrid"` |
+| `Filter the list by Priority is "High", "Normal"` | `Filtrar la lista por Prioridad igual a "Alta", "Normal"` |
+| `Filter the list by Due Date since today` | `Filtrar la lista por Fecha de vencimiento desde hoy` |
+| `Filter the list by Main Phone without data` | `Filtrar la lista por Teléfono principal sin datos` |
+
 ### grid.selectRecords
 
 Selects all or several records of the list, for running a command on them with the next step. Counting starts at 1.
@@ -180,6 +203,16 @@ Sets several fields at once. Needs a table (or a nested list) below it with one 
 | `Fill in the form` | `Rellenar el formulario` |
 
 Needs a table or a nested list below it. / Necesita una tabla o una lista anidada debajo.
+
+### fields.pickAdvanced
+
+Searches a record with the advanced lookup, the dialog behind the link below the results of a lookup.
+
+*Busca un registro con la búsqueda avanzada, el cuadro de diálogo del enlace que hay bajo los resultados de un lookup.*
+
+| English | Español |
+| --- | --- |
+| `Search for "Jane" in the advanced lookup of Primary Contact and select "Jane Doe"` | `Buscar "Jane" en la búsqueda avanzada de Contacto principal y elegir "Jane Doe"` |
 
 ### fields.pick
 

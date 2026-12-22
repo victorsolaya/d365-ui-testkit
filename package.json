@@ -79,7 +79,7 @@
     "test:watch": "vitest",
     "test:e2e": "npm run build && tsc -p examples/playwright && playwright test -c examples/playwright",
     "docs": "typedoc",
-    "docs:steps": "node dist/cli/index.js steps --markdown > tutorials/16_StepCatalog.md",
+    "docs:steps": "node dist/cli/index.js steps --markdown > tutorials/16_StepCatalog.md && node dist/cli/index.js steps --markdown --lang de > tutorials/16_StepCatalog.de.md && node dist/cli/index.js steps --markdown --lang fr > tutorials/16_StepCatalog.fr.md && node dist/cli/index.js steps --markdown --lang pt > tutorials/16_StepCatalog.pt.md",
     "prepare": "npm run build",
     "prepublishOnly": "npm run clean && npm run build"
   },

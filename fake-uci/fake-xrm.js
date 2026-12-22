@@ -714,9 +714,30 @@
                     role: "treeitem", "data-id": `${id}_resultsContainer`, text: r[metadata[entity].primaryName],
                     onclick: () => { attribute.setValue([{ id: r[metadata[entity].primaryId], name: r[metadata[entity].primaryName], entityType: entity }]); attribute.fireOnChange(); }
                 }))));
+                if (wanted) { results.append(el("li", {}, [el("a", { href: "#", role: "button", "data-id": `${id}_advancedLookupBtnContainer`, text: lang === "es" ? "Avanzado" : "Advanced", onclick: (e) => { e.preventDefault(); void this.openAdvancedLookup(attribute); } })])); }
             }));
             input.addEventListener("keydown", (e) => { if (e.key === "Escape") { results.replaceChildren(); input.value = ""; } });
             return el("div", { class: "value" }, [input, results]);
+        },
+
+        async openAdvancedLookup(attribute) {
+            await work();
+            const [entity] = attribute.definition.targets;
+            const meta = metadata[entity];
+            const grid = el("div", { role: "treegrid" });
+            let picked;
+            const show = (wanted) => { picked = undefined; grid.replaceChildren(...table(entity).filter(r => `${r[meta.primaryName] || ""}`.toLowerCase().startsWith(wanted.toLowerCase())).map((r, i) => {
+                const box = el("input", { type: "checkbox", onclick: () => { picked = box.checked ? r : undefined; } });
+                return el("div", { role: "row", "row-index": `${i}` }, [box, el("button", { role: "link", text: r[meta.primaryName] })]);
+            })); };
+            const search = el("input", { type: "text", role: "searchbox" });
+            search.addEventListener("keydown", (e) => { if (e.key === "Enter") { void work().then(() => show(search.value)); } });
+            const dialog = el("div", { role: "dialog", id: "advanced_lookup_0_container", class: "dialog" }, [search, grid,
+                el("button", { id: "advanced_lookup_0_done_button", text: lang === "es" ? "Listo" : "Done", onclick: () => { dialog.remove(); if (picked) { attribute.setValue([{ id: picked[meta.primaryId], name: picked[meta.primaryName], entityType: entity }]); attribute.fireOnChange(); } } }),
+                el("button", { id: "advanced_lookup_0_cancel_button", text: lang === "es" ? "Cancelar" : "Cancel", onclick: () => dialog.remove() })
+            ]);
+            show("");
+            document.body.append(dialog);
         },
 
         renderForm(form) {
@@ -746,11 +767,35 @@
             );
         },
 
+        openFilter(operators, apply) {
+            let operator = "eq";
+            const value = el("input", { type: "text", "aria-label": "Filter by value" });
+            const list = el("div", { role: "listbox", hidden: true });
+            const box = el("div", { role: "combobox", tabindex: "0", text: "=", onclick: () => { list.hidden = !list.hidden; } });
+            const props = { options: Object.keys(operators).map(key => ({ key })) };
+            list.append(...Object.entries(operators).map(([key, [en, es]]) => {
+                const option = el("button", { role: "option", type: "button", text: lang === "es" ? es : en, onclick: () => { operator = key; list.hidden = true; } });
+                // Where React keeps the properties of a component
+                option.__reactFiber$fake = { memoizedProps: {}, return: { memoizedProps: props } };
+                return option;
+            }));
+            const form = el("form", {}, [box, list, value, el("button", { type: "submit", text: lang === "es" ? "Aplicar" : "Apply" })]);
+            const dialog = el("div", { role: "alertdialog", class: "dialog" }, [form]);
+            form.addEventListener("submit", (e) => { e.preventDefault(); dialog.remove(); apply({ operator, value: value.value }); });
+            document.body.append(dialog);
+        },
+
         renderList(entityName) {
             const meta = metadata[entityName];
             const options = this.listOptions;
             const view = (meta.views || []).find(v => v.id === cleanId(options.viewId));
-            const matches = (record) => (!view || view.filter(record)) && (!options.search || Object.values(record).some(v => typeof v === "string" && v.toLowerCase().includes(options.search.toLowerCase())));
+            const filters = options.filters || {};
+            const operators = {
+                "eq": ["Equals", "Es igual a", (v, w) => v === w], "ne": ["Does not equal", "No es igual a", (v, w) => v !== w], "like": ["Contains", "Contiene", (v, w) => v.includes(w)], "not-like": ["Does not contain", "No contiene", (v, w) => !v.includes(w)],
+                "begins-with": ["Begins with", "Comienza por", (v, w) => v.startsWith(w)], "ends-with": ["Ends with", "Termina en", (v, w) => v.endsWith(w)], "not-null": ["Contains data", "Contiene datos", (v) => !!v], "null": ["Does not contain data", "No contiene datos", (v) => !v]
+            };
+            const textOf = (record, c) => `${record[c] === undefined || record[c] === null ? "" : record[c]}`.toLowerCase();
+            const matches = (record) => (!view || view.filter(record)) && Object.entries(filters).every(([c, f]) => operators[f.operator][2](textOf(record, c), f.value.toLowerCase())) && (!options.search || Object.values(record).some(v => typeof v === "string" && v.toLowerCase().includes(options.search.toLowerCase())));
             const compare = (a, b) => `${a[options.sort] === undefined ? "" : a[options.sort]}`.localeCompare(`${b[options.sort] === undefined ? "" : b[options.sort]}`) * (options.direction === "descending" ? -1 : 1);
             const update = (changes) => void work().then(() => { Object.assign(options, changes); this.renderList(entityName); });
             const selected = new Set();
@@ -783,6 +828,9 @@
 
             const header = (c) => {
                 const menu = el("div", { role: "menu", class: "flyout", hidden: true }, [["ascending", "A to Z", "A a Z"], ["descending", "Z to A", "Z a A"]].map(([direction, en, es]) => el("button", { role: "menuitemradio", text: lang === "es" ? es : en, onclick: () => update({ sort: c, direction }) })));
+                const item = (icon, text, onclick) => el("button", { role: "menuitem", onclick }, [el("i", { "data-icon-name": icon }), el("span", { text })]);
+                menu.append(item("Filter", lang === "es" ? "Filtrar por" : "Filter by", () => { menu.hidden = true; this.openFilter(operators, (filter) => update({ filters: { ...filters, [c]: filter } })); }));
+                if (filters[c]) { menu.append(item("ClearFilter", lang === "es" ? "Borrar filtro" : "Clear filter", () => update({ filters: Object.fromEntries(Object.entries(filters).filter(([name]) => name !== c)) }))); }
                 return el("div", { role: "columnheader", class: "ag-cell", "col-id": c, "aria-sort": options.sort === c ? options.direction : "none" }, [el("div", { "data-testid": "columnHeader", role: "button", text: t(meta.attributes[c].label), onclick: () => { menu.hidden = !menu.hidden; } }), menu]);
             };
 

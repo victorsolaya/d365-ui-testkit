@@ -5,8 +5,10 @@ import { foldLabel, foldText, isGuid, normalizeGuid, suggest } from "../utils/Te
 import type { FormAttributeInfo, FormDescription } from "../xrm/Form";
 import type { TimelineEntryType } from "../xrm/Timeline";
 import { controlLocator, customControlOf } from "./controls";
+import { translateSteps } from "./languages";
+import { CountWords, countSentences, filterSentences, stateSentences, StateWords, waitPatterns, withConstants } from "./patterns";
 import { FieldReference, parseCount, resolveField, resolveSection, resolveSubgrid, resolveTab } from "./resolver";
-import { StepArg, StepAssertionError, StepContext, StepDefinition, StepPattern } from "./types";
+import { StepArg, StepAssertionError, StepContext, StepDefinition } from "./types";
 import { argFromText, coerceValue, displayValue, isEmptyValue, parseDate, parseNumber, valueMatches } from "./values";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -62,8 +64,6 @@ const asReference = (value: unknown): RecordReference | undefined => {
 
     return candidate && typeof candidate === "object" && "id" in candidate && "entityType" in candidate ? candidate as RecordReference : undefined;
 };
-
-const withConstants = (constants: Record<string, string>, ...patterns: Array<string>): Array<StepPattern> => patterns.map(pattern => ({ pattern, with: constants }));
 
 /**
  * Checks wait for the expected state, as business rules, scripts and plugins need a moment until their results show up
@@ -138,7 +138,7 @@ const tableRows = (context: StepContext, stepName: string): Array<[string, strin
 };
 
 /** Several texts: "A", "B" and "C", or without quotes A, B and C */
-const listOf = (arg: StepArg): Array<string> => (arg.items.length > 1 ? arg.items : arg.quoted ? [arg.text] : arg.text.split(/[,;]|\s+(?:y|e|and)\s+/)).map(o => o.trim()).filter(Boolean);
+const listOf = (arg: StepArg): Array<string> => (arg.items.length > 1 ? arg.items : arg.quoted ? [arg.text] : arg.text.split(/[,;]|\s+(?:y|e|and|und|et)\s+/)).map(o => o.trim()).filter(Boolean);
 
 /** Finds a column of the list which is open, by its label in any language or by its logical name */
 const resolveColumn = async (context: StepContext, name: string): Promise<{ name: string; label: string }> => {
@@ -170,10 +170,21 @@ const parsePosition = (arg: StepArg) => {
     return position;
 };
 
-/** The condition takes as much of the sentence as it can, so longer words in front of the time have to be tried first */
-const waitPatterns = (start: string, limits: Array<string>, minutes: string, seconds: string): Array<StepPattern> => [
-    ...limits.flatMap(limit => [[minutes, "min"], [seconds, "s"]].map(([words, unit]) => ({ pattern: `${start} [\\(]${limit} {amount#} ${words}[\\)]`, with: { unit } }))),
-    { pattern: start, with: { unit: "" } }
+/** Operators of column filters. Negative ones come first, as the positive ones are part of them. */
+const FILTER_OPERATORS: Array<[operator: string, en: string, es: string]> = [
+    ["not-null", "[that ](with data|with a value|is not empty|has a value|not empty)", "[que ](con datos|con valor|no está vacío|no está vacía|no esté vacío|no esté vacía)"],
+    ["null", "[that ](without data|without a value|is empty|has no value|empty)", "[que ](sin datos|sin valor|está vacío|está vacía|esté vacío|esté vacía)"],
+    ["not-like", "[that ](not containing|does not contain|doesn't contain) {values*}", "[que ](no contiene|no contenga) {values*}"],
+    ["like", "[that ](containing|contains) {values*}", "[que ](contiene|contenga|conteniendo) {values*}"],
+    ["begins-with", "[that ](starting with|starts with|beginning with|begins with) {values*}", "[que ](empieza por|empiece por|empieza con|empiece con|comienza por|comience por) {values*}"],
+    ["ends-with", "[that ](ending with|ends with|ending in|ends in) {values*}", "[que ](termina en|termine en|acaba en|acabe en) {values*}"],
+    ["on-or-after", "(since|on or after|from) {values*}", "(desde el|desde|a partir del|a partir de) {values*}"],
+    ["on-or-before", "(until|on or before) {values*}", "(hasta el|hasta) {values*}"],
+    ["gt", "[that is |is ](greater than|more than|above) {values*}", "[que sea |que es |es ](mayor que|más de|superior a) {values*}"],
+    ["lt", "[that is |is ](less than|below) {values*}", "[que sea |que es |es ](menor que|menos de|inferior a) {values*}"],
+    ["ne", "[that ](is not|not equal to|other than|not) {values*}", "[que ](no es|no sea|distinto de|distinta de|no igual a) {values*}"],
+    ["eq", "[that ](is|equal to|equals|on) {values*}", "[que ](es|sea|igual a|con valor|el) {values*}"],
+    ["eq", "{values!}", "{values!}"]
 ];
 
 const stripShortcut = (label: string) => foldLabel(label.replace(/\s*\([^)]*\)\s*$/, ""));
@@ -348,51 +359,23 @@ const TAB_STATES: Array<StatePair> = [
     }
 ];
 
-/**
- * Builds all sentences for "<subject> is <state>", "<subject> is not <state>" and so on
- */
-const statePatterns = (language: "en" | "es", subject: string, pairs: Array<StatePair>): Array<StepPattern> => {
-    const words = language === "en" ? EN : ES;
+/** States with the words of one language */
+const statesOf = (language: "en" | "es", pairs: Array<StatePair>): Array<StateWords> => pairs.map(p => ({ positive: p.positive, negative: p.negative, words: p[language] }));
 
-    return pairs.flatMap(pair => {
-        const [positive, negative] = pair[language];
+const statePatterns = (language: "en" | "es", subject: string, pairs: Array<StatePair>) => stateSentences(language === "en" ? EN : ES, subject, statesOf(language, pairs));
 
-        return [
-            ...withConstants({ state: pair.negative }, `${subject} ${words.notBe} ${positive}`),
-            ...withConstants({ state: pair.positive }, `${subject} ${words.be} ${positive}`),
-            ...(negative ? [
-                ...withConstants({ state: pair.positive }, `${subject} ${words.notBe} ${negative}`),
-                ...withConstants({ state: pair.negative }, `${subject} ${words.be} ${negative}`)
-            ] : [])
-        ];
-    });
+const COUNT_MODES: Record<"en" | "es", CountWords> = {
+    en: {
+        min: "(at least|a minimum of|minimum|no less than|no fewer than)", max: "(at most|a maximum of|maximum|no more than|up to)", more: "more than", less: "(less than|fewer than)", exact: "[exactly ]",
+        none: `(has no|have no|contains no|shows no|should have no|should contain no|should show no|must have no) ${EN.records}`, empty: "empty"
+    },
+    es: {
+        min: "(al menos|como mínimo|mínimo|por lo menos)", max: "(como máximo|máximo|como mucho|no más de|hasta)", more: "más de", less: "menos de", exact: "[exactamente ]",
+        none: `no ${ES.have} [ningún |ninguna ]${ES.records}`, empty: "(vacía|vacío)"
+    }
 };
 
-const COUNT_MODES = {
-    en: { min: "(at least|a minimum of|minimum|no less than|no fewer than)", max: "(at most|a maximum of|maximum|no more than|up to)", more: "more than", less: "(less than|fewer than)", exact: "[exactly ]" },
-    es: { min: "(al menos|como mínimo|mínimo|por lo menos)", max: "(como máximo|máximo|como mucho|no más de|hasta)", more: "más de", less: "menos de", exact: "[exactamente ]" }
-};
-
-/**
- * Builds all sentences for "<subject> has [at least|at most|...] <n> records"
- */
-const countPatterns = (language: "en" | "es", subject: string, emptySubject: string): Array<StepPattern> => {
-    const words = language === "en" ? EN : ES;
-    const modes = COUNT_MODES[language];
-    const none = language === "en"
-        ? `${subject} (has no|have no|contains no|shows no|should have no|should contain no|should show no|must have no) ${words.records}`
-        : `${subject} no ${words.have} [ningún |ninguna ]${words.records}`;
-    const empty = language === "en" ? "empty" : "(vacía|vacío)";
-
-    return [
-        ...withConstants({ mode: "exact", count: "0" }, none, `${emptySubject} ${words.be} ${empty}`),
-        ...withConstants({ mode: "min" }, `${subject} ${words.have} ${modes.min} {count#} ${words.records}`),
-        ...withConstants({ mode: "max" }, `${subject} ${words.have} ${modes.max} {count#} ${words.records}`),
-        ...withConstants({ mode: "more" }, `${subject} ${words.have} ${modes.more} {count#} ${words.records}`),
-        ...withConstants({ mode: "less" }, `${subject} ${words.have} ${modes.less} {count#} ${words.records}`),
-        ...withConstants({ mode: "exact" }, `${subject} ${words.have} ${modes.exact}{count#} ${words.records}`)
-    ];
-};
+const countPatterns = (language: "en" | "es", subject: string, emptySubject: string) => countSentences({ ...(language === "en" ? EN : ES), ...COUNT_MODES[language] }, subject, emptySubject);
 
 const countFailure = (what: string, actual: number, mode: string, expected: number): string | undefined => {
     const checks: Record<string, [boolean, string]> = {
@@ -480,7 +463,7 @@ const compareFailure = ({ attribute, label }: FieldReference, expected: StepArg,
 // The steps. The first step which matches wins, so specific steps come before generic ones.
 // ---------------------------------------------------------------------------------------------------------------------
 
-export const builtInSteps: Array<StepDefinition> = [
+export const builtInSteps: Array<StepDefinition> = translateSteps([
     // ------------------------------------------------------------------------------------------------------- test data
     {
         id: "data.create",
@@ -867,6 +850,41 @@ export const builtInSteps: Array<StepDefinition> = [
         }
     },
     {
+        id: "grid.clearFilter",
+        category: "navigation",
+        description: { en: "Removes the filter of a column of the list.", es: "Quita el filtro de una columna de la lista." },
+        patterns: {
+            en: ["(clear|clears|remove|removes) ~filter (of|from|on|by) ~[column ]{column+}"],
+            es: ["(quitar|quita|quito|borrar|borra|borro|eliminar|elimina|elimino) ~filtro (de|por) ~[columna ]{column+}"]
+        },
+        examples: { en: ["Clear the filter of Account Name"], es: ["Quitar el filtro de Nombre de cuenta"] },
+        run: async (context, { column }) => {
+            await context.xrm.Grid.clearFilter((await resolveColumn(context, column.text)).name);
+        }
+    },
+    {
+        id: "grid.filter",
+        category: "navigation",
+        description: {
+            en: "Filters the list by a column with the menu of its header: is, is not, contains, starts with, ends with, with data, without data, greater than, less than, since and until. Choices accept several values.",
+            es: "Filtra la lista por una columna con el menú de su cabecera: es, no es, contiene, empieza por, termina en, con datos, sin datos, mayor que, menor que, desde y hasta. Las opciones admiten varios valores."
+        },
+        patterns: {
+            en: filterSentences(`(filter|filters) ${EN.list} by ~[column ]{column+}`, FILTER_OPERATORS.map(([operator, en]) => [operator, en])),
+            es: filterSentences(`(filtrar|filtra|filtro) ${ES.list} por ~[columna ]{column+}`, FILTER_OPERATORS.map(([operator, , es]) => [operator, es]))
+        },
+        examples: {
+            en: ["Filter the list by City containing \"Madrid\"", "Filter the list by Priority is \"High\", \"Normal\"", "Filter the list by Due Date since today", "Filter the list by Main Phone without data"],
+            es: ["Filtrar la lista por Ciudad que contenga \"Madrid\"", "Filtrar la lista por Prioridad igual a \"Alta\", \"Normal\"", "Filtrar la lista por Fecha de vencimiento desde hoy", "Filtrar la lista por Teléfono principal sin datos"]
+        },
+        run: async (context, { column, operator, values }) => {
+            const { name } = await resolveColumn(context, column.text);
+            const date = values && parseDate(values.text.trim())?.date;
+
+            await context.xrm.Grid.filterBy(name, date && operator.text === "eq" ? "on" : operator.text, date ? [date] : values ? listOf(values) : []);
+        }
+    },
+    {
         id: "grid.selectRecords",
         category: "navigation",
         description: { en: "Selects all or several records of the list, for running a command on them with the next step. Counting starts at 1.", es: "Selecciona todos o varios registros de la lista, para ejecutar un comando sobre ellos en el paso siguiente. Se empieza a contar en 1." },
@@ -881,7 +899,7 @@ export const builtInSteps: Array<StepDefinition> = [
                 return;
             }
 
-            const numbers = positions.text.split(/[,;\s]+|\by\b|\band\b/).filter(Boolean).map(Number);
+            const numbers = positions.text.split(/[,;\s]+|\b(?:y|e|and|und|et)\b/).filter(Boolean).map(Number);
 
             if (!numbers.length || numbers.some(n => !Number.isInteger(n) || n < 1)) {
                 throw new Error(`"${positions.text}" is not a list of record numbers like 1, 2 and 3`);
@@ -1098,6 +1116,21 @@ export const builtInSteps: Array<StepDefinition> = [
             for (const [field, raw] of tableRows(context, "fill in the form")) {
                 await setField(context, field, argFromText(raw, context.variables));
             }
+        }
+    },
+    {
+        id: "fields.pickAdvanced",
+        category: "fields",
+        description: { en: "Searches a record with the advanced lookup, the dialog behind the link below the results of a lookup.", es: "Busca un registro con la búsqueda avanzada, el cuadro de diálogo del enlace que hay bajo los resultados de un lookup." },
+        patterns: {
+            en: [`(search|searches|look|looks) for {text+} in ~advanced lookup of ${EN.field}{field+} and (select|selects|pick|picks|choose|chooses) {record+}`],
+            es: [`(buscar|busca|busco) {text+} en ~(búsqueda avanzada|lookup avanzado) de ${ES.field}{field+} y (seleccionar|selecciona|selecciono|elegir|elige|elijo|escoger|escoge|escojo) {record+}`]
+        },
+        examples: { en: ["Search for \"Jane\" in the advanced lookup of Primary Contact and select \"Jane Doe\""], es: ["Buscar \"Jane\" en la búsqueda avanzada de Contacto principal y elegir \"Jane Doe\""] },
+        run: async (context, { text, field, record }) => {
+            const { attribute } = await describeField(context, field.text);
+
+            await context.xrm.Attribute.pickFromAdvancedLookup(attribute.name, text.text, record.text);
         }
     },
     {
@@ -1824,4 +1857,4 @@ export const builtInSteps: Array<StepDefinition> = [
             });
         }
     }
-];
+]);

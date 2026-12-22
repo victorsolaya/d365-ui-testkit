@@ -152,10 +152,9 @@ const describeProblems = (problems: Array<ScenarioProblem>) => problems
  */
 export const defineScenarios = (paths: string | Array<string>, options: DefineScenariosOptions = {}): void => {
     const register = options.test ?? test;
-    const isTableStep = (text: string) => !!defaultRegistry.match(text)?.step.needsTable;
 
     for (const file of findScenarioFilesSync(Array.isArray(paths) ? paths : [paths])) {
-        const feature = loadFeatureSync(file, isTableStep);
+        const feature = loadFeatureSync(file, defaultRegistry.isTableStep);
         const problems = validateFeature(feature, defaultRegistry, options.knownVariables);
         // The app is opened by the xrm fixture, so that it is not opened twice
         const { app, ...meta } = feature.meta;

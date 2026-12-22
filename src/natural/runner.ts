@@ -5,7 +5,7 @@ import { defaultRegistry } from "./defaults";
 import type { StepRegistry } from "./registry";
 import { Feature, ParsedStep, parseSteps, Scenario } from "./scenario";
 import type { RawArg } from "./sentence";
-import { StepArg, StepContext, StepTable, UnknownStepError } from "./types";
+import { StepArg, StepContext, StepLanguage, StepTable, UnknownStepError } from "./types";
 import { normalizeGuid } from "../utils/Text";
 import { interpolate, lookupVariable, variableName, variableToText } from "./values";
 
@@ -65,6 +65,8 @@ export interface NaturalRunnerOptions {
     artifactsDir?: string;
     /** [true] Take a screenshot when a scenario fails. Needs artifactsDir. */
     screenshotOnFailure?: boolean;
+    /** Language which is tried first for steps without a scenario file, e.g. "de". Files name theirs in the front matter. */
+    language?: StepLanguage;
     /** Variables which are available in every scenario as {{name}} */
     variables?: Record<string, unknown>;
     log?: (message: string) => void;
@@ -109,11 +111,14 @@ export class NaturalRunner {
     readonly variables = new Map<string, unknown>();
 
     private readonly _options: NaturalRunnerOptions;
+    /** Language of the scenario which is running */
+    private _language?: string;
     /** Set while a scenario acts as another user */
     private _user?: string;
 
     constructor(private readonly xrm: XrmUiTest, options: NaturalRunnerOptions = {}) {
         this._options = options;
+        this._language = options.language;
         this.registry = options.registry ?? defaultRegistry;
         this.resetVariables();
     }
@@ -150,7 +155,7 @@ export class NaturalRunner {
     /**
      * Tells whether a step expects a table, so that nested lists below it can be read as its rows
      */
-    isTableStep = (text: string): boolean => !!this.registry.match(text)?.step.needsTable;
+    isTableStep = (text: string, language = this._language): boolean => this.registry.isTableStep(text, language);
 
     /**
      * Runs a single step
@@ -163,7 +168,7 @@ export class NaturalRunner {
     }
 
     private async execute(text: string, table: StepTable | undefined, assertTimeout: number): Promise<void> {
-        const match = this.registry.match(text);
+        const match = this.registry.match(text, this._language);
 
         if (!match) {
             throw new UnknownStepError(text.trim(), this.registry.suggest(text));
@@ -188,7 +193,7 @@ export class NaturalRunner {
             artifactsDir: this._options.artifactsDir,
             log: this._options.log ?? (() => undefined),
             runCheck: async check => {
-                if (!this.registry.matchCondition(check)) {
+                if (!this.registry.matchCondition(check, this._language)) {
                     throw new UnknownStepError(check, this.registry.suggest(check));
                 }
 
@@ -289,6 +294,7 @@ export class NaturalRunner {
         const owner: Feature = feature ?? { name: scenario.name, description: "", meta: {}, tags: [], background: [], cleanup: [], scenarios: [scenario] };
 
         this.resetVariables();
+        this._language = owner.meta.language ?? this._options.language;
         this._options.listener?.onScenarioStart?.(scenario, owner);
 
         let failed: StepResult | undefined;

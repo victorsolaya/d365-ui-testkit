@@ -246,6 +246,52 @@ export class Attribute extends XrmModule {
     };
 
     /**
+     * Fills a lookup like a user, with the "Advanced lookup" dialog
+     *
+     * @example await xrmTest.Attribute.pickFromAdvancedLookup("primarycontactid", "Jane", "Jane Doe");
+     */
+    pickFromAdvancedLookup = async (attributeName: string, text: string, recordName: string): Promise<void> => {
+        try {
+            await this.setValue(attributeName, null);
+            await this.searchLookup(attributeName, text);
+            // The link is at the end of a list which scrolls
+            await this._page.locator(`[data-id*='LookupResultsDropdown_${attributeName}_advancedLookupBtnContainer']`).first().dispatchEvent("click", undefined, { timeout: 5_000 });
+
+            const dialog = this._page.locator("[role='dialog']:has([id^='advanced_lookup_'][id$='_done_button']), [id^='advanced_lookup_'][id$='_container']").last();
+            const search = dialog.locator("input[role='searchbox']").first();
+
+            await search.waitFor({ timeout: 20_000 });
+            await search.fill(text);
+            await search.press("Enter");
+            await this.xrmUiTest.waitForIdleness();
+
+            const row = dialog.locator("[role='row'][row-index]").filter({ has: this._page.getByText(recordName, { exact: true }) }).first();
+
+            try {
+                await row.waitFor({ timeout: 10_000 });
+            }
+            catch {
+                await dialog.locator("[id$='_cancel_button']").first().click();
+                throw new Error(`It does not offer '${recordName}' when searching for '${text}'`);
+            }
+
+            // The name is a link which would open the record
+            const box = row.locator("input[type='checkbox'], [role='checkbox']").first();
+
+            if (!await box.isChecked()) {
+                await box.dispatchEvent("click");
+            }
+
+            await dialog.locator("[id$='_done_button']").first().click({ timeout: 5_000 });
+            await dialog.waitFor({ state: "hidden", timeout: 10_000 });
+            await this.xrmUiTest.waitForIdleness();
+        }
+        catch (e) {
+            throw new RethrownError(`Error when using the advanced lookup of '${attributeName}'`, e);
+        }
+    };
+
+    /**
      * Sets a lookup attribute by searching the record with the specified name, just like a user would do it.
      *
      * @param attributeName Name of the lookup attribute

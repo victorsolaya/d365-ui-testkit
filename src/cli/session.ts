@@ -25,7 +25,7 @@ export interface SessionOptions {
  * Starts a browser and opens the environment as configured
  */
 export const openSession = async (config: ResolvedConfig, options: SessionOptions = {}): Promise<CliSession> => {
-    const fake = options.fake ? await startFakeUci({ language: config.language }) : undefined;
+    const fake = options.fake ? await startFakeUci({ language: config.language === "es" ? "es" : "en" }) : undefined;
     const url = fake?.url ?? config.url;
 
     if (!url) {

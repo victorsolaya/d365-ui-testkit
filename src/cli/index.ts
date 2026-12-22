@@ -10,6 +10,7 @@ import { Feature, findScenarioFiles, loadFeature, ScenarioProblem, validateFeatu
 import { startFakeUci } from "../testing/FakeUci";
 import type { BrowserName } from "../xrm/XrmUITest";
 import { catalogAsMarkdown, catalogAsText } from "../natural/catalog";
+import { isStepLanguage, STEP_LANGUAGES, StepLanguage } from "../natural/types";
 import { CONFIG_FILE, D365TestConfig, resolveConfig, ResolvedConfig, sessionFileOf } from "./config";
 import { formatDescription } from "./describe";
 import { openSession } from "./session";
@@ -103,6 +104,14 @@ type Flags = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositio
 
 class UsageError extends Error { }
 
+const toLanguage = (value: string | undefined): StepLanguage | undefined => {
+    if (value !== undefined && !isStepLanguage(value)) {
+        throw new UsageError(`--lang does not know "${value}". Languages: ${STEP_LANGUAGES.join(", ")}`);
+    }
+
+    return value;
+};
+
 const toNumber = (value: string | undefined, name: string): number | undefined => {
     if (value === undefined) {
         return undefined;
@@ -141,7 +150,7 @@ const configFromFlags = (flags: Flags): ResolvedConfig => {
         session: flags.session,
         timeout: toNumber(flags.timeout, "timeout"),
         assertTimeout: toNumber(flags["assert-timeout"], "assert-timeout"),
-        language: flags.lang as "en" | "es" | undefined
+        language: toLanguage(flags.lang)
     };
 
     return resolveConfig(fromFlags, flags.config);
@@ -154,9 +163,7 @@ const loadFeatures = async (paths: Array<string>): Promise<Array<Feature>> => {
         throw new UsageError(`No scenario files (*.d365.md) found in: ${paths.join(", ")}. Create one with "npx d365-test init".`);
     }
 
-    const isTableStep = (text: string) => !!defaultRegistry.match(text)?.step.needsTable;
-
-    return Promise.all(files.map(file => loadFeature(file, isTableStep)));
+    return Promise.all(files.map(file => loadFeature(file, defaultRegistry.isTableStep)));
 };
 
 const formatProblems = (problems: Array<ScenarioProblem>): string => problems.map(problem => {
@@ -250,7 +257,7 @@ const stepsCommand = (flags: Flags, io: CliIo): number => {
         io.out(JSON.stringify({ en: defaultRegistry.catalog("en"), es: defaultRegistry.catalog("es") }, undefined, 2));
     }
     else if (flags.markdown) {
-        io.out(catalogAsMarkdown(defaultRegistry));
+        io.out(catalogAsMarkdown(defaultRegistry, config.language === "en" ? "es" : config.language));
     }
     else {
         io.out(catalogAsText(defaultRegistry, config.language, flags.search));
@@ -385,7 +392,7 @@ const loginCommand = async (flags: Flags, io: CliIo): Promise<number> => {
 
 const fakeCommand = async (flags: Flags, io: CliIo): Promise<number> => {
     const config = configFromFlags(flags);
-    const fake = await startFakeUci({ port: toNumber(flags.port, "port") ?? 4173, language: config.language });
+    const fake = await startFakeUci({ port: toNumber(flags.port, "port") ?? 4173, language: config.language === "es" ? "es" : "en" });
 
     io.out(`Simulated Dynamics 365 environment is running at ${fake.url}\nPress Ctrl+C to stop.`);
 

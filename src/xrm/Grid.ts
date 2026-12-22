@@ -3,6 +3,7 @@ import { EnsureXrmGetter, XrmModule } from "./Global";
 import { D365Selectors } from "../domain/D365Selectors";
 import { formatSelector, sleep } from "../domain/SharedLogic";
 import { RethrownError } from "../utils/RethrownError";
+import { foldText } from "../utils/Text";
 
 export interface GridContent {
     /** Logical names and labels of the columns. Only the ones which fit on screen are rendered. */
@@ -170,6 +171,140 @@ export class Grid extends XrmModule {
         }
         catch (e) {
             throw new RethrownError(`Error when sorting the list by '${column}'`, e);
+        }
+    };
+
+    /** Opens the menu of a column and clicks the item with the icon. Labels depend on the language, icons do not. */
+    private clickColumnMenu = async (column: string, icon: string): Promise<void> => {
+        await this._page.locator(`div[role='columnheader'][col-id='${column}'] [data-testid='columnHeader']`).first().click({ timeout: 10_000 });
+        await this._page.locator(`[role='menuitem']:has([data-icon-name='${icon}'])`).filter({ visible: true }).first().click({ timeout: 5_000 }).catch(async () => {
+            await this._page.keyboard.press("Escape");
+            throw new Error(icon === "ClearFilter" ? "The column has no filter" : "The column can't be filtered");
+        });
+    };
+
+    /**
+     * Filters the list by a column, using the menu of its header
+     *
+     * @param column Logical name of the column
+     * @param operator Operator of D365, e.g. "eq", "ne", "like", "not-like", "begins-with", "ends-with", "not-null", "null", and "on", "on-or-after", "on-or-before" for dates
+     * @param values What to compare with. Several values are possible for choices. Dates are passed as Date.
+     * @example await xrmTest.Grid.filterBy("address1_city", "begins-with", ["Mad"]);
+     */
+    filterBy = async (column: string, operator: string, values: Array<string | Date> = []): Promise<void> => {
+        try {
+            await this.clickColumnMenu(column, "Filter");
+
+            const dialog = this._page.locator("[role='alertdialog']").filter({ visible: true }).last();
+            const options = this._page.locator("[role='option']").filter({ visible: true });
+
+            await dialog.locator("[role='combobox']").first().click({ timeout: 10_000 });
+            await options.first().waitFor({ timeout: 5_000 });
+
+            // The texts of the operators are translated, only the component behind them knows which operator is which
+            const keys = await options.first().evaluate(option => {
+                const fiberKey = Object.keys(option).find(k => k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$"));
+                let fiber = fiberKey ? (option as any)[fiberKey] : undefined;
+
+                while (fiber && !Array.isArray(fiber.memoizedProps?.options)) {
+                    fiber = fiber.return;
+                }
+
+                return ((fiber?.memoizedProps.options ?? []) as Array<{ key: string }>).map(o => o.key);
+            });
+
+            if (!keys.includes(operator)) {
+                throw new Error(`The column can't be filtered with '${operator}', only with: ${keys.join(", ")}`);
+            }
+
+            await options.nth(keys.indexOf(operator)).click();
+
+            if (values.length) {
+                await this.fillFilter(dialog, values);
+            }
+
+            await dialog.locator("button[type='submit']").click({ timeout: 5_000 });
+            await dialog.waitFor({ state: "hidden", timeout: 10_000 });
+            await this.xrmUiTest.waitForIdleness();
+        }
+        catch (e) {
+            // An open filter would cover the list
+            await this._page.keyboard.press("Escape").catch(() => undefined);
+            throw new RethrownError(`Error when filtering the list by '${column}'`, e);
+        }
+    };
+
+    private fillFilter = async (dialog: playwright.Locator, values: Array<string | Date>): Promise<void> => {
+        const texts = await Promise.all(values.map(async v => typeof v === "string" ? v : this.formatDate(v)));
+        const input = dialog.locator("input:not([type='checkbox'])").first();
+        const options = this._page.locator("[role='option']").filter({ visible: true });
+
+        if (!await input.count()) {
+            // Choices: a list of check boxes
+            await dialog.locator("[role='combobox']").nth(1).click({ timeout: 5_000 });
+            await options.first().waitFor({ timeout: 5_000 });
+
+            const labels = await options.evaluateAll(items => items.map(o => o.getAttribute("title") || (o as HTMLElement).innerText.trim()));
+
+            for (const text of texts) {
+                const index = labels.findIndex(l => foldText(l) === foldText(text));
+
+                if (index < 0) {
+                    throw new Error(`The filter does not offer '${text}', only: ${labels.join(", ")}`);
+                }
+
+                // The check box itself is hidden, its label is what users click
+                await options.nth(index).dispatchEvent("click");
+            }
+
+            await this._page.keyboard.press("Escape");
+            return;
+        }
+
+        if (texts.length > 1) {
+            throw new Error("Only choices can be filtered by several values");
+        }
+
+        // No click: it opens the calendar, which discards what is typed and then covers the button
+        await input.fill(texts[0]);
+
+        if (values[0] instanceof Date) {
+            await input.press("Tab");
+        }
+        else if (await input.getAttribute("role") === "combobox") {
+            // Texts and lookups only accept values which are offered
+            const offered = options.filter({ hasText: texts[0] });
+
+            await offered.first().waitFor({ timeout: 10_000 }).catch(() => { throw new Error(`The filter does not offer '${texts[0]}'`); });
+
+            const labels = await offered.evaluateAll(items => items.map(o => (o as HTMLElement).innerText.trim()));
+
+            await offered.nth(Math.max(0, labels.findIndex(l => foldText(l) === foldText(texts[0])))).click();
+        }
+    };
+
+    /** Date in the format of the user, as it is typed into date pickers */
+    private formatDate = async (date: Date): Promise<string> => {
+        await EnsureXrmGetter(this._page);
+
+        const pattern = await this._page.evaluate(() => (window.oss_FindXrm().Utility.getGlobalContext().userSettings as any).dateFormattingInfo?.ShortDatePattern as string | undefined) ?? "M/d/yyyy";
+        const pad = (value: number, length: number) => `${value}`.padStart(length, "0");
+
+        return pattern.replace(/y+/g, `${date.getFullYear()}`).replace(/M+/g, m => pad(date.getMonth() + 1, m.length)).replace(/d+/g, d => pad(date.getDate(), d.length));
+    };
+
+    /**
+     * Removes the filter of a column
+     *
+     * @param column Logical name of the column
+     */
+    clearFilter = async (column: string): Promise<void> => {
+        try {
+            await this.clickColumnMenu(column, "ClearFilter");
+            await this.xrmUiTest.waitForIdleness();
+        }
+        catch (e) {
+            throw new RethrownError(`Error when removing the filter of column '${column}'`, e);
         }
     };
 

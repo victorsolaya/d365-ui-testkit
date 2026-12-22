@@ -84,6 +84,8 @@ app: Name of the app to open (optional front matter)
 ### Cleanup
 - Steps which always run after this scenario, also if it failed (optional)`;
 
+const LANGUAGE_NAMES: Record<StepLanguage, string> = { en: "English", es: "Spanish", de: "German", fr: "French", pt: "Portuguese" };
+
 /**
  * The instructions for Claude. They only depend on the language and the registered steps, so that they can be served from the prompt cache.
  */
@@ -95,7 +97,7 @@ File format:
 
 ${FILE_FORMAT}
 
-Step catalog (${language === "es" ? "Spanish" : "English"}):
+Step catalog (${LANGUAGE_NAMES[language]}):
 
 ${catalogAsText(registry, language)}
 
@@ -107,7 +109,7 @@ What makes a scenario good:
 - Scenarios must not depend on each other. Each one creates what it needs, and removes it again in its cleanup: remember the record after saving it and delete it via API in the cleanup section.
 - Split unrelated behaviours into separate scenarios with short names which say what is verified.
 
-Write the scenario in ${language === "es" ? "Spanish" : "English"}. Answer with the content of the scenario file only, without a code fence around it and without explanations before or after.`;
+Write the scenario in ${LANGUAGE_NAMES[language]}.${language === "en" || language === "es" ? "" : ` Put "language: ${language}" into the front matter.`} Answer with the content of the scenario file only, without a code fence around it and without explanations before or after.`;
 
 const unfence = (text: string): string => {
     const trimmed = text.trim();
@@ -172,8 +174,7 @@ export const generateScenario = async (options: GenerateOptions): Promise<Genera
     const maxRepairs = options.maxRepairs ?? 1;
     const sdk = await loadSdk();
     const client: ScenarioClient = options.client ?? new sdk.default();
-    const isTableStep = (text: string) => !!registry.match(text)?.step.needsTable;
-    const check = (markdown: string) => validateFeature(parseFeature(markdown, undefined, isTableStep), registry, options.knownVariables);
+    const check = (markdown: string) => validateFeature(parseFeature(markdown, undefined, registry.isTableStep), registry, options.knownVariables);
 
     const messages: Array<Anthropic.Beta.BetaMessageParam> = [{
         role: "user",

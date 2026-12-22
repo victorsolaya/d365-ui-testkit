@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-import { existsSync } from "node:fs";
+import { existsSync, FSWatcher, watch } from "node:fs";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { defaultRegistry } from "../natural/defaults";
 import { consoleReporter, formatSummary, summarize, writeJUnit } from "../natural/reporters";
 import { FeatureResult, NaturalRunner } from "../natural/runner";
+import { ScenarioRecorder } from "../natural/recorder";
+import { formatFixes, proposeFixes } from "../natural/repair";
 import { Feature, findScenarioFiles, loadFeature, ScenarioProblem, validateFeature } from "../natural/scenario";
 import { startFakeUci } from "../testing/FakeUci";
 import type { BrowserName } from "../xrm/XrmUITest";
@@ -13,6 +15,7 @@ import { catalogAsMarkdown, catalogAsText } from "../natural/catalog";
 import { isStepLanguage, STEP_LANGUAGES, StepLanguage } from "../natural/types";
 import { CONFIG_FILE, D365TestConfig, resolveConfig, ResolvedConfig, sessionFileOf } from "./config";
 import { formatDescription } from "./describe";
+import { runRepl } from "./repl";
 import { openSession } from "./session";
 
 export interface CliIo {
@@ -35,6 +38,8 @@ Commands
   describe [table]          Show fields, tabs, subgrids and buttons of a form, with the names to use in scenarios
   login                     Sign in by hand once (also with MFA) and save the session for later runs
                             (--as Salesperson for further test users, see the step "As Salesperson")
+  record [file]             Use the app in a browser while the scenario is written  (default: scenarios/recorded.d365.md)
+  repl                      Try sentences one by one in an open browser
   init                      Create a config file and an example scenario in this folder  (--lang es)
   demo                      Run the example scenarios against the simulated environment which ships with this package
   fake                      Serve the simulated environment for trying things out  (--port 4173, --lang es)
@@ -53,12 +58,14 @@ Options
   --tags <a,b>              Only run scenarios with one of these tags
   --exclude-tags <a,b>      Skip scenarios with one of these tags
   --name <text>             Only run scenarios whose name contains this text
+  --watch                   Keep the browser open and run a file again whenever it is saved
+  --propose-fixes           If names were renamed in D365, write a patch for the scenarios to reports/fixes.patch
   --artifacts <folder>      Folder for screenshots and reports  (default: reports)
   --junit <file>            JUnit report file  (default: reports/junit_d365.xml, --no-junit for none)
   --session <file>          Saved session to use  (default: .auth/d365.json)
   --timeout <ms>            Timeout for navigation  (default: 60000)
   --assert-timeout <ms>     How long checks wait for the expected state  (default: 5000)
-  --lang <en|es>            Language of messages and examples
+  --lang <${STEP_LANGUAGES.join("|")}>    Language of messages and examples
   --config <file>           Config file  (default: ${CONFIG_FILE})
   -h, --help                Show this help
   -v, --version             Show the version
@@ -96,6 +103,8 @@ const OPTIONS = {
     model: { type: "string" },
     table: { type: "string" },
     force: { type: "boolean" },
+    watch: { type: "boolean" },
+    "propose-fixes": { type: "boolean" },
     help: { type: "boolean", short: "h" },
     version: { type: "boolean", short: "v" }
 } as const;
@@ -129,10 +138,6 @@ const toNumber = (value: string | undefined, name: string): number | undefined =
 const toList = (value: string | undefined) => value?.split(",").map(v => v.trim()).filter(Boolean);
 
 const configFromFlags = (flags: Flags): ResolvedConfig => {
-    if (flags.lang && flags.lang !== "en" && flags.lang !== "es") {
-        throw new UsageError(`--lang has to be en or es, but got "${flags.lang}"`);
-    }
-
     if (flags.browser && !["chromium", "firefox", "webkit"].includes(flags.browser)) {
         throw new UsageError(`--browser has to be chromium, firefox or webkit, but got "${flags.browser}"`);
     }
@@ -178,7 +183,33 @@ const formatProblems = (problems: Array<ScenarioProblem>): string => problems.ma
 
 const validateAll = (features: Array<Feature>, config: ResolvedConfig) => features.flatMap(feature => validateFeature(feature, defaultRegistry, Object.keys(config.variables ?? {})));
 
-const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = !!flags.fake): Promise<number> => {
+const waitForInterrupt = () => new Promise<void>(resolve => {
+    process.once("SIGINT", resolve);
+    process.once("SIGTERM", resolve);
+});
+
+/** Runs scenario files again when they are saved, until the user stops it */
+const watchFiles = async (paths: Array<string>, run: (file: string) => Promise<void>, until: Promise<void>) => {
+    const pending = new Map<string, NodeJS.Timeout>();
+    let queue = Promise.resolve();
+
+    const watchers: Array<FSWatcher> = paths.map(target => watch(target, { recursive: true }, (_, name) => {
+        const file = target.endsWith(".md") ? target : path.join(target, name ?? "");
+
+        if (file.endsWith(".d365.md")) {
+            // Editors write a file in several steps
+            clearTimeout(pending.get(file));
+            pending.set(file, setTimeout(() => { queue = queue.then(() => run(file)); }, 200));
+        }
+    }));
+
+    await until;
+    watchers.forEach(w => w.close());
+    pending.forEach(clearTimeout);
+    await queue;
+};
+
+const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = !!flags.fake, stop = waitForInterrupt): Promise<number> => {
     const config = configFromFlags(flags);
     const features = await loadFeatures(paths.length ? paths : config.scenarios);
     const problems = validateAll(features, config);
@@ -203,12 +234,41 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
             log: message => io.out(`      ${message}`)
         });
 
-        for (const feature of features) {
+        const runFeature = (feature: Feature) => {
             if (!feature.meta.app && config.app && !fake) {
                 feature.meta.app = config.app;
             }
 
-            results.push(await runner.runFeature(feature, { tags: toList(flags.tags), excludeTags: toList(flags["exclude-tags"]), name: flags.name }));
+            return runner.runFeature(feature, { tags: toList(flags.tags), excludeTags: toList(flags["exclude-tags"]), name: flags.name });
+        };
+
+        for (const feature of features) {
+            results.push(await runFeature(feature));
+        }
+
+        if (flags.watch) {
+            io.out(formatSummary(results));
+            io.out("\nWaiting for changes of the scenario files. Press Ctrl+C to stop.");
+
+            await watchFiles(paths.length ? paths : config.scenarios, async file => {
+                try {
+                    const [feature] = await loadFeatures([file]);
+                    const typos = validateAll([feature], config);
+
+                    if (typos.length) {
+                        io.err(`\n${formatProblems(typos)}`);
+                        return;
+                    }
+
+                    const result = await runFeature(feature);
+
+                    results.splice(0, results.length, ...results.filter(r => path.resolve(r.file ?? "") !== path.resolve(file)), result);
+                    io.out(formatSummary([result]));
+                }
+                catch (e) {
+                    io.err((e as Error).message);
+                }
+            }, stop());
         }
     }
     finally {
@@ -222,6 +282,21 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
 
         await writeJUnit(results, file);
         io.out(`JUnit report: ${file}`);
+    }
+
+    if (flags["propose-fixes"]) {
+        const patch = formatFixes(await proposeFixes(results));
+
+        if (patch) {
+            const file = path.join(config.artifactsDir, "fixes.patch");
+
+            await mkdir(config.artifactsDir, { recursive: true });
+            await writeFile(file, patch, "utf8");
+            io.out(`\nProposed fixes, nothing was changed. Review them, a missing name can also be a bug of the app:\n\n${patch}\nApply with: git apply --unidiff-zero ${file.replace(/\\/g, "/")}`);
+        }
+        else {
+            io.out("No fixes to propose.");
+        }
     }
 
     const summary = summarize(results);
@@ -396,12 +471,63 @@ const fakeCommand = async (flags: Flags, io: CliIo): Promise<number> => {
 
     io.out(`Simulated Dynamics 365 environment is running at ${fake.url}\nPress Ctrl+C to stop.`);
 
-    await new Promise<void>(resolve => {
-        process.once("SIGINT", resolve);
-        process.once("SIGTERM", resolve);
-    });
-
+    await waitForInterrupt();
     await fake.close();
+    return 0;
+};
+
+const recordCommand = async (positionals: Array<string>, flags: Flags, io: CliIo, stop = waitForInterrupt): Promise<number> => {
+    const config = configFromFlags({ ...flags, headed: !flags.headless });
+    const file = positionals[0] ?? flags.out ?? path.join("scenarios", "recorded.d365.md");
+
+    if (existsSync(file) && !flags.force) {
+        throw new UsageError(`${file} exists already. Name another file or replace it with --force.`);
+    }
+
+    const session = await openSession(config, { fake: !!flags.fake });
+
+    try {
+        await mkdir(path.dirname(path.resolve(file)), { recursive: true });
+
+        // Written after each step, so that nothing is lost whatever happens to the browser
+        let writing = Promise.resolve();
+        const recorder = new ScenarioRecorder(session.xrm, {
+            language: config.language,
+            onStep: step => {
+                io.out(`- ${step}`);
+                writing = writing.then(() => writeFile(file, recorder.toMarkdown(), "utf8"));
+            }
+        });
+
+        await recorder.start();
+        io.out(`Recording to ${file}. Use the app in the browser, close it or press Ctrl+C when you are done.\n`);
+        await Promise.race([stop(), new Promise<void>(resolve => session.xrm.page.once("close", () => resolve()))]);
+        await recorder.stop();
+        await writing;
+        io.out(`\n✓ ${recorder.steps.length} step(s) recorded. Give the scenario a name, and replace names of new records by something unique such as {{random}}.`);
+    }
+    finally {
+        await session.close();
+    }
+
+    return 0;
+};
+
+const replCommand = async (flags: Flags, io: CliIo): Promise<number> => {
+    const config = configFromFlags({ ...flags, headed: !flags.headless });
+    const session = await openSession(config, { fake: !!flags.fake });
+
+    try {
+        const runner = new NaturalRunner(session.xrm, {
+            assertTimeout: config.assertTimeout, artifactsDir: config.artifactsDir, variables: config.variables, switchUser: session.switchUser, language: config.language, log: message => io.out(message)
+        });
+
+        await runRepl(session.xrm, runner, { input: process.stdin, write: io.out, language: config.language });
+    }
+    finally {
+        await session.close();
+    }
+
     return 0;
 };
 
@@ -512,6 +638,8 @@ export const main = async (argv: Array<string>, io: CliIo = defaultIo): Promise<
             case "run": return await runCommand(rest, flags, io);
             case "check": return await checkCommand(rest, flags, io);
             case "steps": return stepsCommand(flags, io);
+            case "record": return await recordCommand(rest, flags, io);
+            case "repl": return await replCommand(flags, io);
             case "init": return await initCommand(flags, io);
             case "login": return await loginCommand(flags, io);
             case "fake": return await fakeCommand(flags, io);

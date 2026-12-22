@@ -191,14 +191,15 @@ const stripShortcut = (label: string) => foldLabel(label.replace(/\s*\([^)]*\)\s
 
 /** Standard commands. Labels of buttons only exist in the language of the user, but the command in the data-id is always the same, e.g. account|NoRelationship|Form|Mscrm.Form.account.SaveAndClose */
 const COMMANDS: Record<string, Array<string>> = {
-    "save": ["save"], "guardar": ["save"],
-    "save & close": ["saveandclose"], "save and close": ["saveandclose"], "guardar y cerrar": ["saveandclose"],
-    "new": ["newrecord"], "nuevo": ["newrecord"], "nueva": ["newrecord"],
-    "delete": ["delete", "deletemenu"], "eliminar": ["delete", "deletemenu"],
-    "activate": ["activate"], "activar": ["activate"],
-    "deactivate": ["deactivate"], "desactivar": ["deactivate"],
-    "assign": ["assign"], "asignar": ["assign"],
-    "refresh": ["refresh", "refreshmodernbutton"], "actualizar": ["refresh", "refreshmodernbutton"]
+    "save": ["save"], "guardar": ["save"], "speichern": ["save"], "enregistrer": ["save"], "salvar": ["save"],
+    "save & close": ["saveandclose"], "save and close": ["saveandclose"], "guardar y cerrar": ["saveandclose"], "speichern und schließen": ["saveandclose"], "speichern & schließen": ["saveandclose"],
+    "enregistrer et fermer": ["saveandclose"], "enregistrer & fermer": ["saveandclose"], "guardar e fechar": ["saveandclose"], "salvar e fechar": ["saveandclose"],
+    "new": ["newrecord"], "nuevo": ["newrecord"], "nueva": ["newrecord"], "neu": ["newrecord"], "nouveau": ["newrecord"], "novo": ["newrecord"], "nova": ["newrecord"],
+    "delete": ["delete", "deletemenu"], "eliminar": ["delete", "deletemenu"], "loschen": ["delete", "deletemenu"], "supprimer": ["delete", "deletemenu"], "excluir": ["delete", "deletemenu"],
+    "activate": ["activate"], "activar": ["activate"], "aktivieren": ["activate"], "activer": ["activate"], "ativar": ["activate"],
+    "deactivate": ["deactivate"], "desactivar": ["deactivate"], "deaktivieren": ["deactivate"], "desactiver": ["deactivate"], "desativar": ["deactivate"],
+    "assign": ["assign"], "asignar": ["assign"], "zuweisen": ["assign"], "attribuer": ["assign"], "affecter": ["assign"], "atribuir": ["assign"],
+    "refresh": ["refresh", "refreshmodernbutton"], "actualizar": ["refresh", "refreshmodernbutton"], "aktualisieren": ["refresh", "refreshmodernbutton"], "actualiser": ["refresh", "refreshmodernbutton"], "atualizar": ["refresh", "refreshmodernbutton"]
 };
 
 interface FoundButton {
@@ -1024,19 +1025,6 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
         }
     },
     {
-        id: "navigation.switchForm",
-        category: "navigation",
-        description: { en: "Switches to another form of the table, by its label or id.", es: "Cambia a otro formulario de la tabla, por su etiqueta o id." },
-        patterns: {
-            en: ["(switch|switches|change|changes) to ~form {form+}", "(switch|switches|change|changes) to ~{form+} form", "(use|uses|select|selects|open|opens) ~form {form+}"],
-            es: ["(cambiar|cambia|cambio) (al|a) ~formulario {form+}", "(usar|usa|uso|seleccionar|selecciona|selecciono|abrir|abre|abro) ~formulario {form+}"]
-        },
-        examples: { en: ["Switch to the form \"Account for Interactive experience\""], es: ["Cambiar al formulario \"Cuenta para experiencia interactiva\""] },
-        run: async (context, { form }) => {
-            await context.xrm.Form.switch(isGuid(form.text) ? { byId: normalizeGuid(form.text) } : { byName: form.text });
-        }
-    },
-    {
         id: "navigation.newRecord",
         category: "navigation",
         description: { en: "Opens the form for creating a new record. Tables can be named by logical name or display name.", es: "Abre el formulario para crear un registro nuevo. Las tablas se pueden indicar por nombre lógico o nombre para mostrar." },
@@ -1059,6 +1047,19 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
             const info = await context.xrm.Metadata.resolveEntity(entity.text);
 
             await context.xrm.Navigation.openCreateForm(info.logicalName);
+        }
+    },
+    {
+        id: "navigation.switchForm",
+        category: "navigation",
+        description: { en: "Switches to another form of the table, by its label or id.", es: "Cambia a otro formulario de la tabla, por su etiqueta o id." },
+        patterns: {
+            en: ["(switch|switches|change|changes) to ~form {form+}", "(switch|switches|change|changes) to ~{form+} form", "(use|uses|select|selects|open|opens) ~form {form+}"],
+            es: ["(cambiar|cambia|cambio) (al|a) ~formulario {form+}", "(usar|usa|uso|seleccionar|selecciona|selecciono|abrir|abre|abro) ~formulario {form+}"]
+        },
+        examples: { en: ["Switch to the form \"Account for Interactive experience\""], es: ["Cambiar al formulario \"Cuenta para experiencia interactiva\""] },
+        run: async (context, { form }) => {
+            await context.xrm.Form.switch(isGuid(form.text) ? { byId: normalizeGuid(form.text) } : { byName: form.text });
         }
     },
     {

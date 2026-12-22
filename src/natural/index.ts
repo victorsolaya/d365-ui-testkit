@@ -10,3 +10,5 @@ export { builtInSteps } from "./steps";
 export { parseSentence, compilePattern, matchSentence, RawArg, Sentence, SentenceValue } from "./sentence";
 export { resolveField, resolveTab, resolveSection, resolveSubgrid, FieldReference, SectionReference } from "./resolver";
 export { coerceValue, valueMatches, displayValue, parseDate, parseNumber, parseBoolean, interpolate, BUILT_IN_VARIABLES, CoercedValue, ParsedDate } from "./values";
+export { ScenarioRecorder, RecorderOptions, describeChanges, DescribeChangesOptions, PageSnapshot } from "./recorder";
+export { proposeFixes, formatFixes, FixProposal } from "./repair";

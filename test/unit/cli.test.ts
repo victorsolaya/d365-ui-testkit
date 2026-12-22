@@ -42,12 +42,12 @@ describe("d365-test command line", () => {
     test("rejects unknown commands and options with exit code 2", async () => {
         const command = await run("nonsense");
         const option = await run("run", "--nonsense");
-        const language = await run("steps", "--lang", "fr");
+        const language = await run("steps", "--lang", "xx");
 
         expect(command).toMatchObject({ code: 2 });
         expect(command.err).toContain("Unknown command \"nonsense\"");
         expect(option.code).toBe(2);
-        expect(language.err).toContain("--lang has to be en or es");
+        expect(language.err).toContain("--lang does not know \"xx\"");
     });
 
     test("lists the steps in both languages, filtered, as json and as markdown", async () => {

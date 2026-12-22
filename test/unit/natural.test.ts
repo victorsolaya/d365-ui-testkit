@@ -29,6 +29,12 @@ describe("Sentences", () => {
         expect(parseSentence("Credit Limit isn't visible").values).toEqual([]);
     });
 
+    test("does not take the start of a word for a keyword", () => {
+        expect(parseSentence("E-mail is empty").tokenized).toBe("E-mail is empty");
+        expect(parseSentence("E guardar").tokenized).toBe("guardar");
+        expect(defaultRegistry.match("Abrir el formulario de creación de contacto")?.step.id).toBe("navigation.newRecord");
+    });
+
     test("slots return the original text", () => {
         const args = matchSentence(parseSentence("Set Límite de Crédito to \"ÁÉÍ\""), compilePattern("set ~[field ]{field+} to {value*}"));
 

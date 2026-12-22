@@ -19,7 +19,7 @@ const ARTICLES: Record<StepLanguage, string> = {
 };
 
 /** Words in front of a step which carry no meaning, as known from Gherkin */
-const LEADING_KEYWORDS = /^(?:given that|given|when|then|and then|and|but|also|finally|after that|afterwards|next|now|dado que|dada|dado|cuando|entonces|y luego|luego|despues|a continuacion|ahora|y|pero|ademas|finalmente|por ultimo|angenommen|gegeben sei|gegeben|wenn|dann|und|aber|ausserdem|danach|anschliessend|jetzt|nun|schliesslich|zuletzt|etant donne que|etant donne|soit|quand|lorsque|alors|et|mais|puis|ensuite|enfin|maintenant|quando|entao|e|mas|depois|em seguida|agora|tambem|por fim)\b[\s,]*/;
+const LEADING_KEYWORDS = /^(?:given that|given|when|then|and then|and|but|also|finally|after that|afterwards|next|now|dado que|dada|dado|cuando|entonces|y luego|luego|despues|a continuacion|ahora|y|pero|ademas|finalmente|por ultimo|angenommen|gegeben sei|gegeben|wenn|dann|und|aber|ausserdem|danach|anschliessend|jetzt|nun|schliesslich|zuletzt|etant donne que|etant donne|soit|quand|lorsque|alors|et|mais|puis|ensuite|enfin|maintenant|quando|entao|e|mas|depois|em seguida|agora|tambem|por fim)[\s,]+/;
 
 /** Who acts does not matter either: "I open ...", "the user opens ...", "el usuario abre ..." */
 const LEADING_SUBJECT = /^(?:i|we|the user|the tester|user|yo|el usuario|la usuaria|el tester|usuario|ich|wir|der benutzer|die benutzerin|benutzer|je|nous|l'utilisateur|l'utilisatrice|eu|nos|o usuario|a usuaria|o utilizador|a utilizadora)\b\s+|^j'/;

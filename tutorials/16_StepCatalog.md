@@ -5,6 +5,7 @@
 All sentences which are understood out of the box, in English and Spanish. Case and accents do not matter, articles (the, a, el, la, un, una) are optional and so are
 the Gherkin keywords (Given, When, Then, And, Dado, Cuando, Entonces, Y) and the subject (I, the user, el usuario) in front of a sentence.
 Most sentences accept several wordings, the examples show the most common ones. Run `npx d365-test steps` for seeing this list in the terminal.
+Catalogs of the other languages: [German](16_StepCatalog.de.md), [French](16_StepCatalog.fr.md), [Portuguese](16_StepCatalog.pt.md).
 
 ## Navigation / Navegación
 
@@ -158,16 +159,6 @@ Opens a tab of the form, by label or name.
 | `Open the tab Details` | `Abrir la pestaña Detalles` |
 | `Go to the Details tab` | `Ir a la pestaña Detalles` |
 
-### navigation.switchForm
-
-Switches to another form of the table, by its label or id.
-
-*Cambia a otro formulario de la tabla, por su etiqueta o id.*
-
-| English | Español |
-| --- | --- |
-| `Switch to the form "Account for Interactive experience"` | `Cambiar al formulario "Cuenta para experiencia interactiva"` |
-
 ### navigation.newRecord
 
 Opens the form for creating a new record. Tables can be named by logical name or display name.
@@ -178,6 +169,16 @@ Opens the form for creating a new record. Tables can be named by logical name or
 | --- | --- |
 | `Create a new account` | `Crear una nueva cuenta` |
 | `Open a new contact form` | `Abrir un nuevo contacto` |
+
+### navigation.switchForm
+
+Switches to another form of the table, by its label or id.
+
+*Cambia a otro formulario de la tabla, por su etiqueta o id.*
+
+| English | Español |
+| --- | --- |
+| `Switch to the form "Account for Interactive experience"` | `Cambiar al formulario "Cuenta para experiencia interactiva"` |
 
 ### navigation.openRecord
 
@@ -202,7 +203,7 @@ Sets several fields at once. Needs a table (or a nested list) below it with one 
 | --- | --- |
 | `Fill in the form` | `Rellenar el formulario` |
 
-Needs a table or a nested list below it. / Necesita una tabla o una lista anidada debajo.
+Needs a table or a nested list below it.
 
 ### fields.pickAdvanced
 
@@ -629,7 +630,7 @@ Creates a record directly via Web API, which is much faster than the UI. Ideal f
 | --- | --- |
 | `Create an account via API as customer` | `Crear una cuenta por API como cliente` |
 
-Needs a table or a nested list below it. / Necesita una tabla o una lista anidada debajo.
+Needs a table or a nested list below it.
 
 ### data.delete
 
@@ -717,5 +718,5 @@ Waits until a check holds, e.g. for flows, workflows and asynchronous plug-ins. 
 
 ## Variables
 
-Always available / Siempre disponibles: `{{today}}`, `{{tomorrow}}`, `{{yesterday}}`, `{{now}}`, `{{random}}`, `{{timestamp}}`, `{{guid}}`, `{{env.NAME}}`, `{{hoy}}`, `{{mañana}}`, `{{ayer}}`, `{{ahora}}`, `{{aleatorio}}`
+Always available: `{{today}}`, `{{tomorrow}}`, `{{yesterday}}`, `{{now}}`, `{{random}}`, `{{timestamp}}`, `{{guid}}`, `{{env.NAME}}`, `{{hoy}}`, `{{mañana}}`, `{{ayer}}`, `{{ahora}}`, `{{aleatorio}}`
 

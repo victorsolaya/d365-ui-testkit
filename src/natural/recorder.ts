@@ -81,7 +81,7 @@ export const describeChanges = (before: PageSnapshot, after: PageSnapshot, { lan
         return [];
     }
 
-    const wasSaved = !!was && was.entityName === is.entityName && !cleanId(was.id) && !!cleanId(is.id) && was.isDirty;
+    const wasSaved = !!was && was.entityName === is.entityName && !cleanId(was.id) && !!cleanId(is.id);
     const isSamePage = !before.list && !!was && was.entityName === is.entityName && (cleanId(was.id) === cleanId(is.id) || wasSaved);
 
     if (!isSamePage) {
@@ -127,7 +127,10 @@ export const describeChanges = (before: PageSnapshot, after: PageSnapshot, { lan
         }
     }
 
-    steps.push(...checks);
+    // Before the user did anything, it is just the form which finishes loading
+    if (touched.size) {
+        steps.push(...checks);
+    }
 
     const tab = is.tabs.find(t => t.visible && t.expanded && was.tabs.some(o => o.name === t.name && !o.expanded));
 
@@ -135,7 +138,8 @@ export const describeChanges = (before: PageSnapshot, after: PageSnapshot, { lan
         steps.push(words.tab(quote(tab.label || tab.name)));
     }
 
-    if (wasSaved || (was.isDirty && !is.isDirty)) {
+    // D365 first cleans the form and then sets the id of a new record
+    if (was.isDirty && !is.isDirty) {
         steps.push(words.save());
     }
 
@@ -255,14 +259,14 @@ export class ScenarioRecorder {
 
     private onEvent = (event: BrowserEvent) => {
         if (event.kind === "field") {
-            this._touched.add(event.name.replace(/^(header_|footer_)/, "").replace(/\d+$/, ""));
+            this._touched.add(event.name.replace(/^(header_|footer_|.*_compositionLinkControl_)/, "").replace(/\d+$/, ""));
             this._touched.add(event.name);
         }
         else if (!OWN_SENTENCE.test(event.name)) {
             // What was entered before comes first
             void this.poll().then(() => {
                 this._buttonAt = Date.now();
-                this.add([SENTENCES[this.options.language === "es" ? "es" : "en"].button(quote((event.label ?? event.name).replace(/\s*\([^)]*\)\s*$/, "").trim()))]);
+                this.add([SENTENCES[this.options.language === "es" ? "es" : "en"].button(quote((event.label || event.name).trim().split("\n")[0].replace(/\s*\([^)]*\)\s*$/, "").trim()))]);
             });
         }
     };
@@ -293,6 +297,11 @@ export class ScenarioRecorder {
                     return /\s/.test(label) ? quote(label) : label.toLowerCase();
                 }
             }));
+
+            if (now.list !== this._last.list || now.form?.entityName !== this._last.form?.entityName) {
+                this._touched.clear();
+            }
+
             this._last = now;
         });
 

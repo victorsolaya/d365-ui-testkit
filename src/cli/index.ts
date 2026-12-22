@@ -16,6 +16,7 @@ import { isStepLanguage, STEP_LANGUAGES, StepLanguage } from "../natural/types";
 import { CONFIG_FILE, D365TestConfig, resolveConfig, ResolvedConfig, sessionFileOf } from "./config";
 import { formatDescription } from "./describe";
 import { runRepl } from "./repl";
+import { describeFormSuite, readWorkItem } from "./requirements";
 import { openSession } from "./session";
 
 export interface CliIo {
@@ -33,7 +34,7 @@ Usage: d365-test <command> [options]
 
 Commands
   run [files|folders...]    Run scenarios (*.d365.md). Defaults to the "scenarios" folder.
-  check [files|folders...]  Check scenarios without opening a browser: is every sentence understood?
+  check [files|folders...]  Check scenarios without opening a browser: is every sentence understood?  (--json)
   steps                     List all sentences which are understood  (--lang es, --search text, --json, --markdown)
   describe [table]          Show fields, tabs, subgrids and buttons of a form, with the names to use in scenarios
   login                     Sign in by hand once (also with MFA) and save the session for later runs
@@ -44,6 +45,8 @@ Commands
   demo                      Run the example scenarios against the simulated environment which ships with this package
   fake                      Serve the simulated environment for trying things out  (--port 4173, --lang es)
   generate "<description>"  Let Claude write a scenario from a description  (--table account, --out file, --model name)
+                            Instead of a description: --file story.md, --work-item 123 (Azure DevOps),
+                            or --from-form --table account for proposing tests of a form
   mcp                       Start the MCP server, which lets AI agents write and run scenarios
 
 Options
@@ -105,6 +108,9 @@ const OPTIONS = {
     force: { type: "boolean" },
     watch: { type: "boolean" },
     "propose-fixes": { type: "boolean" },
+    file: { type: "string" },
+    "work-item": { type: "string" },
+    "from-form": { type: "boolean" },
     help: { type: "boolean", short: "h" },
     version: { type: "boolean", short: "v" }
 } as const;
@@ -315,6 +321,11 @@ const checkCommand = async (paths: Array<string>, flags: Flags, io: CliIo): Prom
     const problems = validateAll(features, config);
     const scenarios = features.reduce((sum, f) => sum + f.scenarios.length, 0);
 
+    if (flags.json) {
+        io.out(JSON.stringify(problems, undefined, 2));
+        return problems.length ? 1 : 0;
+    }
+
     if (problems.length) {
         io.err(formatProblems(problems));
         io.err(`\n${problems.length} problem(s) in ${features.length} file(s).`);
@@ -329,7 +340,7 @@ const stepsCommand = (flags: Flags, io: CliIo): number => {
     const config = configFromFlags(flags);
 
     if (flags.json) {
-        io.out(JSON.stringify({ en: defaultRegistry.catalog("en"), es: defaultRegistry.catalog("es") }, undefined, 2));
+        io.out(JSON.stringify(Object.fromEntries(STEP_LANGUAGES.map(l => [l, defaultRegistry.catalog(l)])), undefined, 2));
     }
     else if (flags.markdown) {
         io.out(catalogAsMarkdown(defaultRegistry, config.language === "en" ? "es" : config.language));
@@ -560,13 +571,21 @@ const describeCommand = async (positionals: Array<string>, flags: Flags, io: Cli
 };
 
 const generateCommand = async (positionals: Array<string>, flags: Flags, io: CliIo): Promise<number> => {
-    const description = positionals.join(" ").trim();
+    const config = configFromFlags(flags);
+    let description = [
+        positionals.join(" ").trim(),
+        flags.file ? (await readFile(flags.file, "utf8")).trim() : undefined,
+        flags["work-item"] ? await readWorkItem(flags["work-item"], config) : undefined
+    ].filter(Boolean).join("\n\n");
 
-    if (!description) {
+    if (flags["from-form"] && !flags.table) {
+        throw new UsageError("--from-form needs the table, e.g. --from-form --table account");
+    }
+
+    if (!description && !flags["from-form"]) {
         throw new UsageError("Describe what to test, e.g.: d365-test generate \"Create an account, check that the credit limit gets locked when credit hold is set\"");
     }
 
-    const config = configFromFlags(flags);
     const { generateScenario } = await import("../ai/generate.js");
     let formDescription: string | undefined;
 
@@ -579,6 +598,10 @@ const generateCommand = async (positionals: Array<string>, flags: Flags, io: Cli
 
             await session.xrm.Navigation.openCreateForm(info.logicalName);
             formDescription = formatDescription({ form: await session.xrm.Form.describe(), buttons: await session.xrm.Button.list() });
+
+            if (flags["from-form"]) {
+                description = [await describeFormSuite(session.xrm, info.logicalName), description].filter(Boolean).join("\n\n");
+            }
         }
         finally {
             await session.close();

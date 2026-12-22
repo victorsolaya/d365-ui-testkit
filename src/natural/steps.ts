@@ -1,0 +1,1375 @@
+import { mkdir } from "node:fs/promises";
+import * as path from "node:path";
+import { sleep } from "../domain/SharedLogic";
+import { foldLabel, foldText, isGuid, normalizeGuid, suggest } from "../utils/Text";
+import type { FormAttributeInfo, FormDescription } from "../xrm/Form";
+import { FieldReference, parseCount, resolveField, resolveSection, resolveSubgrid, resolveTab } from "./resolver";
+import { StepArg, StepAssertionError, StepContext, StepDefinition, StepPattern } from "./types";
+import { argFromText, coerceValue, displayValue, isEmptyValue, parseDate, parseNumber, valueMatches } from "./values";
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Vocabulary. Longer alternatives have to come first where a shorter one is their prefix, e.g. "fill in" before "fill".
+// ---------------------------------------------------------------------------------------------------------------------
+
+const EN = {
+    open: "(open|opens|go to|goes to|navigate to|navigates to)",
+    check: "[(check|checks|verify|verifies|assert|asserts|ensure|ensures|expect|expects|validate|validates|confirm|confirms|make sure|see|sees)[ that] ]",
+    be: "(is|are|should be|must be|has to be|will be|to be|becomes|should become)",
+    notBe: "(is not|isn't|are not|aren't|should not be|shouldn't be|must not be|mustn't be|will not be|not to be|is no longer|should no longer be)",
+    field: "~[field |column |attribute ]",
+    valueOf: "[~value of ]",
+    subgrid: "~[subgrid |sub-grid |grid ]",
+    subgridWord: "~(subgrid|sub-grid|grid)",
+    list: "~(list|grid|view)",
+    dialog: "~(confirmation dialog|dialog|dialogue|popup|pop-up|pop up|message|alert|confirmation)",
+    api: "(via|through|using|with|by) ~(web api|webapi|api)",
+    records: "(record|records|row|rows|item|items)",
+    have: "(has|have|contains|contain|shows|show|lists|should have|should contain|should show|must have|must contain|must show)",
+    refresh: "(refresh|refreshes|reload|reloads)"
+};
+
+const ES_BE = "(es|está|son|están|sea|esté|debe ser|debe estar|debería ser|debería estar|tiene que ser|tiene que estar|queda|quede|debe quedar|pasa a ser|pasa a estar)";
+
+const ES = {
+    open: "(abrir|abre|abro|abra|ir al|ir a|ve al|ve a|voy al|voy a|vaya al|vaya a|navegar al|navegar a|navega al|navega a|navego al|navego a)",
+    check: "[(comprobar|comprueba|compruebo|verificar|verifica|verifico|validar|valida|valido|asegurarse de|asegurar|asegura|aseguro|confirmar|confirma|confirmo|revisar|revisa|reviso|ver|veo)[ que] ]",
+    be: ES_BE,
+    notBe: `(no|ya no) ${ES_BE}`,
+    field: "~[campo |columna |atributo ]",
+    valueOf: "[~valor (del|de) ]",
+    subgrid: "~[subcuadrícula |sub-cuadrícula |subgrid |cuadrícula ]",
+    subgridWord: "~(subcuadrícula|sub-cuadrícula|subgrid|cuadrícula)",
+    list: "~(lista|listado|cuadrícula|vista)",
+    dialog: "~(cuadro de diálogo|diálogo|mensaje|aviso|alerta|confirmación|ventana emergente|popup)",
+    api: "(por|vía|mediante|usando|con) ~(web api|webapi|api)",
+    records: "(registro|registros|fila|filas|elemento|elementos)",
+    have: "(tiene|tienen|contiene|contienen|muestra|muestran|lista|debe tener|debe contener|debe mostrar|debería tener|debería contener|debería mostrar|tenga|contenga|muestre)",
+    refresh: "(actualizar|actualiza|actualizo|refrescar|refresca|refresco|recargar|recarga|recargo)"
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------------------------------------------------
+
+type RecordReference = { id: string; entityType: string; name?: string };
+
+const asReference = (value: unknown): RecordReference | undefined => {
+    const candidate: unknown = Array.isArray(value) ? value[0] : value;
+
+    return candidate && typeof candidate === "object" && "id" in candidate && "entityType" in candidate ? candidate as RecordReference : undefined;
+};
+
+const withConstants = (constants: Record<string, string>, ...patterns: Array<string>): Array<StepPattern> => patterns.map(pattern => ({ pattern, with: constants }));
+
+/**
+ * Checks wait for the expected state, as business rules, scripts and plugins need a moment until their results show up
+ */
+const eventually = async (context: StepContext, check: () => Promise<string | undefined>): Promise<void> => {
+    const deadline = Date.now() + context.assertTimeout;
+
+    for (; ;) {
+        const failure = await check();
+
+        if (failure === undefined) {
+            return;
+        }
+
+        if (Date.now() >= deadline) {
+            throw new StepAssertionError(failure);
+        }
+
+        await sleep(Math.max(50, context.xrm.settings.pollInterval));
+    }
+};
+
+const describeField = async (context: StepContext, name: string): Promise<FieldReference> => resolveField(await context.xrm.Form.describe(), name);
+
+const settle = (context: StepContext) => Math.min(500, context.xrm.settings.settleTime);
+
+const setField = async (context: StepContext, fieldName: string, value: StepArg, form?: FormDescription): Promise<void> => {
+    const { attribute } = resolveField(form ?? await context.xrm.Form.describe(), fieldName);
+    const coerced = coerceValue(value, attribute);
+
+    if (coerced.kind === "lookupByName") {
+        await context.xrm.Attribute.setLookupByName(attribute.name, coerced.name, undefined, settle(context));
+    }
+    else {
+        await context.xrm.Attribute.setValue(attribute.name, coerced.value, settle(context));
+    }
+};
+
+const tableRows = (context: StepContext, stepName: string): Array<[string, string]> => {
+    const rows = (context.table?.rows ?? []).filter(row => row.some(cell => cell.trim()));
+
+    if (!rows.length) {
+        throw new Error(`The step "${stepName}" needs a table below it with one row per field: | Field | Value |`);
+    }
+
+    return rows.map(row => {
+        if (row.length < 2) {
+            throw new Error(`Each row of the table needs two columns (field and value), but found: | ${row.join(" | ")} |`);
+        }
+
+        return [row[0].trim(), row[1]];
+    });
+};
+
+const stripShortcut = (label: string) => foldLabel(label.replace(/\s*\([^)]*\)\s*$/, ""));
+
+interface FoundButton {
+    dataId: string;
+    label: string;
+}
+
+/**
+ * Finds a command bar button by its label, ignoring case, accents and keyboard shortcuts like "Save (CTRL+S)".
+ * If the button is inside of the overflow menu, the menu stays open so the button can be clicked.
+ */
+const findButton = async (context: StepContext, name: string): Promise<{ button?: FoundButton; available: Array<string> }> => {
+    const { Button, page } = context.xrm;
+    const wanted = foldLabel(name);
+    const available = new Set<string>();
+
+    const search = async () => {
+        const buttons = await Button.list();
+
+        buttons.forEach(b => b.label && available.add(b.label));
+
+        return buttons.find(b => b.dataId && (b.dataId === name || foldLabel(b.label) === wanted || stripShortcut(b.label) === wanted));
+    };
+
+    let button = await search();
+
+    if (!button && await Button.expandMoreCommands()) {
+        button = await search();
+
+        if (!button) {
+            await page.keyboard.press("Escape");
+        }
+    }
+
+    return { button, available: [...available] };
+};
+
+const clickButton = async (context: StepContext, name: string): Promise<void> => {
+    const { button, available } = await findButton(context, name);
+
+    if (button) {
+        await context.xrm.Button.click({ byDataId: button.dataId }, false);
+        return;
+    }
+
+    try {
+        await context.xrm.Button.click(name.includes("|") ? { byDataId: name } : { byLabel: name });
+    }
+    catch {
+        const hints = suggest(name, available);
+
+        throw new Error(`Button "${name}" was not found.${hints.length ? ` Did you mean: ${hints.map(h => `"${h}"`).join(", ")}?` : ""} Visible buttons: ${available.map(a => `"${a}"`).join(", ") || "none"}`);
+    }
+};
+
+const isButtonVisible = async (context: StepContext, name: string): Promise<boolean> => {
+    const { button } = await findButton(context, name);
+
+    // The overflow menu would cover the form if it stayed open
+    await context.xrm.page.keyboard.press("Escape").catch(() => undefined);
+
+    return !!button;
+};
+
+const plainText = (value: unknown, attribute: FormAttributeInfo): string => {
+    if (isEmptyValue(value)) {
+        return "";
+    }
+
+    const optionText = (v: unknown) => (attribute.options ?? []).find(o => o.value === v)?.text ?? `${v as string}`;
+
+    switch (attribute.type) {
+        case "optionset":
+        case "boolean":
+            return optionText(value);
+        case "multiselectoptionset":
+            return (value as Array<unknown>).map(optionText).join(", ");
+        case "lookup":
+            return (value as Array<{ name?: string; id: string }>).map(v => v.name ?? v.id).join(", ");
+        default:
+            return `${value as string}`;
+    }
+};
+
+const quote = (arg: StepArg) => arg.text === "" ? "empty" : `"${arg.text}"`;
+
+const FIELD_STATE_TEXT: Record<string, string> = {
+    visible: "visible", hidden: "hidden", editable: "editable", locked: "locked", required: "required", notRequired: "not required",
+    optional: "optional", notOptional: "not optional", recommended: "recommended", notRecommended: "not recommended", empty: "empty", notEmpty: "filled"
+};
+
+const fieldStateFailure = ({ attribute, controls, label }: FieldReference, state: string): string | undefined => {
+    const visible = controls.filter(c => c.visible);
+    const relevant = visible.length ? visible : controls;
+    const fail = (actual: string) => `Expected "${label}" to be ${FIELD_STATE_TEXT[state]}, but it is ${actual}`;
+
+    switch (state) {
+        case "visible": return visible.length ? undefined : fail(controls.length ? "hidden" : "not on the form");
+        case "hidden": return visible.length ? fail("visible") : undefined;
+        case "editable": return visible.some(c => !c.disabled) ? undefined : fail(visible.length ? "locked" : "hidden");
+        case "locked": return relevant.some(c => !c.disabled) ? fail("editable") : undefined;
+        case "required": return attribute.requiredLevel === "required" ? undefined : fail(attribute.requiredLevel === "none" ? "optional" : attribute.requiredLevel);
+        case "notRequired": return attribute.requiredLevel !== "required" ? undefined : fail("required");
+        case "optional": return attribute.requiredLevel === "none" ? undefined : fail(attribute.requiredLevel);
+        case "notOptional": return attribute.requiredLevel !== "none" ? undefined : fail("optional");
+        case "recommended": return attribute.requiredLevel === "recommended" ? undefined : fail(attribute.requiredLevel === "none" ? "optional" : attribute.requiredLevel);
+        case "notRecommended": return attribute.requiredLevel !== "recommended" ? undefined : fail("recommended");
+        case "empty": return isEmptyValue(attribute.value) ? undefined : fail(displayValue(attribute.value, attribute));
+        case "notEmpty": return isEmptyValue(attribute.value) ? fail("empty") : undefined;
+        default: throw new Error(`Unknown field state '${state}'`);
+    }
+};
+
+interface StatePair {
+    positive: string;
+    negative: string;
+    en: [string, string?];
+    es: [string, string?];
+}
+
+const VISIBILITY: StatePair = {
+    positive: "visible", negative: "hidden",
+    en: ["(visible|shown|displayed|available)", "(hidden|invisible|unavailable)"],
+    es: ["(visible|visibles|disponible|mostrado|mostrada)", "(oculto|oculta|invisible|escondido|escondida)"]
+};
+
+const FIELD_STATES: Array<StatePair> = [
+    VISIBILITY,
+    {
+        positive: "editable", negative: "locked",
+        en: ["(editable|unlocked|enabled)", "(locked|read only|read-only|readonly|disabled)"],
+        es: ["(editable|desbloqueado|desbloqueada|habilitado|habilitada|modificable)", "(bloqueado|bloqueada|de solo lectura|solo lectura|deshabilitado|deshabilitada|inhabilitado|inhabilitada)"]
+    },
+    { positive: "required", negative: "notRequired", en: ["(business required|required|mandatory)"], es: ["(obligatorio|obligatoria|requerido|requerida)"] },
+    { positive: "optional", negative: "notOptional", en: ["optional"], es: ["(opcional|opcionales)"] },
+    { positive: "recommended", negative: "notRecommended", en: ["(business recommended|recommended)"], es: ["(recomendado|recomendada)"] },
+    {
+        positive: "empty", negative: "notEmpty",
+        en: ["(empty|blank)", "(filled in|filled|populated|set)"],
+        es: ["(vacío|vacía|en blanco)", "(relleno|rellena|rellenado|rellenada|informado|informada)"]
+    }
+];
+
+const TAB_STATES: Array<StatePair> = [
+    VISIBILITY,
+    {
+        positive: "expanded", negative: "collapsed",
+        en: ["(expanded|open|opened|active|selected)", "(collapsed|closed)"],
+        es: ["(expandida|abierta|desplegada|activa|seleccionada)", "(contraída|cerrada|plegada)"]
+    }
+];
+
+/**
+ * Builds all sentences for "<subject> is <state>", "<subject> is not <state>" and so on
+ */
+const statePatterns = (language: "en" | "es", subject: string, pairs: Array<StatePair>): Array<StepPattern> => {
+    const words = language === "en" ? EN : ES;
+
+    return pairs.flatMap(pair => {
+        const [positive, negative] = pair[language];
+
+        return [
+            ...withConstants({ state: pair.negative }, `${subject} ${words.notBe} ${positive}`),
+            ...withConstants({ state: pair.positive }, `${subject} ${words.be} ${positive}`),
+            ...(negative ? [
+                ...withConstants({ state: pair.positive }, `${subject} ${words.notBe} ${negative}`),
+                ...withConstants({ state: pair.negative }, `${subject} ${words.be} ${negative}`)
+            ] : [])
+        ];
+    });
+};
+
+const COUNT_MODES = {
+    en: { min: "(at least|a minimum of|minimum|no less than|no fewer than)", max: "(at most|a maximum of|maximum|no more than|up to)", more: "more than", less: "(less than|fewer than)", exact: "[exactly ]" },
+    es: { min: "(al menos|como mínimo|mínimo|por lo menos)", max: "(como máximo|máximo|como mucho|no más de|hasta)", more: "más de", less: "menos de", exact: "[exactamente ]" }
+};
+
+/**
+ * Builds all sentences for "<subject> has [at least|at most|...] <n> records"
+ */
+const countPatterns = (language: "en" | "es", subject: string, emptySubject: string): Array<StepPattern> => {
+    const words = language === "en" ? EN : ES;
+    const modes = COUNT_MODES[language];
+    const none = language === "en"
+        ? `${subject} (has no|have no|contains no|shows no|should have no|should contain no|should show no|must have no) ${words.records}`
+        : `${subject} no ${words.have} [ningún |ninguna ]${words.records}`;
+    const empty = language === "en" ? "empty" : "(vacía|vacío)";
+
+    return [
+        ...withConstants({ mode: "exact", count: "0" }, none, `${emptySubject} ${words.be} ${empty}`),
+        ...withConstants({ mode: "min" }, `${subject} ${words.have} ${modes.min} {count#} ${words.records}`),
+        ...withConstants({ mode: "max" }, `${subject} ${words.have} ${modes.max} {count#} ${words.records}`),
+        ...withConstants({ mode: "more" }, `${subject} ${words.have} ${modes.more} {count#} ${words.records}`),
+        ...withConstants({ mode: "less" }, `${subject} ${words.have} ${modes.less} {count#} ${words.records}`),
+        ...withConstants({ mode: "exact" }, `${subject} ${words.have} ${modes.exact}{count#} ${words.records}`)
+    ];
+};
+
+const countFailure = (what: string, actual: number, mode: string, expected: number): string | undefined => {
+    const checks: Record<string, [boolean, string]> = {
+        exact: [actual === expected, `${expected}`],
+        min: [actual >= expected, `at least ${expected}`],
+        max: [actual <= expected, `at most ${expected}`],
+        more: [actual > expected, `more than ${expected}`],
+        less: [actual < expected, `less than ${expected}`]
+    };
+
+    const [ok, text] = checks[mode];
+
+    return ok ? undefined : `Expected ${what} to have ${text} record(s), but it has ${actual}`;
+};
+
+const apiValue = (raw: string, variables: Map<string, unknown>): unknown => {
+    const arg = argFromText(raw, variables);
+    const reference = asReference(arg.variable);
+
+    if (reference) {
+        return reference.id;
+    }
+
+    if (arg.quoted) {
+        return arg.variable !== undefined && typeof arg.variable !== "object" ? arg.variable : arg.text;
+    }
+
+    const text = arg.text.trim();
+
+    if (text === "true" || text === "false") {
+        return text === "true";
+    }
+
+    if (text === "null" || text === "") {
+        return null;
+    }
+
+    return /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : text;
+};
+
+const sanitizeFileName = (name: string) => name.replace(/[^\p{L}\p{N}._-]+/gu, "_").replace(/^_+|_+$/g, "") || "screenshot";
+
+const COMPARE_TEXT: Record<string, string> = { gt: "greater than", gte: "at least", lt: "less than", lte: "at most" };
+
+const compareFailure = ({ attribute, label }: FieldReference, expected: StepArg, mode: string): string | undefined => {
+    const actual = attribute.value;
+    const message = (actualText: string) => `Expected "${label}" to be ${COMPARE_TEXT[mode]} ${expected.text}, but it is ${actualText}`;
+
+    if (isEmptyValue(actual)) {
+        return message("empty");
+    }
+
+    let left: number;
+    let right: number;
+
+    if (attribute.type === "datetime") {
+        const parsed = parseDate(expected.text.trim());
+
+        if (!parsed) {
+            throw new Error(`"${expected.text}" is not a date I understand. Use for example 2026-12-31, 31/12/2026, today or today + 7 days`);
+        }
+
+        const actualDate = new Date(actual as string);
+
+        left = parsed.hasTime ? actualDate.getTime() : new Date(actualDate.getFullYear(), actualDate.getMonth(), actualDate.getDate()).getTime();
+        right = parsed.date.getTime();
+    }
+    else {
+        const number = parseNumber(expected.text);
+
+        if (number === undefined || typeof actual !== "number") {
+            throw new Error(`"${label}" can't be compared with "${expected.text}", only numbers and dates can be greater or less than a value`);
+        }
+
+        left = actual;
+        right = number;
+    }
+
+    const ok = mode === "gt" ? left > right : mode === "gte" ? left >= right : mode === "lt" ? left < right : left <= right;
+
+    return ok ? undefined : message(displayValue(actual, attribute));
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The steps. The first step which matches wins, so specific steps come before generic ones.
+// ---------------------------------------------------------------------------------------------------------------------
+
+export const builtInSteps: Array<StepDefinition> = [
+    // ------------------------------------------------------------------------------------------------------- test data
+    {
+        id: "data.create",
+        category: "data",
+        description: {
+            en: "Creates a record directly via Web API, which is much faster than the UI. Ideal for preparing test data. Columns are logical names. Add \"as <name>\" to use the record later as {{name}}.",
+            es: "Crea un registro directamente por Web API, mucho más rápido que por la interfaz. Ideal para preparar datos de prueba. Las columnas son nombres lógicos. Añade \"como <nombre>\" para usar el registro después como {{nombre}}."
+        },
+        patterns: {
+            en: [
+                `(create|creates|insert|inserts) ~{entity+} ${EN.api}[ with ~following (values|data)] as {name}`,
+                `(create|creates|insert|inserts) ~{entity+} ${EN.api}[ with ~following (values|data)]`
+            ],
+            es: [
+                `(crear|crea|creo|insertar|inserta|inserto) ~{entity+} ${ES.api}[ con ~siguientes (valores|datos)] como {name}`,
+                `(crear|crea|creo|insertar|inserta|inserto) ~{entity+} ${ES.api}[ con ~siguientes (valores|datos)]`
+            ]
+        },
+        examples: { en: ["Create an account via API as customer"], es: ["Crear una cuenta por API como cliente"] },
+        needsTable: true,
+        rawArgs: ["name"],
+        run: async (context, { entity, name }) => {
+            const info = await context.xrm.Metadata.resolveEntity(entity.text);
+            const data: Record<string, unknown> = {};
+
+            for (const [column, raw] of tableRows(context, "create via API")) {
+                data[column] = apiValue(raw, context.variables);
+            }
+
+            const result = await context.xrm.WebApi.createRecord(info.logicalName, data);
+            const primaryName = info.primaryNameAttribute ? data[info.primaryNameAttribute] : undefined;
+            const reference: RecordReference = { id: normalizeGuid(result.id), entityType: info.logicalName, name: typeof primaryName === "string" ? primaryName : undefined };
+
+            if (name) {
+                context.variables.set(name.text, reference);
+            }
+
+            context.log(`Created ${info.logicalName} ${reference.id}`);
+        }
+    },
+    {
+        id: "data.delete",
+        category: "data",
+        description: {
+            en: "Deletes a remembered record via Web API. Ideal for cleaning up. Does not fail if the record is already gone.",
+            es: "Elimina por Web API un registro recordado. Ideal para la limpieza. No falla si el registro ya no existe."
+        },
+        patterns: {
+            en: [`(delete|deletes|remove|removes) ~[record ]{record!} ${EN.api}`],
+            es: [`(eliminar|elimina|elimino|borrar|borra|borro) ~[registro ]{record!} ${ES.api}`]
+        },
+        examples: { en: ["Delete {{customer}} via API"], es: ["Eliminar {{cliente}} por API"] },
+        run: async (context, { record }) => {
+            const reference = asReference(record.variable);
+
+            if (!reference) {
+                throw new Error("Deleting via API needs a remembered record, e.g. \"Remember the record as customer\" followed by \"Delete {{customer}} via API\"");
+            }
+
+            try {
+                await context.xrm.WebApi.deleteRecord(reference.entityType, reference.id);
+            }
+            catch (e) {
+                if (!/does not exist|not found|0x80040217/i.test((e as Error).message)) {
+                    throw e;
+                }
+
+                context.log(`${reference.entityType} ${reference.id} was already deleted`);
+            }
+        }
+    },
+
+    // ------------------------------------------------------------------------------------------------------- variables
+    {
+        id: "variables.define",
+        category: "other",
+        description: { en: "Defines a variable which can be used in later steps as {{name}}.", es: "Define una variable que se puede usar en pasos posteriores como {{nombre}}." },
+        patterns: {
+            en: ["(define|defines|set|sets) ~variable {name} (as|to|=) {value*}"],
+            es: ["(definir|define|defino|establecer|establece|establezco) ~variable {name} (como|a|=) {value*}"]
+        },
+        examples: { en: ["Define variable company as \"Contoso {{random}}\""], es: ["Definir la variable empresa como \"Contoso {{random}}\""] },
+        rawArgs: ["name"],
+        run: (context, { name, value }) => {
+            context.variables.set(name.text, value.variable ?? value.text);
+            return Promise.resolve();
+        }
+    },
+    {
+        id: "variables.rememberRecord",
+        category: "other",
+        description: {
+            en: "Remembers the record which is currently open, for opening it again, using it in lookups or deleting it during cleanup.",
+            es: "Recuerda el registro abierto actualmente, para volver a abrirlo, usarlo en lookups o eliminarlo en la limpieza."
+        },
+        patterns: {
+            en: ["(remember|remembers|store|stores|keep|keeps|save|saves) ~[current ][record ](record|id) as {name}"],
+            es: ["(recordar|recuerda|recuerdo|guardar|guarda|guardo|almacenar|almacena|almaceno|anotar|anota|anoto) ~(id del registro|identificador|registro|id) como {name}"]
+        },
+        examples: { en: ["Remember the record as customer"], es: ["Recordar el registro como cliente"] },
+        rawArgs: ["name"],
+        run: async (context, { name }) => {
+            const reference = await context.xrm.Entity.getEntityReference();
+
+            if (!reference.id) {
+                throw new Error("The record has no id yet, save it before remembering it");
+            }
+
+            context.variables.set(name.text, { id: normalizeGuid(reference.id), entityType: reference.entityType, name: reference.name });
+        }
+    },
+    {
+        id: "variables.rememberValue",
+        category: "other",
+        description: { en: "Remembers the current value of a field as variable.", es: "Recuerda el valor actual de un campo como variable." },
+        patterns: {
+            en: [`(remember|remembers|store|stores|keep|keeps|save|saves) ${EN.valueOf}${EN.field}{field+} as {name}`],
+            es: [`(recordar|recuerda|recuerdo|guardar|guarda|guardo|almacenar|almacena|almaceno|anotar|anota|anoto) ${ES.valueOf}${ES.field}{field+} como {name}`]
+        },
+        examples: { en: ["Remember the value of Account Name as company"], es: ["Recordar el valor de Nombre de cuenta como empresa"] },
+        rawArgs: ["name"],
+        run: async (context, { field, name }) => {
+            const { attribute } = await describeField(context, field.text);
+
+            context.variables.set(name.text, attribute.type === "optionset" || attribute.type === "boolean" ? plainText(attribute.value, attribute) : attribute.value);
+        }
+    },
+
+    // ----------------------------------------------------------------------------------------------------------- other
+    {
+        id: "other.screenshot",
+        category: "other",
+        description: { en: "Takes a screenshot of the whole page.", es: "Hace una captura de pantalla de toda la página." },
+        patterns: {
+            en: ["(take|takes|capture|captures|make|makes) ~screenshot[ (as|named|called|to) {name+}]"],
+            es: ["(hacer|haz|hago|tomar|toma|tomo|capturar|captura|capturo|sacar|saca|saco) ~(captura de pantalla|captura|pantallazo|screenshot)[ (como|llamada|con nombre|en) {name+}]"]
+        },
+        examples: { en: ["Take a screenshot", "Take a screenshot as \"account-saved\""], es: ["Hacer una captura de pantalla", "Hacer una captura como \"cuenta-guardada\""] },
+        run: async (context, { name }) => {
+            const directory = context.artifactsDir ?? "reports";
+            const file = path.join(directory, `${sanitizeFileName(name?.text ?? `screenshot-${Date.now()}`)}.png`);
+
+            await mkdir(directory, { recursive: true });
+            await context.xrm.page.screenshot({ path: file, fullPage: true });
+            context.log(`Screenshot saved to ${file}`);
+        }
+    },
+    {
+        id: "wait.time",
+        category: "other",
+        description: {
+            en: "Waits for a fixed time. Rarely needed, as every step already waits until D365 is idle.",
+            es: "Espera un tiempo fijo. Rara vez hace falta, ya que cada paso espera a que D365 esté inactivo."
+        },
+        patterns: {
+            en: [
+                { pattern: "(wait|waits|pause|pauses|sleep|sleeps)[ for] {amount#} (milliseconds|millisecond|ms)", with: { unit: "ms" } },
+                "(wait|waits|pause|pauses|sleep|sleeps)[ for] {amount#} (seconds|second|secs|sec|s)"
+            ],
+            es: [
+                { pattern: "(esperar|espera|espero|pausar|pausa|pauso) {amount#} (milisegundos|milisegundo|ms)", with: { unit: "ms" } },
+                "(esperar|espera|espero|pausar|pausa|pauso) {amount#} (segundos|segundo|seg|s)"
+            ]
+        },
+        examples: { en: ["Wait 2 seconds"], es: ["Esperar 2 segundos"] },
+        run: async (_context, { amount, unit }) => {
+            let value = parseNumber(amount.text);
+
+            if (value === undefined) {
+                value = parseCount(amount.text);
+            }
+
+            await sleep(unit ? value : value * 1000);
+        }
+    },
+    {
+        id: "wait.idle",
+        category: "other",
+        description: { en: "Waits until D365 has finished all pending work.", es: "Espera hasta que D365 termina todo el trabajo pendiente." },
+        patterns: {
+            en: [
+                "(wait|waits) (for|until) ~(application|app|page|form|system|record) (to finish loading|finishes loading|has finished loading|has loaded|to load|loads)",
+                "(wait|waits)[ (for|until)] ~(application|app|page|form|system|record)[ (to become|to be|is)][ (idle|ready|loaded)]",
+                "(wait|waits) (until|for) (everything|it) (is|has) (loaded|ready|idle)"
+            ],
+            es: [
+                "(esperar|espera|espero) (a que|hasta que) ~(aplicación|app|página|formulario|sistema|registro) (esté|está|termine|acabe|cargue|haya cargado)[ (lista|listo|inactiva|inactivo|cargada|cargado|de cargar)]",
+                "(esperar|espera|espero) (a que termine de cargar|a que todo cargue|a que cargue|a que esté listo|la carga)"
+            ]
+        },
+        examples: { en: ["Wait until the form is ready"], es: ["Esperar a que el formulario esté listo"] },
+        run: async (context) => {
+            await context.xrm.waitForIdleness();
+        }
+    },
+
+    // --------------------------------------------------------------------------------------------------------- dialogs
+    {
+        id: "dialog.confirm",
+        category: "buttons",
+        description: { en: "Confirms the dialog which is currently open (OK / Yes).", es: "Confirma el diálogo que está abierto (Aceptar / Sí)." },
+        patterns: {
+            en: [`(confirm|confirms|accept|accepts|approve|approves) ${EN.dialog}`, `(click|clicks|press|presses|choose|chooses) (ok|yes|confirm) (in|on) ${EN.dialog}`],
+            es: [`(confirmar|confirma|confirmo|aceptar|acepta|acepto) ${ES.dialog}`, `(pulsar|pulsa|pulso|elegir|elige|elijo) (aceptar|ok|sí|confirmar) en ${ES.dialog}`]
+        },
+        examples: { en: ["Confirm the dialog"], es: ["Confirmar el diálogo"] },
+        run: async (context) => {
+            await context.xrm.Dialog.confirm();
+        }
+    },
+    {
+        id: "dialog.cancel",
+        category: "buttons",
+        description: { en: "Cancels the dialog which is currently open.", es: "Cancela el diálogo que está abierto." },
+        patterns: {
+            en: [`(cancel|cancels|dismiss|dismisses|close|closes|reject|rejects|decline|declines) ${EN.dialog}`, `(click|clicks|press|presses|choose|chooses) (cancel|no) (in|on) ${EN.dialog}`],
+            es: [`(cancelar|cancela|cancelo|cerrar|cierra|cierro|rechazar|rechaza|rechazo|descartar|descarta|descarto) ${ES.dialog}`, `(pulsar|pulsa|pulso|elegir|elige|elijo) (cancelar|no) en ${ES.dialog}`]
+        },
+        examples: { en: ["Cancel the dialog"], es: ["Cancelar el diálogo"] },
+        run: async (context) => {
+            await context.xrm.Dialog.cancel();
+        }
+    },
+
+    // ------------------------------------------------------------------------------------------------------ navigation
+    {
+        id: "navigation.openApp",
+        category: "navigation",
+        description: { en: "Opens a model-driven app by its name, unique name or id.", es: "Abre una aplicación basada en modelo por su nombre, nombre único o id." },
+        patterns: {
+            en: [`${EN.open} ~(application|app) {app+}`, "(switch|switches|change|changes) to ~(application|app) {app+}", `${EN.open} ~{app+} (application|app)`],
+            es: [`${ES.open} ~(aplicación|app) {app+}`, "(cambiar|cambia|cambio) (al|a) ~(aplicación|app) {app+}"]
+        },
+        examples: { en: ["Open the app \"Sales Hub\""], es: ["Abrir la aplicación \"Centro de ventas\""] },
+        run: async (context, { app }) => {
+            await context.xrm.Navigation.openAppByName(app.text);
+        }
+    },
+    {
+        id: "navigation.quickCreate",
+        category: "navigation",
+        description: { en: "Opens the quick create form of a table.", es: "Abre el formulario de creación rápida de una tabla." },
+        patterns: {
+            en: ["(open|opens|start|starts|use|uses) ~quick create[ form] (for|of) ~{entity+}", "quick create ~{entity+}"],
+            es: ["(abrir|abre|abro|iniciar|inicia|inicio|usar|usa|uso) ~creación rápida (de|para) ~{entity+}", "creación rápida de ~{entity+}"]
+        },
+        examples: { en: ["Open the quick create for contact"], es: ["Abrir la creación rápida de contacto"] },
+        run: async (context, { entity }) => {
+            const info = await context.xrm.Metadata.resolveEntity(entity.text);
+
+            await context.xrm.Navigation.openQuickCreate(info.logicalName);
+        }
+    },
+    {
+        id: "navigation.openRememberedRecord",
+        category: "navigation",
+        description: { en: "Opens a record which was remembered or created before.", es: "Abre un registro que se recordó o creó anteriormente." },
+        patterns: { en: [`${EN.open} ~record {record!}`], es: [`${ES.open} ~registro {record!}`] },
+        examples: { en: ["Open the record {{customer}}"], es: ["Abrir el registro {{cliente}}"] },
+        run: async (context, { record }) => {
+            const reference = asReference(record.variable);
+
+            if (reference) {
+                await context.xrm.Navigation.openUpdateForm(reference.entityType, reference.id);
+            }
+            else if (/^\d+$/.test(record.text.trim())) {
+                await context.xrm.Grid.openNthRecord(Number(record.text) - 1);
+            }
+            else {
+                throw new Error(`"${record.text}" is not a remembered record. Use "Remember the record as customer" first, or name the table: Open the account "${record.text}"`);
+            }
+        }
+    },
+    {
+        id: "grid.openRecord",
+        category: "navigation",
+        description: { en: "Opens a record of the list which is currently shown. Counting starts at 1.", es: "Abre un registro de la lista que se muestra actualmente. Se empieza a contar en 1." },
+        patterns: {
+            en: [`${EN.open} ~(record|row) {position#}[ (of|in|from) ${EN.list}]`, `${EN.open} ~{position} (record|row)[ (of|in|from) ${EN.list}]`],
+            es: [`${ES.open} ~(registro|fila) {position#}[ (del|de|en) ${ES.list}]`, `${ES.open} ~{position} (registro|fila)[ (del|de|en) ${ES.list}]`]
+        },
+        examples: { en: ["Open record 1 of the list", "Open the first record"], es: ["Abrir el registro 1 de la lista", "Abrir el primer registro"] },
+        run: async (context, { position }) => {
+            await context.xrm.Grid.openNthRecord(parseCount(position.text) - 1);
+        }
+    },
+    {
+        id: "grid.selectRecord",
+        category: "navigation",
+        description: { en: "Selects a record of the list which is currently shown. Counting starts at 1.", es: "Selecciona un registro de la lista que se muestra actualmente. Se empieza a contar en 1." },
+        patterns: {
+            en: [`(select|selects|check|checks|mark|marks) ~(record|row) {position#}[ (of|in|from) ${EN.list}]`, `(select|selects|mark|marks) ~{position} (record|row)[ (of|in|from) ${EN.list}]`],
+            es: [`(seleccionar|selecciona|selecciono|marcar|marca|marco) ~(registro|fila) {position#}[ (del|de|en) ${ES.list}]`, `(seleccionar|selecciona|selecciono|marcar|marca|marco) ~{position} (registro|fila)[ (del|de|en) ${ES.list}]`]
+        },
+        examples: { en: ["Select record 2 of the list"], es: ["Seleccionar el registro 2 de la lista"] },
+        run: async (context, { position }) => {
+            await context.xrm.Grid.selectNthRecord(parseCount(position.text) - 1);
+        }
+    },
+    {
+        id: "subgrid.openRecord",
+        category: "subgrids",
+        description: { en: "Opens a record of a subgrid. Counting starts at 1.", es: "Abre un registro de una subcuadrícula. Se empieza a contar en 1." },
+        patterns: {
+            en: [`${EN.open} ~(record|row) {position#} (of|in|from) ${EN.subgrid}{subgrid+}`, `${EN.open} ~{position} (record|row) (of|in|from) ${EN.subgrid}{subgrid+}`],
+            es: [`${ES.open} ~(registro|fila) {position#} (del|de|en) ${ES.subgrid}{subgrid+}`, `${ES.open} ~{position} (registro|fila) (del|de|en) ${ES.subgrid}{subgrid+}`]
+        },
+        examples: { en: ["Open record 1 of the subgrid Contacts", "Open the first record of Contacts"], es: ["Abrir el registro 1 de la subcuadrícula Contactos", "Abrir el primer registro de Contactos"] },
+        run: async (context, { position, subgrid }) => {
+            const control = resolveSubgrid(await context.xrm.Form.describe(), subgrid.text);
+
+            await context.xrm.SubGrid.openNthRecord(control.name, parseCount(position.text) - 1);
+        }
+    },
+    {
+        id: "subgrid.newRecord",
+        category: "subgrids",
+        description: { en: "Clicks the add new button of a subgrid.", es: "Pulsa el botón de nuevo registro de una subcuadrícula." },
+        patterns: {
+            en: [
+                `(add|adds|create|creates) ~[new ](record|row) (in|to|on) ${EN.subgrid}{subgrid+}`,
+                `(add|adds|create|creates) ~[new ]{entity+} (in|to|on) ${EN.subgridWord} {subgrid+}`,
+                `(click|clicks|press|presses) ~(add new|new|add)[ button] (in|of|on) ${EN.subgrid}{subgrid+}`
+            ],
+            es: [
+                `(añadir|añade|añado|agregar|agrega|agrego|crear|crea|creo) ~[nuevo |nueva ](registro|fila) (en|a) ${ES.subgrid}{subgrid+}`,
+                `(añadir|añade|añado|agregar|agrega|agrego|crear|crea|creo) ~[nuevo |nueva ]{entity+} (en|a) ${ES.subgridWord} {subgrid+}`
+            ]
+        },
+        examples: { en: ["Add a new record in the subgrid Contacts"], es: ["Añadir un nuevo registro en la subcuadrícula Contactos"] },
+        run: async (context, { subgrid }) => {
+            const control = resolveSubgrid(await context.xrm.Form.describe(), subgrid.text);
+
+            await context.xrm.SubGrid.createNewRecord(control.name);
+        }
+    },
+    {
+        id: "subgrid.refresh",
+        category: "subgrids",
+        description: { en: "Refreshes a subgrid.", es: "Actualiza una subcuadrícula." },
+        patterns: { en: [`${EN.refresh} ${EN.subgridWord} {subgrid+}`], es: [`${ES.refresh} ${ES.subgridWord} {subgrid+}`] },
+        examples: { en: ["Refresh the subgrid Contacts"], es: ["Actualizar la subcuadrícula Contactos"] },
+        run: async (context, { subgrid }) => {
+            const control = resolveSubgrid(await context.xrm.Form.describe(), subgrid.text);
+
+            await context.xrm.SubGrid.refresh(control.name);
+        }
+    },
+    {
+        id: "navigation.openList",
+        category: "navigation",
+        description: { en: "Opens the list of records of a table.", es: "Abre la lista de registros de una tabla." },
+        patterns: {
+            en: [`${EN.open} ${EN.list} of ~{entity+}`, `${EN.open} ~{entity+} ${EN.list.slice(1)}`, "(show|shows|list|lists) all ~{entity+}"],
+            es: [`${ES.open} ${ES.list} de ~{entity+}`, "(mostrar|muestra|muestro|listar|lista|listo) (todos|todas) ~{entity+}"]
+        },
+        examples: { en: ["Open the list of accounts", "Show all accounts"], es: ["Abrir la lista de cuentas", "Mostrar todas las cuentas"] },
+        run: async (context, { entity }) => {
+            const info = await context.xrm.Metadata.resolveEntity(entity.text);
+
+            await context.xrm.Navigation.openEntityList(info.logicalName);
+        }
+    },
+    {
+        id: "navigation.openTab",
+        category: "navigation",
+        description: { en: "Opens a tab of the form, by label or name.", es: "Abre una pestaña del formulario, por etiqueta o nombre." },
+        patterns: {
+            en: [
+                `${EN.open} ~tab {tab+}`,
+                `${EN.open} ~{tab+} tab`,
+                "(switch to|switches to|change to|changes to|select|selects|click on|click|clicks on|clicks|expand|expands) ~tab {tab+}",
+                "(switch to|switches to|change to|changes to|select|selects|click on|click|clicks on|clicks|expand|expands) ~{tab+} tab"
+            ],
+            es: [
+                `${ES.open} ~(pestaña|ficha) {tab+}`,
+                "(seleccionar|selecciona|selecciono|pulsar|pulsa|pulso|expandir|expande|expando|cambiar a|cambia a|cambio a|hacer clic en|haz clic en|hago clic en) ~(pestaña|ficha) {tab+}"
+            ]
+        },
+        examples: { en: ["Open the tab Details", "Go to the Details tab"], es: ["Abrir la pestaña Detalles", "Ir a la pestaña Detalles"] },
+        run: async (context, { tab }) => {
+            const info = resolveTab(await context.xrm.Form.describe(), tab.text);
+
+            await context.xrm.Tab.open(info.name);
+        }
+    },
+    {
+        id: "navigation.switchForm",
+        category: "navigation",
+        description: { en: "Switches to another form of the table, by its label or id.", es: "Cambia a otro formulario de la tabla, por su etiqueta o id." },
+        patterns: {
+            en: ["(switch|switches|change|changes) to ~form {form+}", "(switch|switches|change|changes) to ~{form+} form", "(use|uses|select|selects|open|opens) ~form {form+}"],
+            es: ["(cambiar|cambia|cambio) (al|a) ~formulario {form+}", "(usar|usa|uso|seleccionar|selecciona|selecciono|abrir|abre|abro) ~formulario {form+}"]
+        },
+        examples: { en: ["Switch to the form \"Account for Interactive experience\""], es: ["Cambiar al formulario \"Cuenta para experiencia interactiva\""] },
+        run: async (context, { form }) => {
+            await context.xrm.Form.switch(isGuid(form.text) ? { byId: normalizeGuid(form.text) } : { byName: form.text });
+        }
+    },
+    {
+        id: "navigation.newRecord",
+        category: "navigation",
+        description: { en: "Opens the form for creating a new record. Tables can be named by logical name or display name.", es: "Abre el formulario para crear un registro nuevo. Las tablas se pueden indicar por nombre lógico o nombre para mostrar." },
+        patterns: {
+            en: [
+                "(create|creates|open|opens|add|adds|start|starts) ~new {entity+}[ record| form]",
+                "new {entity+}[ record| form]",
+                `${EN.open} ~(create form|new form) (for|of) ~{entity+}`,
+                "(create|creates) ~{entity+}[ record]"
+            ],
+            es: [
+                "(crear|crea|creo|cree|abrir|abre|abro|añadir|añade|añado|agregar|agrega|agrego) ~(nuevo|nueva) {entity+}",
+                "(nuevo|nueva) {entity+}",
+                `${ES.open} ~formulario de (creación|alta) de ~{entity+}`,
+                "(crear|crea|creo|cree) ~{entity+}"
+            ]
+        },
+        examples: { en: ["Create a new account", "Open a new contact form"], es: ["Crear una nueva cuenta", "Abrir un nuevo contacto"] },
+        run: async (context, { entity }) => {
+            const info = await context.xrm.Metadata.resolveEntity(entity.text);
+
+            await context.xrm.Navigation.openCreateForm(info.logicalName);
+        }
+    },
+    {
+        id: "navigation.openRecord",
+        category: "navigation",
+        description: {
+            en: "Opens an existing record by its name (has to be unique), its id or a remembered record.",
+            es: "Abre un registro existente por su nombre (tiene que ser único), su id o un registro recordado."
+        },
+        patterns: {
+            en: [`${EN.open} ~{entity+}[ record] (named|called|with ~name|with ~id) {name!}`, `${EN.open} ~{entity+}[ record] {name!}`],
+            es: [`${ES.open} ~{entity+} (llamado|llamada|con ~nombre|de nombre|con ~identificador|con ~id) {name!}`, `${ES.open} ~{entity+} {name!}`]
+        },
+        examples: { en: ["Open the account \"Contoso\"", "Open the contact named \"Jane Doe\""], es: ["Abrir la cuenta \"Contoso\"", "Abrir el contacto llamado \"Jane Doe\""] },
+        run: async (context, { entity, name }) => {
+            const reference = asReference(name.variable);
+
+            if (reference) {
+                await context.xrm.Navigation.openUpdateForm(reference.entityType, reference.id);
+                return;
+            }
+
+            const info = await context.xrm.Metadata.resolveEntity(entity.text);
+
+            if (isGuid(name.text)) {
+                await context.xrm.Navigation.openUpdateForm(info.logicalName, normalizeGuid(name.text));
+            }
+            else {
+                await context.xrm.Navigation.openRecordByName(info.logicalName, name.text);
+            }
+        }
+    },
+
+    // ---------------------------------------------------------------------------------------------------------- fields
+    {
+        id: "fields.fill",
+        category: "fields",
+        description: {
+            en: "Sets several fields at once. Needs a table (or a nested list) below it with one row per field: field and value.",
+            es: "Establece varios campos a la vez. Necesita debajo una tabla (o una lista anidada) con una fila por campo: campo y valor."
+        },
+        patterns: {
+            en: [
+                "(fill in|fills in|fill out|fills out|fill|fills|complete|completes) ~(form|fields|record)[ with ~following (values|data)]",
+                "(fill in|fills in|fill|fills|set|sets|enter|enters) ~following (fields|values|data)"
+            ],
+            es: [
+                "(rellenar|rellena|relleno|completar|completa|completo) ~(formulario|campos|registro)[ con ~siguientes (valores|datos)]",
+                "(rellenar|rellena|relleno|establecer|establece|establezco|introducir|introduce|introduzco) ~siguientes (campos|valores|datos)"
+            ]
+        },
+        examples: { en: ["Fill in the form"], es: ["Rellenar el formulario"] },
+        needsTable: true,
+        run: async (context) => {
+            for (const [field, raw] of tableRows(context, "fill in the form")) {
+                await setField(context, field, argFromText(raw, context.variables));
+            }
+        }
+    },
+    {
+        id: "record.saveFails",
+        category: "checks",
+        description: {
+            en: "Tries to save and expects that saving is refused, e.g. by a required field or a validation. Optionally checks the error message.",
+            es: "Intenta guardar y espera que el guardado se rechace, p. ej. por un campo obligatorio o una validación. Opcionalmente comprueba el mensaje de error."
+        },
+        patterns: {
+            en: [
+                "(saving|save)[ ~(record|form)] (fails|should fail|must fail|is refused|is rejected)[ with {message*}]",
+                "~(record|form) (cannot|can't|can not|should not|must not) be saved[ because {message*}]"
+            ],
+            es: [
+                "(guardar|el guardado|guardado)[ ~(registro|formulario)] (falla|debe fallar|debería fallar|da error|es rechazado)[ con {message*}]",
+                "~(registro|formulario) no (se puede|se debe poder|se debería poder) guardar[ porque {message*}]"
+            ]
+        },
+        examples: { en: ["Saving fails", "Saving fails with \"Account Name\""], es: ["Guardar falla", "Guardar falla con \"Nombre de cuenta\""] },
+        run: async (context, { message }) => {
+            let error: Error | undefined;
+
+            try {
+                await context.xrm.Entity.save();
+            }
+            catch (e) {
+                error = e as Error;
+            }
+
+            if (!error) {
+                throw new StepAssertionError("Expected saving to fail, but the record was saved");
+            }
+
+            if (message && !foldText(error.message).includes(foldText(message.text))) {
+                throw new StepAssertionError(`Expected saving to fail with "${message.text}", but it failed with: ${error.message}`);
+            }
+        }
+    },
+    {
+        id: "record.save",
+        category: "record",
+        description: { en: "Saves the record. Duplicate warnings make it fail, unless you ask to ignore them.", es: "Guarda el registro. Los avisos de duplicados lo hacen fallar, salvo que pidas ignorarlos." },
+        patterns: {
+            en: [
+                { pattern: "(save|saves)[ ~(record|form|changes)] (ignoring|and ignore|and ignores|and accept|accepting) ~[possible ](duplicates|duplicate warning|duplicate detection)", with: { duplicates: "ignore" } },
+                "(save|saves)[ ~(record|form|changes)]"
+            ],
+            es: [
+                { pattern: "(guardar|guarda|guardo|guarde)[ ~(registro|formulario|cambios)] (ignorando|e ignorar|e ignoro|e ignora|aceptando) ~[posibles ](duplicados|aviso de duplicados|detección de duplicados)", with: { duplicates: "ignore" } },
+                "(guardar|guarda|guardo|guarde)[ ~(registro|formulario|cambios)]"
+            ]
+        },
+        examples: { en: ["Save", "Save the record", "Save the record ignoring duplicates"], es: ["Guardar", "Guardar el registro", "Guardar el registro ignorando duplicados"] },
+        run: async (context, { duplicates }) => {
+            await context.xrm.Entity.save(!!duplicates);
+        }
+    },
+    {
+        id: "record.delete",
+        category: "record",
+        description: { en: "Deletes the record which is open, using the delete button and confirming the dialog.", es: "Elimina el registro abierto, usando el botón eliminar y confirmando el diálogo." },
+        patterns: { en: ["(delete|deletes|remove|removes) ~[current ]record"], es: ["(eliminar|elimina|elimino|borrar|borra|borro) ~registro[ actual]"] },
+        examples: { en: ["Delete the record"], es: ["Eliminar el registro"] },
+        run: async (context) => {
+            await context.xrm.Entity.delete();
+        }
+    },
+    {
+        id: "record.deactivate",
+        category: "record",
+        description: { en: "Deactivates the record which is open.", es: "Desactiva el registro abierto." },
+        patterns: { en: ["(deactivate|deactivates) ~[current ]record"], es: ["(desactivar|desactiva|desactivo) ~registro[ actual]"] },
+        examples: { en: ["Deactivate the record"], es: ["Desactivar el registro"] },
+        run: async (context) => {
+            await context.xrm.Entity.deactivate();
+        }
+    },
+    {
+        id: "record.activate",
+        category: "record",
+        description: { en: "Activates the record which is open.", es: "Activa el registro abierto." },
+        patterns: { en: ["(activate|activates|reactivate|reactivates) ~[current ]record"], es: ["(activar|activa|activo|reactivar|reactiva|reactivo) ~registro[ actual]"] },
+        examples: { en: ["Activate the record"], es: ["Activar el registro"] },
+        run: async (context) => {
+            await context.xrm.Entity.activate();
+        }
+    },
+    {
+        id: "record.refresh",
+        category: "record",
+        description: { en: "Reloads the data of the form without saving.", es: "Recarga los datos del formulario sin guardar." },
+        patterns: { en: [`${EN.refresh} ~(record|form|page)`], es: [`${ES.refresh} ~(registro|formulario|página)`] },
+        examples: { en: ["Refresh the form"], es: ["Actualizar el formulario"] },
+        run: async (context) => {
+            await context.xrm.Entity.refresh(false);
+        }
+    },
+    {
+        id: "fields.clear",
+        category: "fields",
+        description: { en: "Clears the value of a field.", es: "Vacía el valor de un campo." },
+        patterns: {
+            en: [`(remove|removes|delete|deletes|clear|clears) ~value (of|from|in) ${EN.field}{field+}`, `(clear|clears|empty|empties|blank|blanks) ${EN.field}{field+}`],
+            es: [`(quitar|quita|quito|borrar|borra|borro|eliminar|elimina|elimino|vaciar|vacía|vacío) ~valor (del|de) ${ES.field}{field+}`, `(vaciar|vacía|vacío|limpiar|limpia|limpio|borrar|borra|borro) ${ES.field}{field+}`]
+        },
+        examples: { en: ["Clear Main Phone"], es: ["Vaciar Teléfono principal"] },
+        run: async (context, { field }) => {
+            const { attribute } = await describeField(context, field.text);
+
+            await context.xrm.Attribute.setValue(attribute.name, null, settle(context));
+        }
+    },
+    {
+        id: "fields.set",
+        category: "fields",
+        description: {
+            en: "Sets a field, found by its label or logical name. Works like a user: hidden or locked fields make it fail. Options are set by their label, lookups by the name of the record, dates as 2026-12-31, 31/12/2026, today, tomorrow or today + 7 days. Use empty for clearing.",
+            es: "Establece un campo, buscado por su etiqueta o nombre lógico. Funciona como un usuario: falla con campos ocultos o bloqueados. Las opciones se indican por su etiqueta, los lookups por el nombre del registro y las fechas como 2026-12-31, 31/12/2026, hoy, mañana u hoy + 7 días. Usa vacío para borrar."
+        },
+        patterns: {
+            en: [
+                `(fill in|fills in|fill out|fills out|fill|fills|set|sets|change|changes|update|updates) ${EN.field}{field+} (to|with|as|=) {value*}`,
+                `(type in|types in|type|types|enter|enters|write|writes|put|puts|input|inputs) {value+} (into|in to|in|as) ${EN.field}{field+}`,
+                `(select|selects|choose|chooses|pick|picks) {value+} (in|for|as|from) ${EN.field}{field+}`
+            ],
+            es: [
+                `(establecer|establece|establezco|poner|pon|pongo|cambiar|cambia|cambio|rellenar|rellena|relleno|fijar|fija|fijo|asignar|asigna|asigno|actualizar|actualiza|actualizo) ${ES.field}{field+} (a|en|con|como|=) {value*}`,
+                `(escribir|escribe|escribo|introducir|introduce|introduzco|teclear|teclea|tecleo|poner|pon|pongo|ingresar|ingresa|ingreso) {value+} en ${ES.field}{field+}`,
+                `(seleccionar|selecciona|selecciono|elegir|elige|elijo|escoger|escoge|escojo) {value+} (en|para|como) ${ES.field}{field+}`
+            ]
+        },
+        examples: {
+            en: ["Set Account Name to \"Contoso\"", "Enter \"Contoso\" in Account Name", "Select \"Customer\" in Relationship Type", "Set Credit Limit to 50000", "Set Primary Contact to \"Jane Doe\""],
+            es: ["Establecer Nombre de cuenta a \"Contoso\"", "Escribir \"Contoso\" en Nombre de cuenta", "Seleccionar \"Cliente\" en Tipo de relación", "Poner Límite de crédito a 50000", "Establecer Contacto principal a \"Jane Doe\""]
+        },
+        run: async (context, { field, value }) => {
+            const form = await context.xrm.Form.describe();
+            const isField = (name: string) => {
+                try {
+                    return !!resolveField(form, name);
+                }
+                catch {
+                    return false;
+                }
+            };
+
+            // "Poner X en Y" can mean both "put X into Y" and "set X to Y". What exists as field on the form decides.
+            if (!isField(field.text) && isField(value.text)) {
+                await setField(context, value.text, field, form);
+            }
+            else {
+                await setField(context, field.text, value, form);
+            }
+        }
+    },
+
+    // --------------------------------------------------------------------------------------------------------- buttons
+    {
+        id: "buttons.click",
+        category: "buttons",
+        description: {
+            en: "Clicks a command bar button by its label. Buttons inside of the \"more commands\" menu are found as well.",
+            es: "Pulsa un botón de la barra de comandos por su etiqueta. También encuentra los botones del menú \"más comandos\"."
+        },
+        patterns: {
+            en: [
+                "(click|clicks|press|presses|push|pushes|hit|hits|tap|taps)[ on] ~{button+} (button|command)",
+                "(click|clicks|press|presses|push|pushes|hit|hits|tap|taps)[ on] ~[button |command ]{button+}"
+            ],
+            es: ["(pulsar|pulsa|pulso|pulse|hacer clic|haz clic|hago clic|clic|presionar|presiona|presiono|pinchar|pincha|pincho|clicar|clica|clico)[ en| sobre] ~[botón |comando ]{button+}"]
+        },
+        examples: { en: ["Click the button \"Check Credit\"", "Click on Refresh"], es: ["Pulsar el botón \"Comprobar crédito\"", "Hacer clic en Actualizar"] },
+        run: async (context, { button }) => {
+            await clickButton(context, button.text);
+        }
+    },
+
+    // ---------------------------------------------------------------------------------------------------------- checks
+    {
+        id: "checks.dialog",
+        category: "checks",
+        description: { en: "Checks whether a dialog is open, and optionally what it says.", es: "Comprueba si hay un diálogo abierto y, opcionalmente, qué dice." },
+        patterns: {
+            en: [
+                { pattern: `${EN.check}${EN.dialog} (says|shows|contains|reads|has ~text|should say|should show|should contain|should read|with ~text) {text*}`, with: { mode: "text" } },
+                ...withConstants({ mode: "closed" }, `${EN.check}no ${EN.dialog.slice(1)} ${EN.be} (open|opened|shown|displayed|visible)`, `${EN.check}${EN.dialog} ${EN.notBe} (open|opened|shown|displayed|visible)`, `${EN.check}there is no ${EN.dialog.slice(1)}`),
+                ...withConstants({ mode: "open" }, `${EN.check}${EN.dialog} ${EN.be} (open|opened|shown|displayed|visible)`, `${EN.check}${EN.dialog} (appears|shows up|opens)`, `${EN.check}there is ${EN.dialog}`)
+            ],
+            es: [
+                { pattern: `${ES.check}${ES.dialog} (dice|muestra|contiene|pone|indica|debe decir|debe mostrar|debe contener|debe indicar|con ~texto) {text*}`, with: { mode: "text" } },
+                ...withConstants({ mode: "closed" }, `${ES.check}no (aparece|se muestra|se abre|hay|existe) [ningún |ninguna ]${ES.dialog}`, `${ES.check}${ES.dialog} ${ES.notBe} (abierto|abierta|visible)`),
+                ...withConstants({ mode: "open" }, `${ES.check}${ES.dialog} ${ES.be} (abierto|abierta|visible)`, `${ES.check}(aparece|se muestra|se abre|hay|existe) ${ES.dialog}`)
+            ]
+        },
+        examples: { en: ["The dialog says \"Do you want to delete this record?\"", "A dialog is open", "No dialog is open"], es: ["El diálogo dice \"¿Desea eliminar este registro?\"", "Aparece un diálogo", "No aparece ningún diálogo"] },
+        run: async (context, { mode, text }) => {
+            await eventually(context, async () => {
+                const dialog = await context.xrm.Dialog.get();
+                const content = `${dialog.title ?? ""} ${dialog.text ?? ""}`.trim();
+
+                if (mode.text === "closed") {
+                    return dialog.isOpen ? `Expected no dialog to be open, but there is one: "${content}"` : undefined;
+                }
+
+                if (!dialog.isOpen) {
+                    return "Expected a dialog to be open, but there is none";
+                }
+
+                return mode.text === "open" || foldText(content).includes(foldText(text.text)) ? undefined : `Expected the dialog to say "${text.text}", but it says "${content}"`;
+            });
+        }
+    },
+    {
+        id: "checks.recordSaved",
+        category: "checks",
+        description: { en: "Checks whether the record is saved, i.e. it exists and has no unsaved changes.", es: "Comprueba si el registro está guardado, es decir, existe y no tiene cambios sin guardar." },
+        patterns: {
+            en: [
+                ...withConstants({ state: "dirty" }, `${EN.check}~(record|form) (has|should have) unsaved changes`, `${EN.check}~(record|form) ${EN.be} (dirty|unsaved)`, `${EN.check}~(record|form) ${EN.notBe} saved`),
+                ...withConstants({ state: "saved" }, `${EN.check}~(record|form) (is|was|has been|should be|must be) saved`, `${EN.check}~(record|form) (has|should have) no unsaved changes`, `${EN.check}~(record|form) ${EN.notBe} dirty`)
+            ],
+            es: [
+                ...withConstants({ state: "dirty" }, `${ES.check}~(registro|formulario) tiene cambios (sin guardar|pendientes)`, `${ES.check}~(registro|formulario) no (está|esté|fue|ha sido|debe estar) guardado`),
+                ...withConstants({ state: "saved" }, `${ES.check}~(registro|formulario) (está|esté|fue|ha sido|se ha|debe estar|queda|quede|debe quedar) guardado`, `${ES.check}~(registro|formulario) no tiene cambios (sin guardar|pendientes)`)
+            ]
+        },
+        examples: { en: ["The record is saved", "The form has unsaved changes"], es: ["El registro está guardado", "El formulario tiene cambios sin guardar"] },
+        run: async (context, { state }) => {
+            await eventually(context, async () => {
+                const dirty = await context.xrm.Form.isDirty();
+                const id = await context.xrm.Entity.getId();
+
+                if (state.text === "dirty") {
+                    return dirty ? undefined : "Expected the form to have unsaved changes, but it has none";
+                }
+
+                return !id ? "Expected the record to be saved, but it was not created yet" : dirty ? "Expected the record to be saved, but the form has unsaved changes" : undefined;
+            });
+        }
+    },
+    {
+        id: "checks.listCount",
+        category: "checks",
+        description: { en: "Checks how many records the list shows which is currently open.", es: "Comprueba cuántos registros muestra la lista que está abierta." },
+        patterns: { en: countPatterns("en", `${EN.check}${EN.list}`, `${EN.check}${EN.list}`), es: countPatterns("es", `${ES.check}${ES.list}`, `${ES.check}${ES.list}`) },
+        examples: { en: ["The list shows at least 3 records"], es: ["La lista muestra al menos 3 registros"] },
+        run: async (context, { mode, count }) => {
+            const expected = parseCount(count.text);
+
+            await eventually(context, async () => countFailure("the list", await context.xrm.Grid.getRenderedRecordCount(), mode.text, expected));
+        }
+    },
+    {
+        id: "checks.subgridCount",
+        category: "checks",
+        description: { en: "Checks how many records a subgrid contains.", es: "Comprueba cuántos registros contiene una subcuadrícula." },
+        patterns: {
+            en: countPatterns("en", `${EN.check}${EN.subgrid}{subgrid+}`, `${EN.check}${EN.subgridWord} {subgrid+}`),
+            es: countPatterns("es", `${ES.check}${ES.subgrid}{subgrid+}`, `${ES.check}${ES.subgridWord} {subgrid+}`)
+        },
+        examples: {
+            en: ["The subgrid Contacts has 2 records", "Contacts has at least 1 record", "The subgrid Opportunities is empty"],
+            es: ["La subcuadrícula Contactos tiene 2 registros", "Contactos tiene al menos 1 registro", "La subcuadrícula Oportunidades está vacía"]
+        },
+        run: async (context, { subgrid, mode, count }) => {
+            const expected = parseCount(count.text);
+
+            await eventually(context, async () => {
+                const control = resolveSubgrid(await context.xrm.Form.describe(), subgrid.text);
+                const actual = await context.xrm.SubGrid.getRecordCount(control.name);
+
+                return countFailure(`subgrid "${control.label || control.name}"`, actual ?? 0, mode.text, expected);
+            });
+        }
+    },
+    {
+        id: "checks.tabState",
+        category: "checks",
+        description: { en: "Checks whether a tab is visible, hidden, expanded or collapsed.", es: "Comprueba si una pestaña está visible, oculta, expandida o contraída." },
+        patterns: {
+            en: [...statePatterns("en", `${EN.check}~tab {tab+}`, TAB_STATES), ...statePatterns("en", `${EN.check}~{tab+} tab`, TAB_STATES)],
+            es: statePatterns("es", `${ES.check}~(pestaña|ficha) {tab+}`, TAB_STATES)
+        },
+        examples: { en: ["The tab Administration is hidden", "The Details tab is visible"], es: ["La pestaña Administración está oculta", "La pestaña Detalles es visible"] },
+        run: async (context, { tab, state }) => {
+            await eventually(context, async () => {
+                const info = resolveTab(await context.xrm.Form.describe(), tab.text);
+                const states: Record<string, boolean> = { visible: info.visible, hidden: !info.visible, expanded: info.visible && info.expanded, collapsed: !info.expanded };
+                const actual = states[state.text];
+
+                return actual ? undefined : `Expected tab "${info.label}" to be ${state.text}, but it is ${!info.visible ? "hidden" : info.expanded ? "expanded" : "collapsed"}`;
+            });
+        }
+    },
+    {
+        id: "checks.sectionState",
+        category: "checks",
+        description: { en: "Checks whether a section is visible or hidden.", es: "Comprueba si una sección está visible u oculta." },
+        patterns: {
+            en: statePatterns("en", `${EN.check}~section {section+}[ (of|in|on) ~tab {tab+}]`, [VISIBILITY]),
+            es: statePatterns("es", `${ES.check}~sección {section+}[ (del|de|en) ~(pestaña|ficha) {tab+}]`, [VISIBILITY])
+        },
+        examples: { en: ["The section \"Partner Details\" is hidden", "The section Billing of tab Details is visible"], es: ["La sección \"Detalles de socio\" está oculta", "La sección Facturación de la pestaña Detalles es visible"] },
+        run: async (context, { section, tab, state }) => {
+            await eventually(context, async () => {
+                const reference = resolveSection(await context.xrm.Form.describe(), section.text, tab?.text);
+                const visible = reference.section.visible && reference.tab.visible;
+
+                return visible === (state.text === "visible") ? undefined : `Expected section "${reference.section.label}" to be ${state.text}, but it is ${visible ? "visible" : "hidden"}`;
+            });
+        }
+    },
+    {
+        id: "checks.buttonState",
+        category: "checks",
+        description: { en: "Checks whether a command bar button is available.", es: "Comprueba si un botón de la barra de comandos está disponible." },
+        patterns: {
+            en: statePatterns("en", `${EN.check}~(button|command) {button+}`, [VISIBILITY]),
+            es: statePatterns("es", `${ES.check}~(botón|comando) {button+}`, [VISIBILITY])
+        },
+        examples: { en: ["The button \"Deactivate\" is visible", "The button \"Activate\" is not visible"], es: ["El botón \"Desactivar\" es visible", "El botón \"Activar\" no es visible"] },
+        run: async (context, { button, state }) => {
+            await eventually(context, async () => {
+                const visible = await isButtonVisible(context, button.text);
+
+                return visible === (state.text === "visible") ? undefined : `Expected button "${button.text}" to be ${state.text}, but it is ${visible ? "visible" : "not available"}`;
+            });
+        }
+    },
+    {
+        id: "checks.options",
+        category: "checks",
+        description: { en: "Checks whether a choice field offers certain options.", es: "Comprueba si un campo de opciones ofrece determinadas opciones." },
+        patterns: {
+            en: [
+                { pattern: `${EN.check}${EN.field}{field+} (does not have|doesn't have|does not offer|doesn't offer|does not contain|doesn't contain|should not have|should not offer|should not contain|must not have|has no) ~option[s] {options*}`, with: { negate: "true" } },
+                `${EN.check}${EN.field}{field+} (has|offers|contains|should have|should offer|should contain|must have) ~option[s] {options*}`
+            ],
+            es: [
+                { pattern: `${ES.check}${ES.field}{field+} no (tiene|ofrece|contiene|debe tener|debe ofrecer|debe contener|debería tener) ~(opciones|opción) {options*}`, with: { negate: "true" } },
+                `${ES.check}${ES.field}{field+} (tiene|ofrece|contiene|debe tener|debe ofrecer|debe contener|debería tener) ~(opciones|opción) {options*}`
+            ]
+        },
+        examples: { en: ["Shipping Method has the options \"DHL\", \"FedEx\"", "Shipping Method does not have the option \"UPS\""], es: ["Método de envío tiene las opciones \"DHL\", \"FedEx\"", "Método de envío no tiene la opción \"UPS\""] },
+        run: async (context, { field, options, negate }) => {
+            const wanted = (options.items.length > 1 ? options.items : options.quoted ? [options.text] : options.text.split(/[,;]|\s+(?:y|e|and)\s+/)).map(o => o.trim()).filter(Boolean);
+
+            await eventually(context, async () => {
+                const reference = await describeField(context, field.text);
+                let available = (reference.attribute.options ?? []).map(o => o.text);
+
+                // Scripts remove options from the control, not from the attribute
+                if (reference.controls.length) {
+                    available = await context.xrm.Control.getOptions(reference.controls[0].name).then(o => o.map(option => `${option.text}`), () => available);
+                }
+
+                const folded = available.map(foldText);
+                const wrong = wanted.filter(option => folded.includes(foldText(option)) === !!negate);
+
+                return !wrong.length ? undefined : `Expected "${reference.label}" ${negate ? "not to offer" : "to offer"} ${wrong.map(o => `"${o}"`).join(", ")}, but its options are: ${available.map(o => `"${o}"`).join(", ") || "none"}`;
+            });
+        }
+    },
+    {
+        id: "checks.fieldState",
+        category: "checks",
+        description: {
+            en: "Checks the state of a field: visible, hidden, locked, editable, required, recommended, optional, empty or filled.",
+            es: "Comprueba el estado de un campo: visible, oculto, bloqueado, editable, obligatorio, recomendado, opcional, vacío o relleno."
+        },
+        patterns: {
+            en: [
+                ...withConstants({ state: "empty" }, `${EN.check}${EN.field}{field+} (has no|should have no|must have no) value`, `${EN.check}${EN.field}{field+} (does not have|doesn't have|should not have|must not have) ~value`),
+                ...withConstants({ state: "notEmpty" }, `${EN.check}${EN.field}{field+} (has|should have|must have) ~value`),
+                ...withConstants({ state: "hidden" }, `${EN.check}${EN.field}{field+} (does not appear|doesn't appear|does not show|doesn't show|disappears)`),
+                ...withConstants({ state: "visible" }, `${EN.check}${EN.field}{field+} (appears|shows up)`),
+                ...statePatterns("en", `${EN.check}${EN.field}{field+}`, FIELD_STATES)
+            ],
+            es: [
+                ...withConstants({ state: "empty" }, `${ES.check}${ES.field}{field+} no (tiene|tenga|debe tener|debería tener) [ningún ]valor`),
+                ...withConstants({ state: "notEmpty" }, `${ES.check}${ES.field}{field+} (tiene|tenga|debe tener|debería tener) ~valor`),
+                ...withConstants({ state: "hidden" }, `${ES.check}${ES.field}{field+} (no|ya no) (se muestra|se muestre|se ve|se vea|aparece|aparezca|se visualiza)`),
+                ...withConstants({ state: "visible" }, `${ES.check}${ES.field}{field+} (se muestra|se muestre|se ve|se vea|aparece|aparezca|se visualiza)`),
+                ...statePatterns("es", `${ES.check}${ES.field}{field+}`, FIELD_STATES)
+            ]
+        },
+        examples: {
+            en: ["Credit Limit is locked", "Credit Limit is required", "Main Phone is empty", "Check that Credit Limit is not visible"],
+            es: ["Límite de crédito está bloqueado", "Límite de crédito es obligatorio", "Teléfono principal está vacío", "Comprobar que Límite de crédito no es visible"]
+        },
+        run: async (context, { field, state }) => {
+            await eventually(context, async () => fieldStateFailure(await describeField(context, field.text), state.text));
+        }
+    },
+    {
+        id: "checks.compare",
+        category: "checks",
+        description: { en: "Compares a number or date field with a value.", es: "Compara un campo numérico o de fecha con un valor." },
+        patterns: {
+            en: [
+                { pattern: `${EN.check}${EN.valueOf}${EN.field}{field+} (is greater than or equal to|is at least|should be at least|must be at least|is not less than|is on or after|>=) {value*}`, with: { mode: "gte" } },
+                { pattern: `${EN.check}${EN.valueOf}${EN.field}{field+} (is less than or equal to|is at most|should be at most|must be at most|is not more than|is on or before|<=) {value*}`, with: { mode: "lte" } },
+                { pattern: `${EN.check}${EN.valueOf}${EN.field}{field+} (is greater than|is more than|is above|is over|is after|should be greater than|should be more than|should be above|should be after|must be greater than|>) {value*}`, with: { mode: "gt" } },
+                { pattern: `${EN.check}${EN.valueOf}${EN.field}{field+} (is less than|is below|is under|is before|should be less than|should be below|should be before|must be less than|<) {value*}`, with: { mode: "lt" } }
+            ],
+            es: [
+                { pattern: `${ES.check}${ES.valueOf}${ES.field}{field+} (es mayor o igual que|es mayor o igual a|es al menos|es como mínimo|debe ser mayor o igual que|debe ser al menos|no es menor que|>=) {value*}`, with: { mode: "gte" } },
+                { pattern: `${ES.check}${ES.valueOf}${ES.field}{field+} (es menor o igual que|es menor o igual a|es como máximo|debe ser menor o igual que|debe ser como máximo|no es mayor que|<=) {value*}`, with: { mode: "lte" } },
+                { pattern: `${ES.check}${ES.valueOf}${ES.field}{field+} (es mayor que|es mayor a|es superior a|es posterior a|debe ser mayor que|debe ser superior a|debe ser posterior a|>) {value*}`, with: { mode: "gt" } },
+                { pattern: `${ES.check}${ES.valueOf}${ES.field}{field+} (es menor que|es menor a|es inferior a|es anterior a|debe ser menor que|debe ser inferior a|debe ser anterior a|<) {value*}`, with: { mode: "lt" } }
+            ]
+        },
+        examples: { en: ["Credit Limit is greater than 1000", "Last On Hold Time is on or before today"], es: ["Límite de crédito es mayor que 1000", "Última suspensión es menor o igual que hoy"] },
+        run: async (context, { field, value, mode }) => {
+            await eventually(context, async () => compareFailure(await describeField(context, field.text), value, mode.text));
+        }
+    },
+    {
+        id: "checks.text",
+        category: "checks",
+        description: { en: "Checks whether the text of a field contains, starts with or ends with a text. Ignores case.", es: "Comprueba si el texto de un campo contiene, empieza o termina con un texto. No distingue mayúsculas." },
+        patterns: {
+            en: [
+                { pattern: `${EN.check}${EN.valueOf}${EN.field}{field+} (does not contain|doesn't contain|should not contain|must not contain|does not include) {value*}`, with: { mode: "notContains" } },
+                { pattern: `${EN.check}${EN.valueOf}${EN.field}{field+} (contains|should contain|must contain|includes|should include) {value*}`, with: { mode: "contains" } },
+                { pattern: `${EN.check}${EN.valueOf}${EN.field}{field+} (starts with|should start with|begins with|should begin with) {value*}`, with: { mode: "startsWith" } },
+                { pattern: `${EN.check}${EN.valueOf}${EN.field}{field+} (ends with|should end with) {value*}`, with: { mode: "endsWith" } }
+            ],
+            es: [
+                { pattern: `${ES.check}${ES.valueOf}${ES.field}{field+} no (contiene|debe contener|debería contener|incluye|debe incluir) {value*}`, with: { mode: "notContains" } },
+                { pattern: `${ES.check}${ES.valueOf}${ES.field}{field+} (contiene|debe contener|debería contener|incluye|debe incluir) {value*}`, with: { mode: "contains" } },
+                { pattern: `${ES.check}${ES.valueOf}${ES.field}{field+} (empieza por|empieza con|comienza por|comienza con|debe empezar por|debe empezar con) {value*}`, with: { mode: "startsWith" } },
+                { pattern: `${ES.check}${ES.valueOf}${ES.field}{field+} (termina en|termina con|acaba en|acaba con|debe terminar en|debe terminar con) {value*}`, with: { mode: "endsWith" } }
+            ]
+        },
+        examples: { en: ["Description contains \"credit\"", "Account Name starts with \"Con\""], es: ["Descripción contiene \"crédito\"", "Nombre de cuenta empieza por \"Con\""] },
+        run: async (context, { field, value, mode }) => {
+            const wanted = foldText(value.text);
+
+            await eventually(context, async () => {
+                const reference = await describeField(context, field.text);
+                const actual = plainText(reference.attribute.value, reference.attribute);
+                const folded = foldText(actual);
+
+                const results: Record<string, [boolean, string]> = {
+                    contains: [folded.includes(wanted), "to contain"],
+                    notContains: [!folded.includes(wanted), "not to contain"],
+                    startsWith: [folded.startsWith(wanted), "to start with"],
+                    endsWith: [folded.endsWith(wanted), "to end with"]
+                };
+
+                const [ok, verb] = results[mode.text];
+
+                return ok ? undefined : `Expected "${reference.label}" ${verb} "${value.text}", but it is ${actual === "" ? "empty" : `"${actual}"`}`;
+            });
+        }
+    },
+    {
+        id: "checks.value",
+        category: "checks",
+        description: {
+            en: "Checks the value of a field. Options are compared by their label, lookups by the name of the record, dates by day. The check waits a few seconds for the value to show up.",
+            es: "Comprueba el valor de un campo. Las opciones se comparan por su etiqueta, los lookups por el nombre del registro y las fechas por día. La comprobación espera unos segundos a que aparezca el valor."
+        },
+        patterns: {
+            en: [
+                { pattern: `${EN.check}${EN.valueOf}${EN.field}{field+} (is not equal to|is not|isn't|does not equal|doesn't equal|should not be|shouldn't be|should not equal|must not be|is different from|differs from|!=|<>) {value*}`, with: { negate: "true" } },
+                `${EN.check}${EN.valueOf}${EN.field}{field+} (is equal to|is set to|is|equals|should be equal to|should be set to|should be|should equal|must be|must equal|has ~value|should have ~value|shows|should show|==|=) {value*}`
+            ],
+            es: [
+                { pattern: `${ES.check}${ES.valueOf}${ES.field}{field+} (no es igual a|no es|no vale|no debe ser|no debería ser|no sea|es distinto de|es distinta de|es diferente de|es diferente a|!=|<>) {value*}`, with: { negate: "true" } },
+                `${ES.check}${ES.valueOf}${ES.field}{field+} (es igual a|es|vale|sea|debe ser igual a|debe ser|debería ser|tiene que ser|tiene ~valor|debe tener ~valor|debe valer|muestra|debe mostrar|==|=) {value*}`
+            ]
+        },
+        examples: {
+            en: ["Account Name is \"Contoso\"", "Check that Relationship Type is \"Customer\"", "Credit Limit should be 50000", "Primary Contact is not \"John Smith\""],
+            es: ["Nombre de cuenta es \"Contoso\"", "Comprobar que Tipo de relación es \"Cliente\"", "Límite de crédito debe ser 50000", "Contacto principal no es \"John Smith\""]
+        },
+        run: async (context, { field, value, negate }) => {
+            await eventually(context, async () => {
+                const reference = await describeField(context, field.text);
+                const matches = valueMatches(reference.attribute.value, value, reference.attribute);
+
+                if (matches === !negate) {
+                    return undefined;
+                }
+
+                return negate
+                    ? `Expected "${reference.label}" not to be ${quote(value)}, but it is`
+                    : `Expected "${reference.label}" to be ${quote(value)}, but it is ${displayValue(reference.attribute.value, reference.attribute)}`;
+            });
+        }
+    }
+];

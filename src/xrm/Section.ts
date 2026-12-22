@@ -1,7 +1,5 @@
-import * as playwright from "playwright";
 import { RethrownError } from "../utils/RethrownError";
-import { EnsureXrmGetter } from "./Global";
-import { XrmUiTest } from "./XrmUITest";
+import { EnsureXrmGetter, XrmModule } from "./Global";
 
 /**
  * State of a section
@@ -16,14 +14,7 @@ export interface SectionState {
 /**
  * Module for interacting with D365 sections
  */
-export class Section {
-    private _page: playwright.Page;
-
-    constructor(private xrmUiTest: XrmUiTest) {
-        this._page = xrmUiTest.page;
-        this.xrmUiTest = xrmUiTest;
-    }
-
+export class Section extends XrmModule {
     /**
      * Gets the state of the specified section
      *
@@ -35,18 +26,27 @@ export class Section {
         try {
             await EnsureXrmGetter(this._page);
 
-            return this._page.evaluate(([tabName, sectionName]: [string, string]) => {
+            return await this._page.evaluate(([tabName, sectionName]: [string, string]) => {
                 const xrm = window.oss_FindXrm();
                 const tab = xrm.Page.ui.tabs.get(tabName);
+
+                if (!tab) {
+                    throw new Error(`Tab '${tabName}' was not found on the form`);
+                }
+
                 const section = tab.sections.get(sectionName);
+
+                if (!section) {
+                    throw new Error(`Section '${sectionName}' was not found in tab '${tabName}'`);
+                }
 
                 return {
                     isVisible: section.getVisible() && tab.getVisible()
                 };
-            }, [tabName, sectionName]);
+            }, [tabName, sectionName] as [string, string]);
         }
         catch (e) {
             throw new RethrownError(`Error when getting section '${sectionName}'`, e);
         }
-    }
+    };
 }

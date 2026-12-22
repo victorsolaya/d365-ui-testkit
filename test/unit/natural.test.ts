@@ -1,0 +1,319 @@
+import { describe, expect, test } from "vitest";
+import { builtInSteps, compilePattern, defaultRegistry, matchSentence, parseFeature, parseSentence, parseSteps, StepRegistry, validateFeature } from "../../src/natural";
+import { argFromText, coerceValue, lookupVariable, parseDate, parseNumber, valueMatches } from "../../src/natural/values";
+import { parseCount } from "../../src/natural/resolver";
+import type { FormAttributeInfo } from "../../src";
+
+const match = (text: string) => {
+    const result = defaultRegistry.match(text);
+
+    return result ? { id: result.step.id, args: Object.fromEntries(Object.entries(result.args).map(([name, arg]) => [name, arg.text])) } : undefined;
+};
+
+describe("Sentences", () => {
+    test("replaces quoted values and variables by tokens", () => {
+        const sentence = parseSentence("- Set \"Account Name\" to “Contoso Ltd.” and {{ other }}.");
+
+        expect(sentence.values).toEqual([{ text: "Account Name", isVariable: false }, { text: "Contoso Ltd.", isVariable: false }, { text: "{{other}}", isVariable: true }]);
+        expect(sentence.folded).toBe("set ⟦0⟧ to ⟦1⟧ and ⟦2⟧");
+    });
+
+    test("ignores list markers, numbering, gherkin keywords, subjects, case and accents", () => {
+        expect(parseSentence("1. Given I open the tab Details").folded).toBe("open the tab details");
+        expect(parseSentence("* [x] Y el usuario abre la pestaña Detalles;").folded).toBe("abre la pestana detalles");
+        expect(parseSentence("And").folded).toBe("and");
+    });
+
+    test("keeps apostrophes inside words", () => {
+        expect(parseSentence("Credit Limit isn’t 'visible'").values).toEqual([{ text: "visible", isVariable: false }]);
+        expect(parseSentence("Credit Limit isn't visible").values).toEqual([]);
+    });
+
+    test("slots return the original text", () => {
+        const args = matchSentence(parseSentence("Set Límite de Crédito to \"ÁÉÍ\""), compilePattern("set ~[field ]{field+} to {value*}"));
+
+        expect(args?.field).toMatchObject({ text: "Límite de Crédito", quoted: false });
+        expect(args?.value).toMatchObject({ text: "ÁÉÍ", quoted: true });
+    });
+
+    test("lists of quoted values become items", () => {
+        const args = matchSentence(parseSentence("select \"A\", \"B\" and \"C\" in Tags"), compilePattern("select {value+} in {field+}"));
+
+        expect(args?.value.items).toEqual(["A", "B", "C"]);
+        expect(args?.field.text).toBe("Tags");
+    });
+});
+
+describe("Step catalog", () => {
+    test("every example is understood by its own step, in both languages", () => {
+        const wrong: Array<string> = [];
+
+        for (const step of builtInSteps) {
+            for (const language of ["en", "es"] as const) {
+                expect(step.examples[language]?.length, `${step.id} has no ${language} example`).toBeGreaterThan(0);
+                expect(step.patterns[language]?.length, `${step.id} has no ${language} pattern`).toBeGreaterThan(0);
+                expect(step.description[language], `${step.id} has no ${language} description`).toBeTruthy();
+
+                for (const example of step.examples[language] ?? []) {
+                    const found = defaultRegistry.match(example);
+
+                    if (found?.step.id !== step.id) {
+                        wrong.push(`"${example}" → ${found?.step.id ?? "not understood"} (expected ${step.id})`);
+                    }
+                }
+            }
+        }
+
+        expect(wrong).toEqual([]);
+    });
+
+    test("step ids are unique", () => {
+        expect(new Set(builtInSteps.map(s => s.id)).size).toBe(builtInSteps.length);
+    });
+
+    test.each([
+        ["Open the app \"Sales Hub\"", "navigation.openApp", { app: "Sales Hub" }],
+        ["I open the Sales Hub app", "navigation.openApp", { app: "Sales Hub" }],
+        ["Abro la aplicación Centro de ventas", "navigation.openApp", { app: "Centro de ventas" }],
+        ["Create a new account", "navigation.newRecord", { entity: "account" }],
+        ["When I create an account", "navigation.newRecord", { entity: "account" }],
+        ["Crear una nueva cuenta", "navigation.newRecord", { entity: "cuenta" }],
+        ["Nuevo contacto", "navigation.newRecord", { entity: "contacto" }],
+        ["Open the account \"Contoso\"", "navigation.openRecord", { entity: "account", name: "Contoso" }],
+        ["Abrir la cuenta llamada \"Contoso\"", "navigation.openRecord", { entity: "cuenta", name: "Contoso" }],
+        ["Open the record {{customer}}", "navigation.openRememberedRecord", { record: "{{customer}}" }],
+        ["Go to the list of accounts", "navigation.openList", { entity: "accounts" }],
+        ["Ir al listado de cuentas", "navigation.openList", { entity: "cuentas" }],
+        ["Open the Details tab", "navigation.openTab", { tab: "Details" }],
+        ["Voy a la pestaña \"Detalles\"", "navigation.openTab", { tab: "Detalles" }],
+        ["Open record 2 of the subgrid Contacts", "subgrid.openRecord", { position: "2", subgrid: "Contacts" }],
+        ["Open the first record", "grid.openRecord", { position: "first" }],
+        ["Abrir el primer registro de la subcuadrícula Contactos", "subgrid.openRecord", { position: "primer", subgrid: "Contactos" }],
+        ["Set Account Name to Contoso to go", "fields.set", { field: "Account Name", value: "Contoso to go" }],
+        ["Set the field \"Ship To\" to \"Madrid\"", "fields.set", { field: "Ship To", value: "Madrid" }],
+        ["Type \"Hello\" into Description", "fields.set", { field: "Description", value: "Hello" }],
+        ["Escribo \"Hola\" en el campo Descripción", "fields.set", { field: "Descripción", value: "Hola" }],
+        ["Selecciona \"Comercio\", \"Finanzas\" en Etiquetas de sector", "fields.set", { field: "Etiquetas de sector", value: "Comercio, Finanzas" }],
+        ["Clear the field Main Phone", "fields.clear", { field: "Main Phone" }],
+        ["Borrar el campo Teléfono principal", "fields.clear", { field: "Teléfono principal" }],
+        ["Borrar el registro", "record.delete", {}],
+        ["Delete the record", "record.delete", {}],
+        ["Save", "record.save", {}],
+        ["Guardo los cambios", "record.save", {}],
+        ["Save and ignore duplicates", "record.save", { duplicates: "ignore" }],
+        ["Save the record as customer", "variables.rememberRecord", { name: "customer" }],
+        ["Guardar el valor del campo Nombre de cuenta como nombre", "variables.rememberValue", { field: "Nombre de cuenta", name: "nombre" }],
+        ["Click the Save button", "buttons.click", { button: "Save" }],
+        ["Pulsa en \"Comprobar crédito\"", "buttons.click", { button: "Comprobar crédito" }],
+        ["Then Account Name should be \"Contoso\"", "checks.value", { field: "Account Name", value: "Contoso" }],
+        ["Verify that the value of Credit Limit is equal to 5000", "checks.value", { field: "Credit Limit", value: "5000" }],
+        ["Account Name is not \"Contoso\"", "checks.value", { field: "Account Name", value: "Contoso", negate: "true" }],
+        ["Entonces el campo Nombre de cuenta debe ser \"Contoso\"", "checks.value", { field: "Nombre de cuenta", value: "Contoso" }],
+        ["Credit Limit should not be visible", "checks.fieldState", { field: "Credit Limit", state: "hidden" }],
+        ["Credit Limit is not hidden", "checks.fieldState", { field: "Credit Limit", state: "visible" }],
+        ["El campo Límite de crédito ya no está bloqueado", "checks.fieldState", { field: "Límite de crédito", state: "editable" }],
+        ["Compruebo que Límite de crédito es obligatorio", "checks.fieldState", { field: "Límite de crédito", state: "required" }],
+        ["Main Phone has no value", "checks.fieldState", { field: "Main Phone", state: "empty" }],
+        ["Credit Limit is at least 1000", "checks.compare", { field: "Credit Limit", value: "1000", mode: "gte" }],
+        ["Description does not contain \"error\"", "checks.text", { field: "Description", value: "error", mode: "notContains" }],
+        ["The subgrid Contacts has no records", "checks.subgridCount", { subgrid: "Contacts", mode: "exact", count: "0" }],
+        ["Contactos tiene como mínimo 2 registros", "checks.subgridCount", { subgrid: "Contactos", mode: "min", count: "2" }],
+        ["The list has more than 2 rows", "checks.listCount", { mode: "more", count: "2" }],
+        ["The tab Details is expanded", "checks.tabState", { tab: "Details", state: "expanded" }],
+        ["La sección Facturación no es visible", "checks.sectionState", { section: "Facturación", state: "hidden" }],
+        ["The dialog says \"Sure?\"", "checks.dialog", { mode: "text", text: "Sure?" }],
+        ["Confirm the dialog", "dialog.confirm", {}],
+        ["Saving fails with \"required\"", "record.saveFails", { message: "required" }],
+        ["Wait 500 ms", "wait.time", { amount: "500", unit: "ms" }],
+        ["Create a contact via Web API as person", "data.create", { entity: "contact", name: "person" }],
+        ["Borrar {{persona}} mediante la API", "data.delete", { record: "{{persona}}" }]
+    ])("%s", (sentence, id, args) => {
+        expect(match(sentence)).toEqual({ id, args });
+    });
+
+    test("unknown sentences are not understood and get suggestions", () => {
+        expect(match("Make me a coffee")).toBeUndefined();
+        expect(defaultRegistry.suggest("Sav the record")[0]).toBe("Save the record");
+        expect(defaultRegistry.suggest("Abrir pestana Detalles")).toContain("Abrir la pestaña Detalles");
+    });
+
+    test("custom steps win over built in ones", () => {
+        const registry = new StepRegistry(builtInSteps);
+
+        registry.register({
+            id: "custom.save",
+            category: "other",
+            description: { en: "Custom", es: "Personalizado" },
+            patterns: { en: ["save"] },
+            examples: { en: ["Save"] },
+            run: () => Promise.resolve()
+        }, "first");
+
+        expect(registry.match("Save")?.step.id).toBe("custom.save");
+        expect(registry.match("Guardar")?.step.id).toBe("record.save");
+        expect(registry.catalog("es").find(s => s.id === "record.save")?.examples).toContain("Guardar");
+    });
+});
+
+describe("Values", () => {
+    const attribute = (type: string, extra: Partial<FormAttributeInfo> = {}): FormAttributeInfo => ({ name: "field", type, requiredLevel: "none", value: null, isDirty: false, controls: [], ...extra });
+    const arg = (text: string, quoted = false) => argFromText(quoted ? `"${text}"` : text, new Map());
+    const options = [{ text: "Cliente preferido", value: 10 }, { text: "Socio", value: 8 }, { text: "A, B", value: 1 }];
+
+    test("numbers", () => {
+        expect(parseNumber("1500")).toBe(1500);
+        expect(parseNumber("1500.75")).toBe(1500.75);
+        expect(parseNumber("1500,75")).toBe(1500.75);
+        expect(parseNumber("1.500,75 €")).toBe(1500.75);
+        expect(parseNumber("1,500.75")).toBe(1500.75);
+        expect(parseNumber("-3")).toBe(-3);
+        expect(parseNumber("abc")).toBeUndefined();
+        expect(coerceValue(arg("50000"), attribute("money"))).toEqual({ kind: "value", value: 50000 });
+        expect(() => coerceValue(arg("1.5"), attribute("integer"))).toThrow("whole number");
+        expect(() => coerceValue(arg("many"), attribute("money"))).toThrow("is not a number");
+    });
+
+    test("dates", () => {
+        const today = new Date();
+
+        expect(parseDate("2026-12-31")).toEqual({ date: new Date(2026, 11, 31), hasTime: false });
+        expect(parseDate("31/12/2026")).toEqual({ date: new Date(2026, 11, 31), hasTime: false });
+        expect(parseDate("31.12.2026 14:30")).toEqual({ date: new Date(2026, 11, 31, 14, 30), hasTime: true });
+        expect(parseDate("hoy")?.date).toEqual(new Date(today.getFullYear(), today.getMonth(), today.getDate()));
+        expect(parseDate("today + 7 days")?.date).toEqual(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7));
+        expect(parseDate("mañana")?.date).toEqual(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1));
+        expect(parseDate("someday")).toBeUndefined();
+        expect(valueMatches(new Date(2026, 11, 31, 9, 15).toISOString(), arg("31/12/2026"), attribute("datetime"))).toBe(true);
+        expect(valueMatches(new Date(2026, 11, 30, 9, 15).toISOString(), arg("31/12/2026"), attribute("datetime"))).toBe(false);
+    });
+
+    test("options, booleans and empty values", () => {
+        expect(coerceValue(arg("cliente PREFERIDO"), attribute("optionset", { options }))).toEqual({ kind: "value", value: 10 });
+        expect(coerceValue(arg("8"), attribute("optionset", { options }))).toEqual({ kind: "value", value: 8 });
+        expect(() => coerceValue(arg("Socios"), attribute("optionset", { options }))).toThrow("Did you mean: \"Socio\"");
+        expect(coerceValue(arg("Socio, Cliente preferido"), attribute("multiselectoptionset", { options }))).toEqual({ kind: "value", value: [8, 10] });
+        expect(coerceValue(arg("A, B", true), attribute("multiselectoptionset", { options }))).toEqual({ kind: "value", value: [1] });
+        expect(coerceValue(arg("sí"), attribute("boolean"))).toEqual({ kind: "value", value: true });
+        expect(coerceValue(arg("No"), attribute("boolean"))).toEqual({ kind: "value", value: false });
+        expect(coerceValue(arg("vacío"), attribute("string"))).toEqual({ kind: "value", value: null });
+        expect(coerceValue(arg("empty", true), attribute("string"))).toEqual({ kind: "value", value: "empty" });
+    });
+
+    test("lookups", () => {
+        const lookup = attribute("lookup", { lookupTypes: ["contact"] });
+        const reference = { id: "c0000000-0000-4000-8000-000000000001", entityType: "contact", name: "Jane Doe" };
+
+        expect(coerceValue(arg("Jane Doe", true), lookup)).toEqual({ kind: "lookupByName", name: "Jane Doe" });
+        expect(coerceValue(arg("{C0000000-0000-4000-8000-000000000001}"), lookup)).toEqual({ kind: "value", value: [{ id: reference.id, entityType: "contact" }] });
+        expect(coerceValue(argFromText("{{person}}", new Map([["person", reference]])), lookup)).toEqual({ kind: "value", value: [reference] });
+        expect(valueMatches([reference], arg("Jane Doe", true), lookup)).toBe(true);
+        expect(valueMatches([reference], arg("John", true), lookup)).toBe(false);
+        expect(valueMatches(null, arg("empty"), lookup)).toBe(true);
+    });
+
+    test("variables", () => {
+        const variables = new Map<string, unknown>([["person", { id: "1", entityType: "contact", name: "Jane" }], ["count", 3]]);
+
+        expect(argFromText("Hello {{person}} #{{count}} ({{person.id}})", variables).text).toBe("Hello Jane #3 (1)");
+        expect(lookupVariable("random", variables)).toBe(lookupVariable("random", variables));
+        expect(argFromText("{{today}}", variables).text).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(() => lookupVariable("missing", variables)).toThrow("has no value");
+    });
+
+    test("counts", () => {
+        expect(parseCount("3")).toBe(3);
+        expect(parseCount("first")).toBe(1);
+        expect(parseCount("Tercero")).toBe(3);
+        expect(parseCount("2nd")).toBe(2);
+        expect(() => parseCount("many")).toThrow("not a number");
+    });
+});
+
+describe("Scenario files", () => {
+    const markdown = [
+        "---",
+        "app: Sales Hub",
+        "tags: regression",
+        "---",
+        "# Feature: Accounts @accounts",
+        "",
+        "Accounts are the heart of the app.",
+        "",
+        "## Background",
+        "- Create a new account",
+        "",
+        "## Scenario: Create an account @smoke",
+        "Some free text which is ignored.",
+        "- Fill in the form:",
+        "  - Account Name: Contoso",
+        "  - Credit Limit = 5000",
+        "- Set the following fields",
+        "",
+        "  | Field | Value |",
+        "  | --- | --- |",
+        "  | Main Phone | 555 \\| 123 |",
+        "1. Save",
+        "- [ ] Remember the record as customer",
+        "Then Account Name is \"Contoso\"",
+        "```",
+        "- This is code, not a step",
+        "```",
+        "<!-- - Neither is this -->",
+        "### Cleanup",
+        "- Delete {{customer}} via API",
+        "",
+        "## Segundo escenario @skip",
+        "- Guardar",
+        "",
+        "## Limpieza",
+        "- Wait 1 second"
+    ].join("\n");
+
+    const feature = parseFeature(markdown, "accounts.d365.md", text => !!defaultRegistry.match(text)?.step.needsTable);
+
+    test("parses front matter, title, tags and description", () => {
+        expect(feature.name).toBe("Accounts");
+        expect(feature.meta).toEqual({ app: "Sales Hub", tags: "regression" });
+        expect(feature.tags).toEqual(["@regression", "@accounts"]);
+        expect(feature.description).toBe("Accounts are the heart of the app.");
+    });
+
+    test("parses background, scenarios and cleanup", () => {
+        expect(feature.background.map(s => s.text)).toEqual(["Create a new account"]);
+        expect(feature.cleanup.map(s => s.text)).toEqual(["Wait 1 second"]);
+        expect(feature.scenarios.map(s => [s.name, s.tags])).toEqual([["Create an account", ["@smoke"]], ["Segundo escenario", ["@skip"]]]);
+        expect(feature.scenarios[0].steps.map(s => s.text)).toEqual(["Fill in the form:", "Set the following fields", "Save", "Remember the record as customer", "Then Account Name is \"Contoso\""]);
+        expect(feature.scenarios[0].cleanup.map(s => s.text)).toEqual(["Delete {{customer}} via API"]);
+        expect(feature.scenarios[0].steps[2].line).toBe(22);
+    });
+
+    test("parses tables and nested lists", () => {
+        expect(feature.scenarios[0].steps[0].table).toEqual({ rows: [["Account Name", "Contoso"], ["Credit Limit", "5000"]] });
+        expect(feature.scenarios[0].steps[1].table).toEqual({ header: ["Field", "Value"], rows: [["Main Phone", "555 | 123"]] });
+    });
+
+    test("validates without running", () => {
+        expect(validateFeature(feature, defaultRegistry)).toEqual([]);
+
+        const broken = parseFeature("# Broken\n## One\n- Fill in the form\n- Sav the record\n- Open the record {{nobody}}\n## Two\n");
+        const problems = validateFeature(broken, defaultRegistry);
+
+        expect(problems.map(p => [p.line, p.message])).toEqual([
+            [3, "Step needs a table below it: | Field | Value |"],
+            [4, "Step is not understood"],
+            [5, "Variable {{nobody}} is used before it is defined"],
+            [6, "Scenario \"Two\" has no steps. Steps are list items, e.g. \"- Save\""]
+        ]);
+        expect(problems[1].suggestions).toContain("Save the record");
+    });
+
+    test("parses plain text steps", () => {
+        const steps = parseSteps("\n  Create a new account\n  Fill in the form:\n    Account Name: Contoso\n  # a comment\n  Save\n  | ignored | row |\n");
+
+        expect(steps).toEqual([
+            { text: "Create a new account", line: 2 },
+            { text: "Fill in the form:", line: 3, table: { rows: [["Account Name", "Contoso"]] } },
+            { text: "Save", line: 6, table: { rows: [["ignored", "row"]] } }
+        ]);
+    });
+});

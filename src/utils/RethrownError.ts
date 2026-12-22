@@ -1,27 +1,46 @@
-class ExtendedError extends Error {
-    constructor (message: string) {
-        super(message);
+const toError = (error: unknown): Error | undefined => {
+    if (error === undefined || error === null) {
+        return undefined;
+    }
 
-        this.name = this.constructor.name;
-        this.message = message;
+    if (error instanceof Error) {
+        return error;
+    }
 
-        if (typeof Error.captureStackTrace === "function") {
-            Error.captureStackTrace(this, this.constructor);
-        } else {
-            this.stack = (new Error(message)).stack;
+    if (typeof error === "string") {
+        return new Error(error);
+    }
+
+    // Xrm rejects with plain objects such as { errorCode, title, message }
+    const candidate = error as { title?: unknown; message?: unknown };
+    const parts = [candidate.title, candidate.message].filter(p => typeof p === "string" && p.length > 0);
+
+    if (parts.length) {
+        return new Error(parts.join(" - "));
+    }
+
+    try {
+        return new Error(JSON.stringify(error));
+    }
+    catch {
+        return new Error(String(error));
+    }
+};
+
+/**
+ * Error which adds context to an error that was caught, without losing the original message and stack trace.
+ * The original error is available as `cause`.
+ */
+export class RethrownError extends Error {
+    constructor(message: string, error?: unknown) {
+        const cause = toError(error);
+
+        super(cause ? `${message}: ${cause.message}` : message, cause ? { cause } : undefined);
+
+        this.name = "RethrownError";
+
+        if (cause?.stack) {
+            this.stack = `${this.stack}\nCaused by: ${cause.stack}`;
         }
     }
 }
-
-export class RethrownError extends ExtendedError {
-    constructor(message: string, error: Error) {
-        super(message);
-
-        if (!error) {
-            throw message;
-        }
-
-        const messageLines =  (this.message.match(/\n/g) || []).length + 1;
-        this.stack = this.stack.split("\n").slice(0, messageLines + 1).join("\n") + "\n" + error.stack;
-    }
-  }

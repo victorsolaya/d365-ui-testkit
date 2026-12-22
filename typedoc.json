@@ -1,14 +1,14 @@
 {
-    "entryPoints": [
-      "./src/**/*.*"
-    ],
-    "tsconfig": "tsconfig.json",
+    "$schema": "https://typedoc.org/schema.json",
+    "entryPoints": ["./src/index.ts", "./src/playwright/index.ts", "./src/natural/index.ts", "./src/testing/FakeUci.ts", "./src/ai/generate.ts", "./src/mcp/server.ts"],
+    "tsconfig": "tsconfig.build.json",
     "out": "./docs",
     "excludePrivate": true,
     "excludeProtected": true,
     "excludeExternals": true,
-    "theme": "default",
     "readme": "README.md",
-    "name": "D365-UI-Test",
-    "categorizeByGroup": false
+    "name": "D365 UI Testkit",
+    "projectDocuments": ["./tutorials/*.md", "./ROADMAP.md", "./CHANGELOG.md", "./AGENTS.md"],
+    "categorizeByGroup": false,
+    "highlightLanguages": ["typescript", "javascript", "json", "bash", "markdown", "yaml", "powershell"]
 }

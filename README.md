@@ -122,7 +122,7 @@ The environment URL and the credentials are read from your configuration. They c
 npx d365-test generate "An account on credit hold can't get a credit limit" --table account --out scenarios/credit.d365.md
 ```
 
-This calls the Claude API (`npm install --save-dev @anthropic-ai/sdk`, then `ant auth login` or set `ANTHROPIC_API_KEY`). With `--table` the form is opened first, so that real labels are used. The result is checked against the step catalog and corrected automatically if a sentence is not understood.
+This calls the Claude API (`npm install --save-dev @anthropic-ai/sdk`, then `ant auth login` or set `ANTHROPIC_API_KEY`). With `--table` the form is opened first, so that real labels are used. The description can also come from a file (`--file`) or an Azure DevOps work item (`--work-item 123`), and `--from-form --table account` proposes tests for a form. The result is checked against the step catalog and corrected automatically if a sentence is not understood.
 
 ## With Playwright Test
 
@@ -209,8 +209,8 @@ All settings of `d365-test.config.json`: [tutorials/17_CommandLine.md](./tutoria
 
 ## Status
 
-- **Tested**: 160+ automated tests run the whole stack (API, sign in with MFA, natural language in both languages, CLI, MCP server, Playwright Test) in Chromium against a simulated Dynamics 365 which implements the `Xrm` client API and the relevant UCI markup.
-- **Not yet verified against real environments**: the selectors for command bar buttons, dialogs, grids and the Microsoft sign in pages follow the current UCI, but Microsoft changes them from time to time. If something does not work in your environment, please open an issue with the step and the error message.
+- **Tested**: 200+ automated tests run the whole stack (API, sign in with MFA, natural language in all languages, CLI, MCP server, Playwright Test) in Chromium against a simulated Dynamics 365 which implements the `Xrm` client API and the relevant UCI markup.
+- **Verified against a real environment**: forms, lists, filters, lookups, process flows and the recorder in the Sales Hub, with an English user and Spanish labels. Not yet: users with another language, custom apps, Power Pages, custom pages and Azure DevOps test plans. Microsoft changes the user interface from time to time. If something does not work in your environment, please open an issue with the step and the error message.
 - Requires Node.js 22.12 or newer and Playwright 1.51 or newer.
 
 What comes next is in the [roadmap](./ROADMAP.md), what changed in the [changelog](./CHANGELOG.md). Coming from `d365-ui-test` 1.x? See [tutorials/20_Migration.md](./tutorials/20_Migration.md).

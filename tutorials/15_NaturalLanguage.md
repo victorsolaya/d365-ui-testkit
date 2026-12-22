@@ -53,7 +53,7 @@ Run it with `npx d365-test run`. Check it without a browser with `npx d365-test 
 | `## Cleanup` | At the second level, its steps run after every scenario of the file. |
 | List items | One item is one step. |
 
-Scenario outlines with example tables do not exist. Write each scenario out.
+One scenario for several sets of values: see [Scenario outlines](#scenario-outlines).
 
 ### Front matter
 
@@ -64,7 +64,7 @@ tags: smoke, regression
 ---
 ```
 
-`tags:` takes tags separated by commas or spaces, with or without `@`. Values may be put in quotes. Other keys are accepted and ignored.
+`tags:` takes tags separated by commas or spaces, with or without `@`. `language:` is `en`, `es`, `de`, `fr` or `pt`. Values may be put in quotes. Other keys are accepted and ignored.
 
 ### Tags
 
@@ -144,7 +144,22 @@ For `Create ... via API`, the names are logical column names, because the Web AP
 - Open the record {{customer}}
 ```
 
-In these rows, `true` and `false` are written as booleans, plain numbers as numbers, `null` or nothing as null, and everything else as text. Put a value in quotes to force text. A remembered record becomes its id.
+In these rows, `true` and `false` are written as booleans, plain numbers as numbers, `null` or nothing as null, and everything else as text. Put a value in quotes to force text. A remembered record sets a lookup, so related records are created one after the other:
+
+```markdown
+## Related records
+- Create an account via API as company:
+  - name: Fabrikam {{random}}
+- Create a contact via API as person:
+  - lastname: Doe
+  - parentcustomerid: {{company}}
+- Open the record {{person}}
+
+### Cleanup
+- Delete all test data
+```
+
+"Delete all test data" removes everything the scenario created via API, the last record first. Records of a many-to-many relationship are linked with `Link {{account}} with {{lead}} through accountleads_association`.
 
 ## Quoting
 
@@ -377,6 +392,55 @@ A sentence which is not understood is found before any browser is started:
 ```text
 scenarios/accounts.d365.md:5  Step is not understood: Open the moon
       did you mean: Open the app "Sales Hub"
+```
+
+## Load time, accessibility and looks
+
+```markdown
+## Quality of the form
+- Create a new account
+- The form loads within 10 seconds
+- The form has no critical accessibility violations
+- The form looks like "new account"
+```
+
+- The load time is measured by loading the open record or list again, until D365 is idle.
+- Accessibility is checked with axe (`npm install --save-dev axe-core`). D365 has some problems of its own, for example in its lists. Start with `critical` or `serious` and the form instead of the page.
+- The first run takes the picture and fails, so that you look at it. It is saved in `__screenshots__`, commit it. Later runs fail if more than 1% of the picture differs, and write a picture of the differences to the artifacts. Take the pictures on the machine which compares them, as fonts differ between systems. `--update-screenshots` takes them again.
+
+## Power Pages and custom pages
+
+A website is open next to D365 until the scenario ends, with visitors of its own:
+
+```markdown
+## A request from the website arrives in D365
+- Sign in to the website as Partner
+- Open the website "/support"
+- On the website, set "Subject" to "Broken {{random}}"
+- On the website, click "Submit"
+- On the website, "Thank you" is shown
+- Open the list of cases
+- The list contains "Broken {{random}}"
+```
+
+Set `portalUrl` in `d365-test.config.json`. Users sign in with local accounts, whose names and passwords are read from the environment: `D365_UI_TEST_PORTAL_USERNAME_PARTNER` and `D365_UI_TEST_PORTAL_PASSWORD_PARTNER` for "as Partner". Use one user per web role.
+
+Custom pages work the same way: `Open the custom page "Overview"`, then `On the custom page, ...`. Fields and buttons are found by their label, or by the name of the control in Power Apps Studio.
+
+## Other languages
+
+Sentences exist in English, Spanish, [German](./16_StepCatalog.de.md), [French](./16_StepCatalog.fr.md) and [Portuguese](./16_StepCatalog.pt.md). English and Spanish always work. For the others, name the language in the front matter:
+
+```markdown
+---
+language: de
+---
+# Firmen
+
+## Firma anlegen
+- Erstelle eine neue Firma
+- Setze "Firmenname" auf "Contoso {{random}}"
+- Speichern
 ```
 
 ## In Spanish

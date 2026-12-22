@@ -110,4 +110,4 @@ Las contraseñas solo se leen de variables de entorno, nunca del archivo de conf
 
 - Con Playwright Test, la API de TypeScript y pasos propios: ver el [README en inglés](./README.md).
 - Qué viene después: [ROADMAP.md](./ROADMAP.md). Qué ha cambiado: [CHANGELOG.md](./CHANGELOG.md).
-- Estado: todo está cubierto por pruebas automáticas contra un Dynamics 365 simulado; la validación contra entornos reales está en curso. Si algo no funciona en tu entorno, abre una incidencia con el paso y el mensaje de error.
+- Estado: todo está cubierto por pruebas automáticas contra un Dynamics 365 simulado; verificado además en un entorno real con el Sales Hub (usuario en inglés, etiquetas en español). Faltan usuarios con otro idioma, apps propias, Power Pages, páginas personalizadas y Azure DevOps Test Plans. Si algo no funciona en tu entorno, abre una incidencia con el paso y el mensaje de error.

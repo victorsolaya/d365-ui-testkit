@@ -110,6 +110,10 @@ The option `d365`:
 | `settings` | Timeouts and more, see `TestSettings` in [01_Startup.md](./01_Startup.md) | |
 | `assertTimeout` | How long checks wait, in ms | `5000` |
 | `variables` | Variables for all sentences, as `{{name}}` | |
+| `users` | Saved sessions of further test users for `As Salesperson`, as `{ "Salesperson": "file" }` | `.auth/<user>.json` |
+| `portalUrl` | Address of the Power Pages site | `D365_UI_TEST_PORTAL_URL` |
+
+Pictures of "The form looks like ..." are saved in the snapshot folder of the test file. Take them again with `npx playwright test --update-snapshots=all`.
 
 Do not write the password or the secret into the config file. Leave them out, the environment variables are read. Without a URL, tests fail with a message which says where to set it.
 

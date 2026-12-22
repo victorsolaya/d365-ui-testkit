@@ -56,7 +56,7 @@ export interface D365TestConfig {
     azureDevOps?: {
         /** For example https://dev.azure.com/contoso/Sales */
         url: string;
-        /** Number of the test plan which gets the results of scenarios with a tag like @TC123 */
+        /** Number of the test plan which gets the results of scenarios with a tag like `@TC123` */
         testPlan?: number;
     };
     /** Address of the Power Pages site which belongs to the environment, for steps like "Open the website". User and password are only read from D365_UI_TEST_PORTAL_USERNAME and D365_UI_TEST_PORTAL_PASSWORD. */

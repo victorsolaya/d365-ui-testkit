@@ -19,11 +19,26 @@
 - `defineControl` teaches the sentences how to set and read a PCF control with its own markup.
 - New API: `Process`, `Timeline`, `Navigation.openView`, `Grid.getContent`, `search`, `sortBy`, `selectAll` and `getEntityName`, `Attribute.searchLookup` and `pickFromLookup`, `Form.getNotifications` and `reload`, `Form.describe(quickView)`, `Metadata.resolveView` and `findAttributes`, `XrmUiTest.useSession`.
 
+- **German, French and Portuguese** sentences. Name the language of a file in its front matter (`language: de`), see the step catalogs in `tutorials`.
+- "Filter the column ... by ..." and "Clear the filter of ..." for text, choices, dates and numbers, and picking records in the advanced lookup.
+- **`d365-test record`** writes the scenario while you use the app, **`d365-test repl`** tries sentences in an open browser, `run --watch` runs a file again whenever it is saved, and `run --propose-fixes` writes a patch if names were renamed.
+- `generate` takes its description from a file (`--file`), from a work item or test case of Azure DevOps (`--work-item`), or proposes tests for a form (`--from-form`).
+- A **VS Code extension** in the folder `vscode`: highlighting, completion, checks on save, "Run scenario".
+- `run --html` writes a report with a screenshot of each step into a single file, `--trace` records Playwright traces, `--workers` runs files in parallel.
+- `run --solution` and `--tables` only run the scenarios which use certain tables.
+- `run --publish` sends results to an Azure DevOps test plan (tags like `@TC123`). The JUnit report names the test of Xray (tags like `@SALES-123`).
+- Test data: remembered records can be used for lookups in "Create ... via API", "Link ... with ... through ...", "Delete all test data".
+- Checks: "The form loads within 5 seconds", "The form has no critical accessibility violations", "The form looks like "new account"".
+- **Power Pages and custom pages**: "Open the website "/support"", "Sign in to the website as Partner", "On the website, click "Submit"", "On the custom page, set ... to ...".
+- New API: `Grid.filterBy` and `clearFilter`, `Attribute.pickFromAdvancedLookup`, `Navigation.openCustomPage`, `WebApi.associate`, `Metadata.getLookupBinding`, `resolveCustomPage` and `getSolutionTables`, `ScenarioRecorder`, `proposeFixes`, `writeHtml`, `selectByTables`.
+
 - `trustedLoginHosts` (environment variable `D365_UI_TEST_TRUSTED_LOGIN_HOSTS`) for signing in with ADFS, Okta and the like.
 - A nightly canary workflow against a real environment, and a workflow which publishes the documentation.
 
 ### Changed
 
+- A remembered record in the rows of "Create ... via API" sets the lookup instead of becoming its bare id, which the Web API refused.
+- A refused sign in to a portal fails at once instead of after the timeout.
 - **The password and MFA codes are only typed on sign in pages of Microsoft and on the organization itself.** Other identity providers have to be listed in `trustedLoginHosts`.
 
 ### Fixed

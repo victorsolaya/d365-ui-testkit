@@ -31,14 +31,14 @@ app: Sales Hub
 - Delete {{customer}} via API
 ```
 
-`##` starts a scenario, every list item is a step, `## Background` runs before each scenario, `### Cleanup` always runs afterwards. Tags like `@smoke` go behind the scenario name. Spanish works the same way (`## Antecedentes`, `### Limpieza`, `- Guardar`).
+`##` starts a scenario, every list item is a step, `## Background` runs before each scenario, `### Cleanup` always runs afterwards. Tags like `@smoke` go behind the scenario name. Spanish works the same way (`## Antecedentes`, `### Limpieza`, `- Guardar`). German, French and Portuguese need `language: de`, `fr` or `pt` in the front matter, between two `---` lines at the top.
 
 ## The one rule that matters
 
 Steps are **not** interpreted by a language model. A deterministic engine matches each sentence against a fixed catalog, and a sentence which matches nothing fails. So never invent a wording: look the sentence up first.
 
 - With the MCP server: `d365_list_steps` (arguments `language`, `search`).
-- Without it: `npx d365-test steps`, `npx d365-test steps --search subgrid`, `npx d365-test steps --lang es`.
+- Without it: `npx d365-test steps`, `npx d365-test steps --search subgrid`, `npx d365-test steps --lang es` (or `de`, `fr`, `pt`).
 
 ## How to work
 
@@ -57,7 +57,7 @@ Steps are **not** interpreted by a language model. A deterministic engine matche
 - Scenarios do not depend on each other. Each creates the data it needs and deletes it in `### Cleanup` (`Remember the record as x` after saving, `Delete {{x}} via API` in the cleanup).
 - Names of created records contain `{{random}}`, so that runs do not collide. The value stays the same within a scenario, so it can be checked later.
 - Put field names and values in double quotes when they have several words or contain words of the sentence itself (to, in, is, a, en, es).
-- Prefer creating preconditions through the API (`Create an account via API as customer` with a table of columns) over clicking through forms: it is faster and more stable.
+- Prefer creating preconditions through the API (`Create an account via API as customer` with a table of columns) over clicking through forms: it is faster and more stable. Remembered records can be used for lookups (`parentcustomerid: {{customer}}`), and `Delete all test data` in the cleanup removes everything which was created this way.
 - After acting, always check something: a value, a state (locked, required, visible), a message, a count.
 
 ## Credentials

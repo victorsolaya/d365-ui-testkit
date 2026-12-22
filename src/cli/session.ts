@@ -19,6 +19,8 @@ export interface SessionOptions {
     fake?: boolean;
     /** Do not look up the app from the config by its name, as the caller opens it */
     skipApp?: boolean;
+    /** Session of a browser which is signed in already, for not signing in again */
+    signedIn?: Awaited<ReturnType<XrmUiTest["context"]["storageState"]>>;
 }
 
 /**
@@ -45,7 +47,7 @@ export const openSession = async (config: ResolvedConfig, options: SessionOption
             ...(config.slowMo ? { slowMo: config.slowMo } : {})
         }, {
             viewport: config.viewport,
-            ...(useSession ? { storageState: config.session } : {})
+            ...(options.signedIn ? { storageState: options.signedIn } : useSession ? { storageState: config.session } : {})
         });
 
         try {

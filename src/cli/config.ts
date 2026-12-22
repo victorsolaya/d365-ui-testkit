@@ -52,10 +52,12 @@ export interface D365TestConfig {
     assertTimeout?: number;
     /** [en] Language for messages which have a translation, and of the example files */
     language?: StepLanguage;
-    /** Project of Azure DevOps, for "generate --work-item". The token is only read from the environment variable AZURE_DEVOPS_PAT. */
+    /** Project of Azure DevOps, for "generate --work-item" and "run --publish". The token is only read from the environment variable AZURE_DEVOPS_PAT. */
     azureDevOps?: {
         /** For example https://dev.azure.com/contoso/Sales */
         url: string;
+        /** Number of the test plan which gets the results of scenarios with a tag like @TC123 */
+        testPlan?: number;
     };
     /** Size of the browser window */
     viewport?: { width: number; height: number };

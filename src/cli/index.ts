@@ -8,7 +8,9 @@ import { consoleReporter, formatSummary, summarize, writeJUnit } from "../natura
 import { FeatureResult, NaturalRunner } from "../natural/runner";
 import { ScenarioRecorder } from "../natural/recorder";
 import { formatFixes, proposeFixes } from "../natural/repair";
-import { Feature, findScenarioFiles, loadFeature, ScenarioProblem, validateFeature } from "../natural/scenario";
+import { writeHtml } from "../natural/htmlReport";
+import { selectByTables } from "../natural/selection";
+import { Feature, findScenarioFiles, loadFeature, Scenario, ScenarioProblem, validateFeature } from "../natural/scenario";
 import { startFakeUci } from "../testing/FakeUci";
 import type { BrowserName } from "../xrm/XrmUITest";
 import { catalogAsMarkdown, catalogAsText } from "../natural/catalog";
@@ -16,8 +18,9 @@ import { isStepLanguage, STEP_LANGUAGES, StepLanguage } from "../natural/types";
 import { CONFIG_FILE, D365TestConfig, resolveConfig, ResolvedConfig, sessionFileOf } from "./config";
 import { formatDescription } from "./describe";
 import { runRepl } from "./repl";
-import { describeFormSuite, readWorkItem } from "./requirements";
-import { openSession } from "./session";
+import { publishTestResults, readWorkItem } from "./azureDevOps";
+import { describeFormSuite } from "./requirements";
+import { CliSession, openSession } from "./session";
 
 export interface CliIo {
     out: (text: string) => void;
@@ -63,6 +66,13 @@ Options
   --name <text>             Only run scenarios whose name contains this text
   --watch                   Keep the browser open and run a file again whenever it is saved
   --propose-fixes           If names were renamed in D365, write a patch for the scenarios to reports/fixes.patch
+  --workers <n>             Run files in parallel, each worker has its own browser  (default: 1)
+  --html                    Write reports/report.html with a screenshot of each step, one file for sharing
+  --trace                   Record a Playwright trace of each scenario. Traces contain the session, do not share them.
+  --solution <name>         Only run scenarios which use a table that this solution changes
+  --tables <a,b>            Only run scenarios which use one of these tables
+  --update-screenshots      Take the pictures of "The form looks like ..." again
+  --publish                 Send the results of scenarios with a tag like @TC123 to the Azure DevOps test plan of the config
   --artifacts <folder>      Folder for screenshots and reports  (default: reports)
   --junit <file>            JUnit report file  (default: reports/junit_d365.xml, --no-junit for none)
   --session <file>          Saved session to use  (default: .auth/d365.json)
@@ -108,6 +118,13 @@ const OPTIONS = {
     force: { type: "boolean" },
     watch: { type: "boolean" },
     "propose-fixes": { type: "boolean" },
+    workers: { type: "string" },
+    html: { type: "boolean" },
+    trace: { type: "boolean" },
+    solution: { type: "string" },
+    tables: { type: "string" },
+    "update-screenshots": { type: "boolean" },
+    publish: { type: "boolean" },
     file: { type: "string" },
     "work-item": { type: "string" },
     "from-form": { type: "boolean" },
@@ -227,30 +244,77 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
         return 1;
     }
 
-    const session = await openSession(config, { fake, skipApp: true });
+    const workers = Math.min(toNumber(flags.workers, "--workers") ?? 1, features.length);
+
+    if (!Number.isInteger(workers) || workers < 1) {
+        throw new UsageError("--workers needs a whole number of at least 1");
+    }
+
+    // Only the first one signs in, as a code for MFA can't be used twice
+    const sessions: Array<CliSession> = [await openSession(config, { fake, skipApp: true })];
     const results: Array<FeatureResult> = [];
 
     try {
-        const runner = new NaturalRunner(session.xrm, {
-            assertTimeout: config.assertTimeout,
-            artifactsDir: config.artifactsDir,
-            variables: config.variables,
-            switchUser: session.switchUser,
-            listener: consoleReporter({ write: io.out }),
-            log: message => io.out(`      ${message}`)
-        });
+        const [session] = sessions;
+        const signedIn = workers > 1 && !fake ? await session.xrm.context.storageState({ indexedDB: true }) : undefined;
 
-        const runFeature = (feature: Feature) => {
+        for (const opened of await Promise.allSettled(Array.from({ length: workers - 1 }, () => openSession(config, { fake, skipApp: true, signedIn })))) {
+            if (opened.status === "rejected") {
+                throw opened.reason;
+            }
+
+            sessions.push(opened.value);
+        }
+
+        let selected: Set<Scenario> | undefined;
+
+        if (flags.tables || flags.solution) {
+            const { resolveEntity, getSolutionTables } = session.xrm.Metadata;
+            const tables = [
+                ...(await Promise.all((toList(flags.tables) ?? []).map(resolveEntity))).map(e => e.logicalName),
+                ...(flags.solution ? await getSolutionTables(flags.solution) : [])
+            ];
+
+            io.out(`Scenarios for the tables: ${tables.join(", ") || "none"}`);
+            selected = await selectByTables(features, tables, session.xrm.Metadata);
+        }
+
+        const runFeature = async (feature: Feature, { xrm, switchUser } = session) => {
+            // Lines of files which run at the same time must not mix
+            const lines: Array<string> = [];
+            const write = workers > 1 ? (line: string) => { lines.push(line); } : io.out;
+            const runner = new NaturalRunner(xrm, {
+                assertTimeout: config.assertTimeout,
+                artifactsDir: config.artifactsDir,
+                variables: config.variables,
+                updateBaselines: flags["update-screenshots"],
+                screenshotSteps: flags.html,
+                trace: flags.trace,
+                switchUser,
+                listener: consoleReporter({ write }),
+                log: message => write(`      ${message}`)
+            });
+
             if (!feature.meta.app && config.app && !fake) {
                 feature.meta.app = config.app;
             }
 
-            return runner.runFeature(feature, { tags: toList(flags.tags), excludeTags: toList(flags["exclude-tags"]), name: flags.name });
+            const result = await runner.runFeature(feature, { tags: toList(flags.tags), excludeTags: toList(flags["exclude-tags"]), name: flags.name, select: selected && (scenario => selected.has(scenario) || !features.includes(feature)) });
+
+            if (lines.length) {
+                io.out(lines.join("\n"));
+            }
+
+            return result;
         };
 
-        for (const feature of features) {
-            results.push(await runFeature(feature));
-        }
+        const queue = [...features.entries()];
+
+        await Promise.all(sessions.map(async worker => {
+            for (let next = queue.shift(); next; next = queue.shift()) {
+                results[next[0]] = await runFeature(next[1], worker);
+            }
+        }));
 
         if (flags.watch) {
             io.out(formatSummary(results));
@@ -278,10 +342,17 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
         }
     }
     finally {
-        await session.close();
+        await Promise.all(sessions.map(s => s.close()));
     }
 
     io.out(formatSummary(results));
+
+    if (flags.html) {
+        const file = path.join(config.artifactsDir, "report.html");
+
+        await writeHtml(results, file);
+        io.out(`HTML report: ${file}`);
+    }
 
     if (config.junit !== false) {
         const file = config.junit ?? path.join(config.artifactsDir, "junit_d365.xml");
@@ -305,9 +376,21 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
         }
     }
 
+    if (flags.publish) {
+        const published = await publishTestResults(results.flatMap(r => r.scenarios), config);
+
+        io.out(published ? `Azure DevOps: results of ${published.testCases} test case(s) published as run ${published.runId}` : "Azure DevOps: nothing to publish, no scenario which ran has the tag of a test case in the plan, e.g. @TC123");
+    }
+
     const summary = summarize(results);
 
     if (!summary.total) {
+        // Nothing to test is fine if the tables decide
+        if (flags.tables || flags.solution) {
+            io.out("No scenario uses these tables.");
+            return 0;
+        }
+
         io.err("No scenario matched the filters.");
         return 1;
     }

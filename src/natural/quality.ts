@@ -18,7 +18,8 @@ export const findAccessibilityViolations = async (page: playwright.Page, scope: 
     let source: string;
 
     try {
-        source = (await import("axe-core")).source;
+        // Node does not recognize the named exports of this CommonJS module
+        source = (await import("axe-core")).default.source;
     }
     catch (e) {
         throw new Error("Checking the accessibility needs axe, which is an optional dependency. Install it with: npm install --save-dev axe-core", { cause: e });

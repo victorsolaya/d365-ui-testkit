@@ -38,6 +38,8 @@ export interface ScenarioResult {
     failedStep?: StepResult;
     /** Screenshot which was taken when the scenario failed */
     screenshot?: string;
+    /** Playwright trace of the scenario */
+    trace?: string;
 }
 
 export interface FeatureResult {
@@ -72,6 +74,8 @@ export interface NaturalRunnerOptions {
     updateBaselines?: boolean;
     /** Take a screenshot after each step, for the HTML report. Needs artifactsDir. */
     screenshotSteps?: boolean;
+    /** Record a Playwright trace of each scenario. Needs artifactsDir. Traces contain the requests of the browser, including its session, so treat them like a password. */
+    trace?: boolean;
     /** [true] Take a screenshot when a scenario fails. Needs artifactsDir. */
     screenshotOnFailure?: boolean;
     /** Language which is tried first for steps without a scenario file, e.g. "de". Files name theirs in the front matter. */
@@ -96,6 +100,8 @@ export interface ScenarioFilter {
     excludeTags?: Array<string>;
     /** Only run scenarios whose name contains this text */
     name?: string;
+    /** Only run scenarios for which this returns true */
+    select?: (scenario: Scenario, feature: Feature) => boolean;
 }
 
 /**
@@ -321,6 +327,10 @@ export class NaturalRunner {
 
         let failed: StepResult | undefined;
         let screenshot: string | undefined;
+        // Another user has another context, the trace shows the one which the scenario starts with
+        const tracing = this._options.trace && this._options.artifactsDir ? this.xrm.context.tracing : undefined;
+
+        await tracing?.start({ screenshots: true, snapshots: true, title: scenario.name });
 
         try {
             await this.recover();
@@ -369,6 +379,10 @@ export class NaturalRunner {
 
         failed ??= cleanupFailure;
 
+        const trace = tracing && path.join(this._options.artifactsDir!, "traces", `${fileSafe(owner.name)}--${fileSafe(scenario.name)}-${randomUUID().slice(0, 8)}.zip`);
+
+        await tracing?.stop({ path: trace });
+
         const result: ScenarioResult = {
             name: scenario.name,
             feature: owner.name,
@@ -379,7 +393,8 @@ export class NaturalRunner {
             steps,
             error: failed?.error,
             failedStep: failed,
-            screenshot
+            screenshot,
+            ...(trace ? { trace } : {})
         };
 
         this._options.listener?.onScenarioEnd?.(result);
@@ -405,7 +420,8 @@ export class NaturalRunner {
 
             const selected = (!include.length || include.some(tag => tags.includes(tag)))
                 && !exclude.some(tag => tags.includes(tag))
-                && (!filter.name || scenario.name.toLowerCase().includes(filter.name.toLowerCase()));
+                && (!filter.name || scenario.name.toLowerCase().includes(filter.name.toLowerCase()))
+                && (!filter.select || filter.select(scenario, feature));
 
             if (!selected) {
                 continue;

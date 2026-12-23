@@ -93,8 +93,11 @@ export class PortalUiTest {
      *
      * @param {string} userName User name of the user to log in
      * @param {string} password Password of the user to log in
+     * @param {string} [url] Url of the portal, if it was not opened with 'open'
      */
-    login = async (userName: string, password: string) => {
+    login = async (userName: string, password: string, url?: string) => {
+        this._portalUrl = url?.replace(/\/+$/, "") ?? this._portalUrl;
+
         if (!this._portalUrl) {
             throw new Error("Call 'open' with the url of your portal before logging in");
         }
@@ -110,7 +113,13 @@ export class PortalUiTest {
 
         try {
             // A successful login always leaves the sign in page
-            await this.page.waitForURL(url => !url.pathname.toLowerCase().includes(PortalSelectors.signInPath.toLowerCase()), { waitUntil: "networkidle" });
+            const left = this.page.waitForURL(url => !url.pathname.toLowerCase().includes(PortalSelectors.signInPath.toLowerCase()), { waitUntil: "networkidle" });
+            const refused = this.page.locator(".validation-summary-errors").first().waitFor().then(() => { throw new Error("The sign in page shows an error"); });
+
+            // Whichever is slower gives up later, which nobody waits for
+            left.catch(() => undefined);
+            refused.catch(() => undefined);
+            await Promise.race([left, refused]);
         }
         catch (e) {
             const validation = await this.page.locator(".validation-summary-errors, .alert-danger").first().textContent({ timeout: 1000 }).catch(() => undefined);

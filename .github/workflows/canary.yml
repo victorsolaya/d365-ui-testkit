@@ -1,0 +1,35 @@
+name: Canary
+
+# Runs a smoke scenario against a real environment every night, so that changes of the D365 user interface are noticed early.
+# Needs the variable D365_UI_TEST_URL (optionally D365_UI_TEST_APP) and the secrets D365_UI_TEST_USERNAME, D365_UI_TEST_PASSWORD
+# and, if the test user has MFA, D365_UI_TEST_MFA_SECRET. Without the variable, nothing runs.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: canary
+
+jobs:
+  smoke:
+    if: vars.D365_UI_TEST_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx vitest run test/live
+        env:
+          D365_UI_TEST_URL: ${{ vars.D365_UI_TEST_URL }}
+          D365_UI_TEST_APP: ${{ vars.D365_UI_TEST_APP }}
+          D365_UI_TEST_USERNAME: ${{ secrets.D365_UI_TEST_USERNAME }}
+          D365_UI_TEST_PASSWORD: ${{ secrets.D365_UI_TEST_PASSWORD }}
+          D365_UI_TEST_MFA_SECRET: ${{ secrets.D365_UI_TEST_MFA_SECRET }}

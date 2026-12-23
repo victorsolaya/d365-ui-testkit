@@ -1,9 +1,11 @@
 import * as path from "node:path";
 import { expect, test as base } from "@playwright/test";
+import { createUserSwitch, portalOptions } from "../cli/config";
 import type { TestSettings } from "../domain/TestSettings";
 import { defaultRegistry } from "../natural/defaults";
 import { NaturalRunner } from "../natural/runner";
 import { findScenarioFilesSync, loadFeatureSync, parseSteps, ScenarioProblem, validateFeature } from "../natural/scenario";
+import { isGuid, normalizeGuid } from "../utils/Text";
 import { XrmUiTest } from "../xrm/XrmUITest";
 
 /**
@@ -20,6 +22,12 @@ export interface D365Options {
     password?: string;
     /** TOTP secret of the user, if MFA is enforced. Default: D365_UI_TEST_MFA_SECRET */
     mfaSecret?: string;
+    /** Hosts besides the ones of Microsoft which may receive the password, e.g. ["adfs.contoso.com"]. Default: D365_UI_TEST_TRUSTED_LOGIN_HOSTS (comma separated) */
+    trustedLoginHosts?: Array<string>;
+    /** Saved sessions of further test users for the step "As Salesperson", as user: file. Default: .auth/<user>.json, as saved by "d365-test login --as Salesperson" */
+    users?: Record<string, string>;
+    /** Address of the Power Pages site, for steps like "Open the website". Default: D365_UI_TEST_PORTAL_URL */
+    portalUrl?: string;
     /** Timeouts and other behaviour of the testkit */
     settings?: TestSettings;
     /** [5000] How long checks of natural language steps wait for the expected state, in ms */
@@ -79,16 +87,19 @@ export const test = base.extend<D365Fixtures>({
         }
 
         const xrm = XrmUiTest.fromPage(page, d365.settings);
+        const app = d365App ?? d365.app ?? process.env.D365_UI_TEST_APP;
+        // With its id, the app is opened right away. A name can only be looked up once we are signed in.
+        const appId = app && isGuid(app) ? normalizeGuid(app) : undefined;
 
         await xrm.open(url, {
+            appId,
             userName: d365.userName ?? process.env.D365_UI_TEST_USERNAME,
             password: d365.password ?? process.env.D365_UI_TEST_PASSWORD,
-            mfaSecret: d365.mfaSecret ?? process.env.D365_UI_TEST_MFA_SECRET
+            mfaSecret: d365.mfaSecret ?? process.env.D365_UI_TEST_MFA_SECRET,
+            trustedLoginHosts: d365.trustedLoginHosts ?? process.env.D365_UI_TEST_TRUSTED_LOGIN_HOSTS?.split(",")
         });
 
-        const app = d365App ?? d365.app ?? process.env.D365_UI_TEST_APP;
-
-        if (app) {
+        if (app && !appId) {
             await xrm.Navigation.openAppByName(app);
         }
 
@@ -99,12 +110,19 @@ export const test = base.extend<D365Fixtures>({
     },
 
     naturalRunner: async ({ xrm, d365 }, use, testInfo) => {
-        await use(new NaturalRunner(xrm, {
+        const runner = new NaturalRunner(xrm, {
             assertTimeout: d365.assertTimeout,
             variables: d365.variables,
+            switchUser: createUserSwitch(xrm, { users: d365.users }),
+            portal: portalOptions(d365.portalUrl),
             artifactsDir: testInfo.outputDir,
+            baselineDir: testInfo.snapshotDir,
+            updateBaselines: testInfo.config.updateSnapshots === "all",
             wrapStep: (label, run) => base.step(label, run)
-        }));
+        });
+
+        await use(runner);
+        await runner.closeWebsite();
     },
 
     steps: async ({ naturalRunner }, use) => {
@@ -142,10 +160,9 @@ const describeProblems = (problems: Array<ScenarioProblem>) => problems
  */
 export const defineScenarios = (paths: string | Array<string>, options: DefineScenariosOptions = {}): void => {
     const register = options.test ?? test;
-    const isTableStep = (text: string) => !!defaultRegistry.match(text)?.step.needsTable;
 
     for (const file of findScenarioFilesSync(Array.isArray(paths) ? paths : [paths])) {
-        const feature = loadFeatureSync(file, isTableStep);
+        const feature = loadFeatureSync(file, defaultRegistry.isTableStep);
         const problems = validateFeature(feature, defaultRegistry, options.knownVariables);
         // The app is opened by the xrm fixture, so that it is not opened twice
         const { app, ...meta } = feature.meta;

@@ -142,6 +142,13 @@ export const toJUnit = (features: Array<FeatureResult>): string => {
         for (const scenario of feature.scenarios) {
             lines.push(`    <testcase name="${xml(scenario.name)}" classname="${xml(feature.name)}" time="${(scenario.durationMs / 1000).toFixed(3)}"${feature.file ? ` file="${xml(feature.file)}"` : ""}>`);
 
+            // Xray links results by this property, e.g. for the tag @SALES-123
+            const testKey = scenario.tags.map(tag => /^@([a-z][a-z0-9_]*-\d+)$/i.exec(tag)?.[1].toUpperCase()).find(key => key && !/^TC-/.test(key));
+
+            if (testKey) {
+                lines.push(`      <properties><property name="test_key" value="${testKey}"/></properties>`);
+            }
+
             if (scenario.status === "skipped") {
                 lines.push("      <skipped/>");
             }

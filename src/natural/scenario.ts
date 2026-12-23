@@ -3,7 +3,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import * as path from "node:path";
 import { foldText } from "../utils/Text";
 import type { StepRegistry } from "./registry";
-import type { StepTable } from "./types";
+import { isStepLanguage, STEP_LANGUAGES, StepTable } from "./types";
 import { BUILT_IN_VARIABLES } from "./values";
 
 export interface ParsedStep {
@@ -20,6 +20,8 @@ export interface Scenario {
     steps: Array<ParsedStep>;
     /** Steps which always run after the scenario, even if it failed */
     cleanup: Array<ParsedStep>;
+    /** For scenario outlines: the row of the examples this scenario was made from, by column. Empty if there are no examples. */
+    example?: Record<string, string>;
 }
 
 export interface Feature {
@@ -48,10 +50,13 @@ export interface ScenarioProblem {
 /** File extension of scenario files */
 export const SCENARIO_EXTENSION = ".d365.md";
 
-const BACKGROUND_TITLES = new Set(["background", "antecedentes", "contexto", "preparacion", "setup", "set up", "before each", "before each scenario", "antes de cada escenario", "precondiciones", "preconditions"]);
-const CLEANUP_TITLES = new Set(["cleanup", "clean up", "limpieza", "teardown", "tear down", "after each", "after each scenario", "despues de cada escenario"]);
-const SCENARIO_PREFIX = /^(?:scenario outline|scenario|escenario|test case|test|caso de prueba|caso|prueba|example|ejemplo)\s*[:\-–—]\s*/i;
-const GHERKIN_LINE = /^\s*(?:given|when|then|and|but|dado|dada|cuando|entonces|y|pero)\s+\S/i;
+const BACKGROUND_TITLES = new Set(["background", "antecedentes", "contexto", "preparacion", "setup", "set up", "before each", "before each scenario", "antes de cada escenario", "precondiciones", "preconditions", "grundlage", "hintergrund", "voraussetzungen", "vor jedem szenario", "contexte", "prerequis", "avant chaque scenario", "pre-condicoes", "antes de cada cenario"]);
+const CLEANUP_TITLES = new Set(["cleanup", "clean up", "limpieza", "teardown", "tear down", "after each", "after each scenario", "despues de cada escenario", "aufraumen", "nach jedem szenario", "nettoyage", "apres chaque scenario", "limpeza", "depois de cada cenario"]);
+const EXAMPLES_TITLES = new Set(["examples", "example", "ejemplos", "ejemplo", "beispiele", "beispiel", "exemples", "exemple", "exemplos", "exemplo"]);
+const OUTLINE_PREFIX = /^(?:scenario outline|scenario template|esquema del escenario|esquema de escenario|szenariogrundriss|plan du scénario|plan de scénario|esquema do cenário|esquema de cenário)\s*[:\-–—]/i;
+const PLACEHOLDER = /<([\p{L}\p{N}_][\p{L}\p{N}_ .-]*)>/gu;
+const SCENARIO_PREFIX = /^(?:scenario outline|scenario template|esquema del escenario|esquema de escenario|szenariogrundriss|plan du scénario|plan de scénario|esquema do cenário|esquema de cenário|scenario|escenario|szenario|scénario|cenário|test case|testfall|cas de test|caso de teste|test|caso de prueba|caso|prueba|example|ejemplo|beispiel|exemple|exemplo)\s*[:\-–—]\s*/i;
+const GHERKIN_LINE = /^\s*(?:given|when|then|and|but|dado|dada|cuando|entonces|y|pero|angenommen|wenn|dann|und|aber|étant donné|quand|lorsque|alors|et|mais|quando|então|e|mas)\s+\S/i;
 const LIST_ITEM = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/;
 const TAG = /(^|\s)(@[\p{L}\p{N}_-]+)/gu;
 const KEY_VALUE = /^([^:=|]+?)\s*[:=]\s*(.*)$/;
@@ -86,6 +91,45 @@ const extractTags = (title: string): { title: string; tags: Array<string> } => {
 };
 
 const indentOf = (whitespace: string) => whitespace.replace(/\t/g, "    ").length;
+
+/** Turns a scenario outline into one scenario per row of its examples */
+const expandOutline = (outline: Scenario, examples: Array<ParsedStep>): Array<Scenario> => {
+    const rows = examples.flatMap(({ table }) => {
+        const [header, ...body] = table?.header ? [table.header, ...table.rows] : table?.rows ?? [];
+
+        return body.map(row => Object.fromEntries((header ?? []).map((column, i) => [column, row[i] ?? ""])));
+    });
+
+    // Stays in the file as it is, so that validateFeature can tell what is missing
+    if (!rows.length) {
+        return [{ ...outline, example: {} }];
+    }
+
+    const names = new Set<string>();
+
+    return rows.map(example => {
+        const values = new Map(Object.entries(example).map(([column, value]) => [foldText(column), value]));
+        const fill = (text: string) => text.replace(PLACEHOLDER, (placeholder, column: string) => values.get(foldText(column)) ?? placeholder);
+        const fillSteps = (steps: Array<ParsedStep>) => steps.map(step => ({
+            ...step,
+            text: fill(step.text),
+            ...(step.table ? { table: { ...step.table, rows: step.table.rows.map(row => row.map(fill)) } } : {})
+        }));
+
+        const filled = fill(outline.name);
+        const base = filled === outline.name ? `${filled} (${Object.values(example).join(", ")})` : filled;
+        let name = base;
+
+        // Playwright Test and JUnit need unique names
+        for (let i = 2; names.has(name); i++) {
+            name = `${base} #${i}`;
+        }
+
+        names.add(name);
+
+        return { ...outline, name, example, steps: fillSteps(outline.steps), cleanup: fillSteps(outline.cleanup) };
+    });
+};
 
 /**
  * Parses plain text into steps: one step per line. Lines starting with | are the table of the step above them,
@@ -135,7 +179,7 @@ export const parseSteps = (text: string | Array<string>, isTableStep?: (step: st
  * @param file Path of the file, for messages
  * @param isTableStep Tells whether a step expects a table, so nested lists below it are read as its rows
  */
-export const parseFeature = (markdown: string, file?: string, isTableStep?: (step: string) => boolean): Feature => {
+export const parseFeature = (markdown: string, file?: string, isTableStep?: (step: string, language?: string) => boolean): Feature => {
     const lines = markdown.replace(/^\uFEFF/, "").split(/\r?\n/);
 
     const feature: Feature = {
@@ -151,12 +195,14 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
 
     let index = 0;
 
-    // Front matter
-    if (lines[0]?.trim() === "---") {
-        const end = lines.findIndex((line, i) => i > 0 && line.trim() === "---");
+    // Front matter, blank lines above it do no harm
+    const start = lines.findIndex(line => line.trim());
+
+    if (lines[start]?.trim() === "---") {
+        const end = lines.findIndex((line, i) => i > start && line.trim() === "---");
 
         if (end > 0) {
-            for (const line of lines.slice(1, end)) {
+            for (const line of lines.slice(start + 1, end)) {
                 const pair = /^\s*([\p{L}\p{N}_.-]+)\s*:\s*(.*)$/u.exec(line);
 
                 if (pair) {
@@ -168,12 +214,20 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
         }
     }
 
+    const language = feature.meta.language ?? feature.meta.idioma ?? feature.meta.sprache ?? feature.meta.langue;
+
+    if (language) {
+        feature.meta.language = language.toLowerCase().slice(0, 2);
+    }
+
     if (feature.meta.tags) {
         feature.tags = feature.meta.tags.split(/[\s,]+/).filter(Boolean).map(tag => (tag.startsWith("@") ? tag : `@${tag}`).toLowerCase());
     }
 
     let target: Array<ParsedStep> | undefined;
     let scenario: Scenario | undefined;
+    // Tables of examples by scenario
+    const outlines = new Map<Scenario, Array<ParsedStep>>();
     let current: (ParsedStep & { indent: number }) | undefined;
     let fence: string | undefined;
     let inComment = false;
@@ -220,7 +274,7 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
 
             if (level === 1) {
                 if (!hasTitle) {
-                    feature.name = title.replace(/^(?:feature|funcionalidad|caracteristica|característica)\s*[:\-–—]\s*/i, "") || feature.name;
+                    feature.name = title.replace(/^(?:feature|funcionalidad|caracteristica|característica|funktionalität|funktion|fonctionnalité|funcionalidade)\s*[:\-–—]\s*/i, "") || feature.name;
                     feature.tags.push(...tags);
                     hasTitle = true;
                 }
@@ -241,11 +295,22 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
                     scenario = { name: title.replace(SCENARIO_PREFIX, "") || `Scenario ${feature.scenarios.length + 1}`, tags, line: lineNumber, steps: [], cleanup: [] };
                     feature.scenarios.push(scenario);
                     target = scenario.steps;
+
+                    if (OUTLINE_PREFIX.test(title)) {
+                        outlines.set(scenario, []);
+                    }
                 }
             }
             else if (scenario) {
                 // Sub headings only group steps, except for the cleanup of a scenario
                 target = CLEANUP_TITLES.has(key) ? scenario.cleanup : scenario.steps;
+
+                if (EXAMPLES_TITLES.has(key)) {
+                    current = { text: title, line: lineNumber, indent: 0 };
+                    // Only the table counts, lists below the heading are read as notes
+                    target = [];
+                    outlines.set(scenario, [...outlines.get(scenario) ?? [], current]);
+                }
             }
 
             continue;
@@ -274,7 +339,7 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
             const content = item[2].trim();
             const pair = KEY_VALUE.exec(content);
 
-            if (current && pair && indent > current.indent && (current.text.endsWith(":") || !!current.table || !!isTableStep?.(current.text))) {
+            if (current && pair && indent > current.indent && (current.text.endsWith(":") || !!current.table || !!isTableStep?.(current.text, feature.meta.language))) {
                 addTableRow(current, [pair[1].trim(), pair[2].trim()]);
                 continue;
             }
@@ -301,6 +366,7 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
     clean(feature.background);
     clean(feature.cleanup);
     feature.scenarios.forEach(s => { clean(s.steps); clean(s.cleanup); });
+    feature.scenarios = feature.scenarios.flatMap(s => outlines.has(s) ? expandOutline(s, outlines.get(s)!) : [s]);
 
     return feature;
 };
@@ -314,6 +380,10 @@ const builtIn = new Set(BUILT_IN_VARIABLES.map(v => foldText(v)));
 export const validateFeature = (feature: Feature, registry: StepRegistry, knownVariables: Array<string> = []): Array<ScenarioProblem> => {
     const problems: Array<ScenarioProblem> = [];
 
+    if (feature.meta.language && !isStepLanguage(feature.meta.language)) {
+        problems.push({ file: feature.file, line: 1, step: "", message: `The language "${feature.meta.language}" of the front matter is not supported. Languages: ${STEP_LANGUAGES.join(", ")}`, suggestions: [] });
+    }
+
     if (!feature.scenarios.length) {
         problems.push({ file: feature.file, line: 1, step: "", message: "The file contains no scenario. Scenarios start with a second level heading, e.g. \"## Create an account\"", suggestions: [] });
     }
@@ -326,13 +396,31 @@ export const validateFeature = (feature: Feature, registry: StepRegistry, knownV
             problems.push({ file: feature.file, line: scenario.line, scenario: scenario.name, step: "", message: `Scenario "${scenario.name}" has no steps. Steps are list items, e.g. "- Save"`, suggestions: [] });
         }
 
+        if (scenario.example && !Object.keys(scenario.example).length) {
+            problems.push({ file: feature.file, line: scenario.line, scenario: scenario.name, step: "", message: `Scenario outline "${scenario.name}" has no examples. Add a heading "### Examples" with a table below it: the first row names the columns, each further row is one run`, suggestions: [] });
+        }
+
         for (const step of steps) {
             const problem = (message: string, suggestions: Array<string> = []) => problems.push({ file: feature.file, line: step.line, scenario: scenario.name, step: step.text, message, suggestions });
-            const match = registry.match(step.text);
+            const match = registry.match(step.text, feature.meta.language);
 
             if (!match) {
                 problem("Step is not understood", registry.suggest(step.text));
                 continue;
+            }
+
+            if (scenario.example) {
+                for (const [placeholder] of [step.text, ...(step.table?.rows.flat() ?? [])].join("\n").matchAll(PLACEHOLDER)) {
+                    problem(`${placeholder} is not a column of the examples`, Object.keys(scenario.example).map(column => `<${column}>`));
+                }
+            }
+
+            if (match.step.conditionArg) {
+                const condition = match.args[match.step.conditionArg].source;
+
+                if (!registry.matchCondition(condition, feature.meta.language)) {
+                    problem(`"${condition}" is not a check which can be waited for`, registry.suggest(condition));
+                }
             }
 
             if (match.step.needsTable && !step.table?.rows.length) {
@@ -379,7 +467,7 @@ export const validateFeature = (feature: Feature, registry: StepRegistry, knownV
 /**
  * Reads and parses a scenario file
  */
-export const loadFeature = async (file: string, isTableStep?: (step: string) => boolean): Promise<Feature> => {
+export const loadFeature = async (file: string, isTableStep?: (step: string, language?: string) => boolean): Promise<Feature> => {
     return parseFeature(await readFile(file, "utf8"), file, isTableStep);
 };
 
@@ -466,6 +554,6 @@ export const findScenarioFilesSync = (paths: Array<string>): Array<string> => {
 /**
  * Like loadFeature, but synchronous
  */
-export const loadFeatureSync = (file: string, isTableStep?: (step: string) => boolean): Feature => {
+export const loadFeatureSync = (file: string, isTableStep?: (step: string, language?: string) => boolean): Feature => {
     return parseFeature(readFileSync(file, "utf8"), file, isTableStep);
 };

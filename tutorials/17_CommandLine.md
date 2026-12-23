@@ -19,6 +19,8 @@ Use it as `npx d365-test <command> [options]`. `d365-test --version` prints the 
 | `steps` | Lists all sentences which are understood. |
 | `describe [table]` | Shows fields, tabs, sections, subgrids and buttons of a form, with the names to use in scenarios. |
 | `login` | Opens a browser, you sign in by hand once (MFA works), the session is saved. |
+| `record [file]` | Opens a browser and writes the scenario while you use the app. |
+| `repl` | Tries sentences one by one in an open browser. |
 | `init` | Creates a config file, an example scenario and the setup for AI agents. |
 | `demo` | Runs the example scenarios against the simulated environment which ships with the package. |
 | `fake` | Serves the simulated environment, to try things out. |
@@ -50,8 +52,18 @@ Selecting scenarios:
 | `--tags a,b` | Scenarios having one of these tags (tags of the file count too). `smoke` and `@smoke` are the same. |
 | `--exclude-tags a,b` | Skips scenarios having one of these tags. |
 | `--name <text>` | Scenarios whose name contains this text, case does not matter. |
+| `--tables a,b` | Scenarios which use one of these tables, by logical name or label. |
+| `--solution <name>` | Scenarios which use a table that this solution contains, or of which it contains columns, forms, views or processes. The unique name of the solution is needed. |
 
 `@skip` scenarios are reported as skipped. If a file has scenarios tagged `@only`, only those run in that file.
+
+`--tables` and `--solution` look at the tables which sentences name, as in "Create a new account". Tables which are only reached through a subgrid or lookup don't count. Scenarios which name no table always run, and if a solution contains scripts, plug-ins or other components without a table, all scenarios run. If none is left, the run succeeds.
+
+While writing, `--watch` keeps the browser open and runs a file again whenever it is saved.
+
+`--workers 3` runs three files at the same time, each in its own browser. Only the first one signs in, the others take over its session. The scenarios of a file still run one after the other. Workers share the environment and the user, so give records unique names with `{{random}}`.
+
+`--propose-fixes` looks at failures which a renamed field, option or button explains, and writes the corrected sentences to `reports/fixes.patch`. Nothing is changed and the run still fails: a missing name can also be a bug of the app.
 
 If no scenario matches the filters, the run fails with "No scenario matched the filters."
 
@@ -129,7 +141,27 @@ npx d365-test login --url https://yourorg.crm4.dynamics.com
 
 A browser opens the environment. Sign in as the test user, with MFA if needed. As soon as Dynamics 365 has loaded, the session is saved to `.auth/d365.json` (change it with `--session`) and the browser closes. You have up to ten minutes.
 
+`login --as "Sales Manager"` saves the session of a further test user, for the step `As "Sales Manager"`.
+
 `run`, `describe` and the other commands use this file automatically. The file grants access as this user: keep it out of git (`init` adds `.auth/` to `.gitignore`). When the session expires, run `login` again.
+
+### record
+
+```bash
+npx d365-test record scenarios/new-account.d365.md --url https://yourorg.crm4.dynamics.com
+```
+
+Use the app as usual: open lists and records, fill in fields, save, click buttons. Every sentence is printed as it is written. Effects of what you do, such as a field which gets locked, become checks. Press Ctrl+C when you are done, then read the file: remove what does not matter, and add a cleanup for records which it creates.
+
+You work in the real environment while recording. Everything you save is saved.
+
+### repl
+
+```bash
+npx d365-test repl --headed
+```
+
+Type a sentence and see what it does.
 
 ### init
 
@@ -178,13 +210,21 @@ npx d365-test fake --port 4173
 | `--tags <a,b>` | Only run scenarios with one of these tags | |
 | `--exclude-tags <a,b>` | Skip scenarios with one of these tags | |
 | `--name <text>` | Only run scenarios whose name contains this text | |
+| `--tables <a,b>`, `--solution <name>` | Only run scenarios which use these tables, or those of a solution | |
+| `--workers <n>` | Number of files which run at the same time | `1` |
+| `--watch` | Run a file again whenever it is saved | |
+| `--propose-fixes` | Write a patch if names were renamed | |
+| `--html` | Write a report with a screenshot of each step | |
+| `--trace` | Record a Playwright trace of each scenario | |
+| `--update-screenshots` | Take the pictures of "The form looks like ..." again | |
+| `--publish` | Send the results to the test plan in Azure DevOps | |
 | `--artifacts <folder>` | Folder for screenshots and reports | `reports` |
 | `--junit <file>` | JUnit report file | `reports/junit_d365.xml` |
 | `--no-junit` | Write no JUnit report | |
 | `--session <file>` | Saved session to use, and to write with `login` | `.auth/d365.json` |
 | `--timeout <ms>` | Timeout for navigation and for waiting until D365 is idle | `60000` |
 | `--assert-timeout <ms>` | How long checks wait for the expected state | `5000` |
-| `--lang <en\|es>` | Language of messages and examples, of `steps`, and of generated scenarios | `en` |
+| `--lang <en\|es\|de\|fr\|pt>` | Language of messages and examples, of `steps`, and of generated scenarios | `en` |
 | `--config <file>` | Config file | `d365-test.config.json` |
 | `-h`, `--help` | Show the help | |
 | `-v`, `--version` | Show the version | |
@@ -194,10 +234,14 @@ Options of single commands:
 | Option | Command | Meaning |
 | --- | --- | --- |
 | `--search <text>` | `steps` | Only show sentences which contain the text |
-| `--json` | `steps`, `describe` | Print data instead of text |
+| `--json` | `steps`, `describe`, `check` | Print data instead of text |
 | `--markdown` | `steps` | Print the catalog as Markdown |
 | `--record <name>` | `describe` | Open the record with this name instead of a new form |
 | `--table <name>` | `describe`, `generate` | The table, instead of the argument |
+| `--as <name>` | `login` | The test user whose session is saved |
+| `--file <file>` | `generate` | Take the description from a file |
+| `--work-item <id>` | `generate` | Take it from a work item or test case in Azure DevOps |
+| `--from-form` | `generate` | Propose tests for the form of `--table` |
 | `--port <n>` | `fake` | Port of the simulated environment (4173) |
 | `--force` | `init` | Replace files which exist |
 | `--out <file>` | `generate` | Write the scenario to a file |
@@ -247,9 +291,11 @@ Passwords, MFA secrets and API keys have no option. They are only read from envi
 | `timeout` | Navigation timeout, in ms | `60000` | |
 | `settleTime` | How long D365 has to stay idle after an action, in ms | `2000` | |
 | `assertTimeout` | How long checks wait for the expected state, in ms | `5000` | |
-| `language` | `en` or `es` | `en` | |
+| `language` | `en`, `es`, `de`, `fr` or `pt` | `en` | |
 | `viewport` | Size of the browser window | `1600` x `900` | |
 | `variables` | Variables for all scenarios, as `{{name}}` | | |
+| `portalUrl` | Address of the Power Pages site | | `D365_UI_TEST_PORTAL_URL` |
+| `azureDevOps` | `{ "url": "https://dev.azure.com/contoso/Sales", "testPlan": 42 }`, see [Azure DevOps](#azure-devops-and-xray) | | |
 
 The password and the MFA secret are not keys of this file. The file is meant to be committed, so they are read from the environment only. If the file contains `password` or `mfaSecret`, every command stops with a message which says so:
 
@@ -257,6 +303,8 @@ The password and the MFA secret are not keys of this file. The file is meant to 
 | --- | --- |
 | `D365_UI_TEST_PASSWORD` | Password of the test user |
 | `D365_UI_TEST_MFA_SECRET` | TOTP secret of the test user, if MFA is enforced. Codes are generated locally. |
+| `D365_UI_TEST_PORTAL_USERNAME`, `D365_UI_TEST_PORTAL_PASSWORD` | Local account of the Power Pages site. For `as Partner`, the names end with `_PARTNER`. |
+| `AZURE_DEVOPS_PAT` | Personal access token for `--publish` and `--work-item` |
 
 Two more variables are read when a browser is launched, by every command and by `XrmUiTest.launch`:
 
@@ -289,6 +337,9 @@ Everything goes to the `artifactsDir` (`reports/`):
 | File | Content |
 | --- | --- |
 | `junit_d365.xml` | One test suite per file, one test case per scenario. Failures carry the failed step and the message, `system-out` lists all steps. Azure DevOps, GitHub Actions, GitLab and Jenkins read it. |
+| `report.html` | With `--html`: all scenarios with a screenshot of each step, in a single file which can be sent to anybody. The screenshots show the data of the environment. |
+| `traces/*.zip` | With `--trace`: open one with `npx playwright show-trace`. **A trace contains the requests of the browser with its session. Whoever has it can act as the test user, so don't publish it.** |
+| `fixes.patch` | With `--propose-fixes` |
 | `<feature>--<scenario>.png` | A screenshot of the whole page at the moment a scenario failed. |
 | `<name>.png` | Screenshots taken with the step `Take a screenshot as "name"`. |
 
@@ -301,13 +352,27 @@ JUnit report: reports/junit_d365.xml
 
 Pipelines which publish these files: [10_DevOps.md](./10_DevOps.md).
 
+## Azure DevOps and Xray
+
+Give a scenario the number of its test case as a tag, set `azureDevOps` in the config file and the variable `AZURE_DEVOPS_PAT` (scope "Test Management (Read & write)"), then run with `--publish`:
+
+```markdown
+## The credit limit is locked while the account is on credit hold @TC123
+```
+
+A test run is created in the test plan. If several scenarios belong to a test case, all of them have to pass.
+
+`npx d365-test generate --work-item 123` writes scenarios from a user story with its acceptance criteria, or from the steps of a test case (scope "Work Items (Read)"). The text of the work item is sent to the Claude API.
+
+For Xray, tag scenarios with the key of the test (`@SALES-123`) and import `junit_d365.xml`. The key is in the property `test_key`.
+
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | `0` | Everything passed, or the command finished (`steps`, `describe`, ...). |
 | `1` | Scenarios failed, sentences were not understood, no scenario matched the filters, or an error such as a failed sign in happened. |
-| `2` | Wrong usage: unknown command or option, an option value which is not valid (`--lang fr`, `--timeout abc`), or no scenario files found. The message ends with `Run "d365-test --help" for usage.` |
+| `2` | Wrong usage: unknown command or option, an option value which is not valid (`--lang xx`, `--timeout abc`), or no scenario files found. The message ends with `Run "d365-test --help" for usage.` |
 
 ## Next
 

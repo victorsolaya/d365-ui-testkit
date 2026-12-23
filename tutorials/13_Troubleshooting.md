@@ -26,7 +26,7 @@ Field "Account Nam" was not found on the account form, neither by label nor by l
 npx d365-test describe account
 ```
 
-Use the labels exactly as the test user sees them. A user with another language has other labels. Logical names work in every language. If a name matches several fields, the message lists their logical names.
+Use the labels of any language which is installed in the environment, and for tabs and sections the ones which the test user sees. Logical names work in every language. If a name matches several fields, the message lists their logical names.
 
 ## "Attribute has no unlocked and visible control"
 

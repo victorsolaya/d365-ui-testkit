@@ -1,0 +1,25 @@
+{
+    "scopeName": "text.d365",
+    "patterns": [
+        { "name": "comment.block.d365", "begin": "<!--", "end": "-->" },
+        { "name": "comment.line.d365", "match": "^\\s*>.*$" },
+        { "name": "meta.frontmatter.d365", "begin": "\\A---\\s*$", "end": "^---\\s*$", "patterns": [{ "match": "^([\\w.-]+)(:)\\s*(.*)$", "captures": { "1": { "name": "entity.name.tag" }, "3": { "name": "string.unquoted" } } }] },
+        { "name": "markup.heading.d365", "match": "^#{1,6}\\s.*$", "captures": { "0": { "patterns": [{ "include": "#tag" }] } } },
+        { "match": "^\\s*([-*+]|\\d+[.)])\\s", "captures": { "1": { "name": "keyword.operator.list.d365" } } },
+        { "match": "\\|", "name": "punctuation.separator.table.d365" },
+        { "include": "#values" }
+    ],
+    "repository": {
+        "tag": { "match": "(?<=\\s)@[\\w-]+", "name": "storage.modifier.tag.d365" },
+        "values": {
+            "patterns": [
+                { "name": "string.quoted.double.d365", "begin": "\"", "end": "\"|$", "patterns": [{ "include": "#variable" }] },
+                { "name": "string.quoted.other.d365", "match": "“[^”]*”|«[^»]*»" },
+                { "include": "#variable" },
+                { "name": "variable.parameter.example.d365", "match": "<[\\p{L}\\p{N}_][\\p{L}\\p{N}_ .-]*>" },
+                { "name": "constant.numeric.d365", "match": "\\b\\d+([.,-]\\d+)*\\b" }
+            ]
+        },
+        "variable": { "name": "variable.other.d365", "match": "\\{\\{[^}]*\\}\\}" }
+    }
+}

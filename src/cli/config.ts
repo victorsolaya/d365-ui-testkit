@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
-import type { BrowserName } from "../xrm/XrmUITest";
+import type { PortalOptions, StepLanguage } from "../natural/types";
+import { foldText, portalVariable } from "../utils/Text";
+import type { BrowserName, XrmUiTest } from "../xrm/XrmUITest";
 
 export const CONFIG_FILE = "d365-test.config.json";
 
@@ -19,6 +21,8 @@ export interface D365TestConfig {
     password?: string;
     /** TOTP secret of the user, if MFA is enforced. Only read from the environment variable D365_UI_TEST_MFA_SECRET. */
     mfaSecret?: string;
+    /** Hosts besides the ones of Microsoft which may receive the password, e.g. ["adfs.contoso.com"]. Environment variable (comma separated): D365_UI_TEST_TRUSTED_LOGIN_HOSTS */
+    trustedLoginHosts?: Array<string>;
     /** [chromium] chromium, firefox or webkit */
     browser?: BrowserName;
     /** Browser channel, e.g. msedge or chrome, for using the installed browser */
@@ -35,6 +39,11 @@ export interface D365TestConfig {
     junit?: string | false;
     /** [.auth/d365.json] File with the saved sign in session, see "d365-test login" */
     session?: string;
+    /**
+     * Saved sessions of further test users, for the step "As Salesperson". Only needed if the files are not next to the one of session, named like the user,
+     * which is where "d365-test login --as Salesperson" saves them.
+     */
+    users?: Record<string, string>;
     /** [60000] Timeout for navigation and for D365 becoming idle, in ms */
     timeout?: number;
     /** [2000] Time to wait after navigations for scripts to settle, in ms */
@@ -42,7 +51,16 @@ export interface D365TestConfig {
     /** [5000] How long checks wait for the expected state, in ms */
     assertTimeout?: number;
     /** [en] Language for messages which have a translation, and of the example files */
-    language?: "en" | "es";
+    language?: StepLanguage;
+    /** Project of Azure DevOps, for "generate --work-item" and "run --publish". The token is only read from the environment variable AZURE_DEVOPS_PAT. */
+    azureDevOps?: {
+        /** For example https://dev.azure.com/contoso/Sales */
+        url: string;
+        /** Number of the test plan which gets the results of scenarios with a tag like `@TC123` */
+        testPlan?: number;
+    };
+    /** Address of the Power Pages site which belongs to the environment, for steps like "Open the website". User and password are only read from D365_UI_TEST_PORTAL_USERNAME and D365_UI_TEST_PORTAL_PASSWORD. */
+    portalUrl?: string;
     /** Size of the browser window */
     viewport?: { width: number; height: number };
     /** Variables which are available in every scenario as {{name}} */
@@ -65,6 +83,46 @@ export const DEFAULT_CONFIG: Required<Pick<D365TestConfig, Defaulted>> = {
     language: "en",
     viewport: { width: 1600, height: 900 }
 };
+
+/**
+ * Gets the file with the saved session of a further test user
+ */
+export const sessionFileOf = (user: string, { users, session = DEFAULT_CONFIG.session }: Pick<D365TestConfig, "users" | "session"> = {}): string => {
+    const configured = Object.entries(users ?? {}).find(([name]) => foldText(name) === foldText(user))?.[1];
+
+    return configured ?? path.join(path.dirname(session), `${foldText(user).replace(/[^\p{L}\p{N}_-]+/gu, "-")}.json`);
+};
+
+/**
+ * Creates the function which lets a runner continue as another user
+ */
+export const createUserSwitch = (xrm: XrmUiTest, config: Pick<D365TestConfig, "users" | "session">) => async (user?: string): Promise<void> => {
+    if (user === undefined) {
+        await xrm.useSession();
+        return;
+    }
+
+    const file = sessionFileOf(user, config);
+
+    if (!existsSync(file)) {
+        throw new Error(`There is no saved session of the user "${user}" (${file}). Sign in once with: npx d365-test login --as "${user}"`);
+    }
+
+    await xrm.useSession(file);
+};
+
+/**
+ * Gets the settings of the Power Pages site for a runner. "as Partner" reads D365_UI_TEST_PORTAL_USERNAME_PARTNER and D365_UI_TEST_PORTAL_PASSWORD_PARTNER.
+ */
+export const portalOptions = (url = process.env.D365_UI_TEST_PORTAL_URL): PortalOptions => ({
+    url,
+    credentials: user => {
+        const userName = process.env[portalVariable("USERNAME", user)];
+        const password = process.env[portalVariable("PASSWORD", user)];
+
+        return userName && password ? { userName, password } : undefined;
+    }
+});
 
 const parseBoolean = (value: string | undefined): boolean | undefined => {
     if (value === undefined || value === "") {
@@ -126,9 +184,11 @@ export const resolveConfig = (flags: D365TestConfig = {}, configFile?: string): 
     const fromEnv: D365TestConfig = defined({
         url: env.D365_UI_TEST_URL || undefined,
         app: env.D365_UI_TEST_APP || undefined,
+        portalUrl: env.D365_UI_TEST_PORTAL_URL || undefined,
         userName: env.D365_UI_TEST_USERNAME || undefined,
         password: env.D365_UI_TEST_PASSWORD || undefined,
         mfaSecret: env.D365_UI_TEST_MFA_SECRET || undefined,
+        trustedLoginHosts: env.D365_UI_TEST_TRUSTED_LOGIN_HOSTS?.split(",") || undefined,
         headless: parseBoolean(env.D365_UI_TEST_HEADLESS)
     });
 

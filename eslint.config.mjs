@@ -3,7 +3,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
     {
-        ignores: ["dist/**", "docs/**", "reports/**", "node_modules/**", "fake-uci/**", "examples/playwright/test-results/**", "examples/playwright/playwright-report/**"]
+        ignores: ["dist/**", "docs/**", "reports/**", "node_modules/**", "fake-uci/**", "vscode/**", "examples/playwright/test-results/**", "examples/playwright/playwright-report/**"]
     },
     js.configs.recommended,
     ...tseslint.configs.recommended,

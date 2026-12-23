@@ -1,5 +1,5 @@
 import { D365Selectors } from "../domain/D365Selectors";
-import { cssEscapeValue } from "../domain/SharedLogic";
+import { cssEscapeValue, sleep } from "../domain/SharedLogic";
 import { RethrownError } from "../utils/RethrownError";
 import { EnsureXrmGetter, XrmModule } from "./Global";
 
@@ -8,7 +8,23 @@ import { EnsureXrmGetter, XrmModule } from "./Global";
  */
 export class SubGrid extends XrmModule {
     /**
-     * Gets the record count of the specified subgrid
+     * Opens the tab of the subgrid if it is not shown yet, as D365 only loads the records of visible subgrids
+     */
+    private showSubgrid = async (subgridName: string) => {
+        const parentTab = await this._page.evaluate((name) => {
+            const control = window.oss_FindXrm().Page.getControl<Xrm.Controls.GridControl>(name) as any;
+            const tab = control?.getParent()?.getParent?.();
+
+            return tab?.getVisible() && tab.getDisplayState() !== "expanded" ? tab.getName() as string : undefined;
+        }, subgridName);
+
+        if (parentTab) {
+            await this.xrmUiTest.Tab.open(parentTab);
+        }
+    };
+
+    /**
+     * Gets the record count of the specified subgrid. Opens its tab if needed, as the records are not loaded before.
      *
      * @param {String} subgridName The control name of the subgrid to use
      * @returns {Promise<number>} Promise which fulfills with the total record count
@@ -16,17 +32,33 @@ export class SubGrid extends XrmModule {
     getRecordCount = async (subgridName: string) => {
         try {
             await EnsureXrmGetter(this._page);
+            await this.showSubgrid(subgridName);
 
-            return await this._page.evaluate((name) => {
-                const xrm = window.oss_FindXrm();
-                const control = xrm.Page.getControl<Xrm.Controls.GridControl>(name);
+            const deadline = Date.now() + Math.min(10_000, this.xrmUiTest.settings.timeout);
 
-                if (!control) {
-                    return undefined;
+            for (;;) {
+                const count = await this._page.evaluate((name) => {
+                    const xrm = window.oss_FindXrm();
+                    const control = xrm.Page.getControl<Xrm.Controls.GridControl>(name);
+
+                    if (!control) {
+                        return undefined;
+                    }
+
+                    return control.getGrid().getTotalRecordCount();
+                }, subgridName);
+
+                // D365 reports -1 as long as the total is not known
+                if (count === undefined || count >= 0) {
+                    return count;
                 }
 
-                return control.getGrid().getTotalRecordCount();
-            }, subgridName);
+                if (Date.now() >= deadline) {
+                    throw new Error("D365 does not tell the number of records. Either the subgrid did not load, e.g. as it is hidden, or it has more than 5000 records");
+                }
+
+                await sleep(this.xrmUiTest.settings.pollInterval);
+            }
         }
         catch (e) {
             throw new RethrownError(`Error when getting record count of subgrid '${subgridName}'`, e);
@@ -43,6 +75,7 @@ export class SubGrid extends XrmModule {
     openNthRecord = async (subgridName: string, recordNumber: number) => {
         try {
             await EnsureXrmGetter(this._page);
+            await this.showSubgrid(subgridName);
 
             const recordReference = await this._page.evaluate(([name, position]: [string, number]) => {
                 const xrm = window.oss_FindXrm();
@@ -77,8 +110,9 @@ export class SubGrid extends XrmModule {
     createNewRecord = async (subgridName: string) => {
         try {
             await EnsureXrmGetter(this._page);
+            await this.showSubgrid(subgridName);
 
-            const { parentTab, subgridEntity } = await this._page.evaluate(([name]: [string]) => {
+            const subgridEntity = await this._page.evaluate(([name]: [string]) => {
                 const xrm = window.oss_FindXrm();
                 const control = xrm.Page.getControl<Xrm.Controls.GridControl>(name);
 
@@ -86,15 +120,8 @@ export class SubGrid extends XrmModule {
                     throw new Error(`Subgrid '${name}' was not found on the form`);
                 }
 
-                return {
-                    parentTab: (control as any).getParent()?.getParent()?.getName() as string | undefined,
-                    subgridEntity: control.getEntityName()
-                };
+                return control.getEntityName();
             }, [subgridName] as [string]);
-
-            if (parentTab) {
-                await this.xrmUiTest.Tab.open(parentTab);
-            }
 
             await this.xrmUiTest.waitForIdleness();
 

@@ -1,0 +1,28 @@
+{
+    "name": "d365-ui-testkit-vscode",
+    "displayName": "D365 UI Testkit",
+    "description": "Scenarios for Dynamics 365 in plain language: highlighting, completion, checks while writing, and running from the editor",
+    "version": "0.1.0",
+    "publisher": "victorsolaya",
+    "license": "MIT",
+    "repository": { "type": "git", "url": "https://github.com/victorsolaya/d365-ui-testkit", "directory": "vscode" },
+    "engines": { "vscode": "^1.90.0" },
+    "categories": ["Testing", "Programming Languages"],
+    "activationEvents": ["workspaceContains:**/*.d365.md"],
+    "main": "./extension.js",
+    "contributes": {
+        "languages": [{ "id": "d365-scenario", "aliases": ["D365 Scenario"], "extensions": [".d365.md"], "configuration": "./language-configuration.json" }],
+        "grammars": [{ "language": "d365-scenario", "scopeName": "text.d365", "path": "./syntaxes/d365.tmLanguage.json" }],
+        "commands": [
+            { "command": "d365.runScenario", "title": "Run scenario", "category": "D365" },
+            { "command": "d365.loadForm", "title": "Load the field names of a table for completion", "category": "D365" }
+        ],
+        "menus": { "commandPalette": [{ "command": "d365.runScenario", "when": "false" }] },
+        "configuration": {
+            "title": "D365 UI Testkit",
+            "properties": {
+                "d365.arguments": { "type": "string", "default": "", "description": "Further arguments for running scenarios, e.g. --headed or --fake" }
+            }
+        }
+    }
+}

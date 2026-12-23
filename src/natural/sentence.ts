@@ -1,20 +1,28 @@
 import { foldKeepLength } from "../utils/Text";
+import type { StepLanguage } from "./types";
 
 const OPEN = "⟦";
 const CLOSE = "⟧";
 const TOKEN = `${OPEN}\\d+${CLOSE}`;
 
 /** Several quoted values in a row: "A", "B" and "C" */
-const TOKEN_LIST = `${TOKEN}(?:(?:\\s*[,;]\\s*(?:(?:and|or|y|e|o)\\s+)?|\\s+(?:and|or|y|e|o)\\s+)${TOKEN})*`;
+const TOKEN_LIST = `${TOKEN}(?:(?:\\s*[,;]\\s*(?:(?:and|or|y|e|o|und|oder|et|ou)\\s+)?|\\s+(?:and|or|y|e|o|und|oder|et|ou)\\s+)${TOKEN})*`;
 
 /** Optional article in front of a word */
-const ARTICLE = "(?:(?:the|an|a|this|that|my|el|la|los|las|un|una|este|esta|ese|esa|mi|dicho|dicha)\\s+)?";
+const BASE_ARTICLE = "(?:(?:the|an|a|this|that|my|el|la|los|las|un|una|este|esta|ese|esa|mi|dicho|dicha)\\s+)?";
+const ARTICLES: Record<StepLanguage, string> = {
+    en: BASE_ARTICLE,
+    es: BASE_ARTICLE,
+    de: "(?:(?:der|die|das|den|dem|des|ein|eine|einen|einem|einer|dieser|diese|dieses|diesen|diesem|mein|meine|meinen|meiner)\\s+)?",
+    fr: "(?:(?:le|la|les|un|une|des|du|ce|cet|cette|mon|ma|mes)\\s+|l'\\s*)?",
+    pt: "(?:(?:o|a|os|as|um|uma|este|esta|esse|essa|meu|minha)\\s+)?"
+};
 
 /** Words in front of a step which carry no meaning, as known from Gherkin */
-const LEADING_KEYWORDS = /^(?:given that|given|when|then|and then|and|but|also|finally|after that|afterwards|next|now|dado que|dada|dado|cuando|entonces|y luego|luego|despues|a continuacion|ahora|y|pero|ademas|finalmente|por ultimo)\b[\s,]*/;
+const LEADING_KEYWORDS = /^(?:given that|given|when|then|and then|and|but|also|finally|after that|afterwards|next|now|dado que|dada|dado|cuando|entonces|y luego|luego|despues|a continuacion|ahora|y|pero|ademas|finalmente|por ultimo|angenommen|gegeben sei|gegeben|wenn|dann|und|aber|ausserdem|danach|anschliessend|jetzt|nun|schliesslich|zuletzt|etant donne que|etant donne|soit|quand|lorsque|alors|et|mais|puis|ensuite|enfin|maintenant|quando|entao|e|mas|depois|em seguida|agora|tambem|por fim)[\s,]+/;
 
 /** Who acts does not matter either: "I open ...", "the user opens ...", "el usuario abre ..." */
-const LEADING_SUBJECT = /^(?:i|we|the user|the tester|user|yo|el usuario|la usuaria|el tester|usuario)\b\s+/;
+const LEADING_SUBJECT = /^(?:i|we|the user|the tester|user|yo|el usuario|la usuaria|el tester|usuario|ich|wir|der benutzer|die benutzerin|benutzer|je|nous|l'utilisateur|l'utilisatrice|eu|nos|o usuario|a usuaria|o utilizador|a utilizadora)\b\s+|^j'/;
 
 export interface SentenceValue {
     text: string;
@@ -84,7 +92,7 @@ const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&
 /**
  * Compiles a sentence template into a regular expression, see StepPattern for the syntax
  */
-export const compilePattern = (template: string): RegExp => {
+export const compilePattern = (template: string, language: StepLanguage = "en"): RegExp => {
     let source = "";
 
     for (let i = 0; i < template.length; i++) {
@@ -106,12 +114,13 @@ export const compilePattern = (template: string): RegExp => {
 
             i = end;
         }
+        else if (char === "\\") { source += escapeRegex(template[++i]); }
         else if (char === "[") { source += "(?:"; }
         else if (char === "]") { source += ")?"; }
         else if (char === "(") { source += "(?:"; }
         else if (char === ")") { source += ")"; }
         else if (char === "|") { source += "|"; }
-        else if (char === "~") { source += ARTICLE; }
+        else if (char === "~") { source += ARTICLES[language]; }
         else if (char === " ") { source += "\\s+"; }
         // Sentences are matched without accents and in lower case, so templates may be written naturally
         else { source += escapeRegex(foldKeepLength(char)); }
@@ -122,6 +131,8 @@ export const compilePattern = (template: string): RegExp => {
 
 export interface RawArg {
     text: string;
+    /** The text as it was written, including quotes */
+    source: string;
     quoted: boolean;
     items: Array<string>;
     isVariable: boolean;
@@ -150,16 +161,23 @@ export const matchSentence = (sentence: Sentence, pattern: RegExp): Record<strin
         const slice = sentence.tokenized.slice(range[0], range[1]).trim();
         const single = singleToken.exec(slice);
 
+        const source = slice.replace(anyToken, (_, index: string) => {
+            const { text, isVariable } = sentence.values[Number(index)];
+
+            return isVariable ? text : text.includes("\"") ? `“${text}”` : `"${text}"`;
+        });
+
         if (single) {
             const value = sentence.values[Number(single[1])];
 
-            args[name] = { text: value.text, quoted: !value.isVariable, items: [value.text], isVariable: value.isVariable };
+            args[name] = { text: value.text, source, quoted: !value.isVariable, items: [value.text], isVariable: value.isVariable };
         }
         else {
             const items = Array.from(slice.matchAll(anyToken), m => sentence.values[Number(m[1])].text);
 
             args[name] = {
                 text: slice.replace(anyToken, (_, index: string) => sentence.values[Number(index)].text),
+                source,
                 quoted: false,
                 items,
                 isVariable: false

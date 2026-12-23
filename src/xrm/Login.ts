@@ -53,7 +53,46 @@ export interface OpenProperties {
      * @default false
      */
     staySignedIn?: boolean;
+
+    /**
+     * Hosts besides the ones of Microsoft and the D365 organization itself which may receive the password and MFA codes.
+     * Needed for federated identity providers, e.g. ["adfs.contoso.com", "*.okta.com"].
+     */
+    trustedLoginHosts?: Array<string>;
 }
+
+/** Sign in hosts of Microsoft, including the national clouds */
+const MICROSOFT_LOGIN_HOSTS = [
+    "login.microsoftonline.com", "login.microsoft.com", "login.windows.net", "login.live.com",
+    "login.microsoftonline.us", "login.partner.microsoftonline.cn", "login.chinacloudapi.cn"
+];
+
+const isLoopback = (host: string) => ["localhost", "127.0.0.1", "[::1]"].includes(host);
+
+/**
+ * Whether the password may be typed on a page
+ *
+ * @param pageUrl Page which asks for the password
+ * @param crmUrl Url of the organization which is opened
+ * @param trustedHosts Further hosts, "*.contoso.com" stands for all subdomains
+ */
+export const isTrustedLoginPage = (pageUrl: string, crmUrl: string, trustedHosts: Array<string> = []): boolean => {
+    let page: URL;
+
+    try {
+        page = new URL(pageUrl);
+    }
+    catch {
+        return false;
+    }
+
+    if (page.protocol !== "https:" && !(page.protocol === "http:" && isLoopback(page.hostname))) {
+        return false;
+    }
+
+    return [...MICROSOFT_LOGIN_HOSTS, new URL(crmUrl).hostname, ...trustedHosts.map(h => h.trim().toLowerCase()).filter(Boolean)]
+        .some(host => host.startsWith("*.") ? page.hostname.endsWith(host.slice(1)) : page.hostname === host);
+};
 
 /**
  * Thrown when the sign in page reports a problem, such as a wrong password. These errors are never retried, as retrying could lock the account.
@@ -65,7 +104,7 @@ export class LoginError extends Error {
     }
 }
 
-type LoginStep = "userName" | "password" | "customUserName" | "customPassword" | "pickAccount" | "otp" | "mfaOtherWay" | "mfaUseOtp" | "kmsi";
+type LoginStep = "userName" | "password" | "customUserName" | "customPassword" | "pickAccount" | "workAccount" | "otp" | "mfaOtherWay" | "mfaUseOtp" | "kmsi";
 
 /** How often each step may be executed before we give up, to never run into endless loops or account lock outs */
 const MAX_ATTEMPTS: Record<LoginStep, number> = {
@@ -74,6 +113,7 @@ const MAX_ATTEMPTS: Record<LoginStep, number> = {
     customUserName: 2,
     customPassword: 1,
     pickAccount: 2,
+    workAccount: 2,
     otp: 2,
     mfaOtherWay: 2,
     mfaUseOtp: 2,
@@ -86,6 +126,8 @@ const STEP_GRACE_MS = 10_000;
 export interface LoginContext {
     page: playwright.Page;
     properties: OpenProperties;
+    /** Url of the organization which is opened */
+    crmUrl: string;
     timeout: number;
     /** Resolves to true as soon as the D365 app is loaded */
     isAppReady: () => Promise<boolean>;
@@ -98,7 +140,7 @@ export interface LoginContext {
  * Instead of expecting pages in a fixed order, this checks which page is currently shown and reacts to it. This way all of these just work:
  * saved sessions (no sign in page at all), SSO, the account picker, password only prompts, MFA codes and the "Stay signed in?" prompt.
  */
-export const performLogin = async ({ page, properties, timeout, isAppReady, log }: LoginContext): Promise<void> => {
+export const performLogin = async ({ page, properties, crmUrl, timeout, isAppReady, log }: LoginContext): Promise<void> => {
     const selectors = D365Selectors.Login;
     const deadline = Date.now() + timeout;
     const attempts = new Map<LoginStep, number>();
@@ -134,6 +176,17 @@ export const performLogin = async ({ page, properties, timeout, isAppReady, log 
 
     const submit = async (inputSelector: string) => {
         await visible(inputSelector).press("Enter");
+    };
+
+    /** Types a secret, but only on pages which are known for asking for it */
+    const fillSecret = async (selector: string, secret: string) => {
+        if (!isTrustedLoginPage(page.url(), crmUrl, properties.trustedLoginHosts)) {
+            const { protocol, hostname } = new URL(page.url());
+
+            throw new LoginError(`The page ${protocol}//${hostname} asks for the password or a MFA code, but it is not a sign in page of Microsoft, so nothing was typed. If this is the identity provider of your organization (ADFS, Okta, ...) and it uses https, add "${hostname}" to 'trustedLoginHosts' (environment variable D365_UI_TEST_TRUSTED_LOGIN_HOSTS).`);
+        }
+
+        await visible(selector).fill(secret);
     };
 
     const begin = (step: LoginStep): boolean => {
@@ -178,7 +231,7 @@ export const performLogin = async ({ page, properties, timeout, isAppReady, log 
                     await visible(properties.userNameFieldSelector!).fill(properties.userName);
                 }
 
-                await visible(properties.passwordFieldSelector!).fill(properties.password);
+                await fillSecret(properties.passwordFieldSelector!, properties.password);
                 await submit(properties.passwordFieldSelector!);
             }
         }
@@ -195,7 +248,7 @@ export const performLogin = async ({ page, properties, timeout, isAppReady, log 
             }
 
             if (begin("password")) {
-                await visible(selectors.password).fill(properties.password);
+                await fillSecret(selectors.password, properties.password);
                 await submit(selectors.password);
             }
         }
@@ -210,7 +263,7 @@ export const performLogin = async ({ page, properties, timeout, isAppReady, log 
                     await sleep(totpRemainingMs() + 500);
                 }
 
-                await visible(otpSelector).fill(generateTotp(properties.mfaSecret));
+                await fillSecret(otpSelector, generateTotp(properties.mfaSecret));
                 await submit(otpSelector);
             }
         }
@@ -228,6 +281,11 @@ export const performLogin = async ({ page, properties, timeout, isAppReady, log 
             // A push notification is the default method, switch to entering a code
             if (begin("mfaOtherWay")) {
                 await visible(selectors.mfaOtherWay).click();
+            }
+        }
+        else if (await isVisible(selectors.workAccountTile)) {
+            if (begin("workAccount")) {
+                await visible(selectors.workAccountTile).click();
             }
         }
         else if (await isVisible(selectors.userName)) {

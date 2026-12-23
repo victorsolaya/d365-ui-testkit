@@ -1,0 +1,6 @@
+{
+    "comments": { "blockComment": ["<!--", "-->"] },
+    "brackets": [["{{", "}}"], ["(", ")"]],
+    "autoClosingPairs": [["\"", "\""], ["{{", "}}"], ["(", ")"]],
+    "onEnterRules": [{ "beforeText": "^\\s*- .+$", "action": { "indent": "none", "appendText": "- " } }]
+}

@@ -4,6 +4,9 @@ const toError = (error: unknown): Error | undefined => {
     }
 
     if (error instanceof Error) {
+        // Playwright puts the stack trace of the page into the message
+        error.message = error.message.replace(/^page\.evaluate: (?:Error: )?/, "").replace(/\n\s+at .*$/s, "");
+
         return error;
     }
 

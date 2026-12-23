@@ -8,7 +8,8 @@ const fakeUrl = "http://127.0.0.1:4173";
 
 export default defineConfig<{ d365: D365Options }>({
     testDir: "./tests",
-    timeout: 120_000,
+    // Loading a real app takes up to a minute, every save some seconds
+    timeout: realUrl ? 300_000 : 120_000,
     // Scenarios create their own data, but they share one user and one browser profile
     workers: 1,
     reporter: [["list"], ["html", { open: "never" }], ["junit", { outputFile: "../../reports/junit_e2e.xml" }]],

@@ -61,6 +61,8 @@ If the form which is open has unsaved changes, Dynamics 365 asks whether to leav
 await xrmTest.Navigation.openUpdateForm("account", id, { popUpAction: "confirm" });
 ```
 
+**Auto save:** if it is on in the organization, which is the default of D365, changes to an existing record are saved without asking when you leave the form. `popUpAction` has no effect then.
+
 If you do not want to save and do not want a dialog at all, call `await xrmTest.Form.noSubmit()` before you leave.
 
 ## Open quick create

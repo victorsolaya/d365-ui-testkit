@@ -8,7 +8,8 @@ import { EnsureXrmGetter, XrmModule } from "./Global";
  */
 export interface NavigationSettings {
     /**
-     * Define whether to confirm or to cancel dialogs that occur on navigation
+     * Define whether to confirm or to cancel dialogs that occur on navigation.
+     * If auto save is on in the organization, D365 saves changes without asking, no matter what is set here. Call Form.noSubmit before navigating to discard them.
      */
     popUpAction?: "confirm" | "cancel";
 }
@@ -25,11 +26,66 @@ export interface FormNavigationSettings extends NavigationSettings {
 
 export type PageInput = Xrm.Navigation.PageInputEntityRecord | Xrm.Navigation.PageInputEntityList | Xrm.Navigation.PageInputHtmlWebResource | Xrm.Navigation.CustomPage | Xrm.Navigation.Dashboard;
 
+/** Error code of Xrm for "Navigation was cancelled by the user". The message is translated, the code is not. */
+const navigationCancelled = 2415919106;
+
 /**
  * Module for navigating in D365
  */
 export class Navigation extends XrmModule {
-    private async handlePopUpOnNavigation(navigationPromise: Promise<unknown>, settings?: NavigationSettings) {
+    /**
+     * Closes a quick create form which is still open. D365 doesn't leave the page while there is one, and doesn't always report that.
+     */
+    private async closeQuickCreate(settings?: NavigationSettings) {
+        const cancel = this._page.locator(D365Selectors.QuickCreate.cancel).filter({ visible: true }).first();
+
+        if (await cancel.isVisible()) {
+            // Asks what to do with the changes, if there are any
+            await this.handlePopUpOnNavigation(cancel.click().then(() => cancel.waitFor({ state: "hidden", timeout: this.xrmUiTest.settings.timeout })), settings);
+        }
+    }
+
+    private async openForm(options: Xrm.Navigation.EntityFormOptions, settings?: FormNavigationSettings) {
+        await EnsureXrmGetter(this._page);
+        await this.closeQuickCreate(settings);
+
+        const open = async () => {
+            let isCancelled = false;
+
+            const navigation = this._page.evaluate(([options, cancelledCode]) => {
+                return window.oss_Await(window.oss_FindXrm().Navigation.openForm(options).then(() => false, (e: any) => {
+                    if (e?.errorCode === cancelledCode) {
+                        return true;
+                    }
+
+                    throw e;
+                }));
+            }, [{ ...options, formId: settings?.formId || undefined }, navigationCancelled] as [Xrm.Navigation.EntityFormOptions, number]).then(result => { isCancelled = result; });
+
+            const popUpShown = await this.handlePopUpOnNavigation(navigation, settings);
+
+            return { isCancelled, popUpShown };
+        };
+
+        let result = await open();
+
+        // Some start pages, such as the work list of the sales accelerator, refuse to open existing records. Lists don't.
+        if (result.isCancelled && !result.popUpShown) {
+            await this.openEntityList(options.entityName as string, undefined, settings);
+            result = await open();
+        }
+
+        if (result.isCancelled) {
+            throw new Error("D365 cancelled the navigation. Is there a dialog, or a form which can't be saved?");
+        }
+
+        await this.xrmUiTest.waitForIdleness();
+    }
+
+    /**
+     * @returns Whether a dialog had to be answered
+     */
+    private async handlePopUpOnNavigation(navigationPromise: Promise<unknown>, settings?: NavigationSettings): Promise<boolean> {
         const popUpSelector = (settings?.popUpAction ?? "cancel") === "cancel"
             ? D365Selectors.PopUp.cancel
             : D365Selectors.PopUp.confirm;
@@ -63,6 +119,8 @@ export class Navigation extends XrmModule {
                 popUpButton.click()
             ]);
         }
+
+        return popUpShown;
     }
 
     /**
@@ -74,18 +132,7 @@ export class Navigation extends XrmModule {
      */
     openCreateForm = async (entityName: string, settings?: FormNavigationSettings) => {
         try {
-            await EnsureXrmGetter(this._page);
-
-            const navigationPromise = this._page.evaluate(([entityName, formId]) => {
-                const xrm = window.oss_FindXrm();
-
-                return new Promise<void>((resolve, reject) => {
-                    xrm.Navigation.openForm({ entityName: entityName, formId: formId ? formId : undefined }).then(() => resolve(), reject);
-                });
-            }, [entityName, settings?.formId] as [string, string | undefined]);
-
-            await this.handlePopUpOnNavigation(navigationPromise, settings);
-            await this.xrmUiTest.waitForIdleness();
+            await this.openForm({ entityName }, settings);
         }
         catch (e) {
             throw new RethrownError(`Error when opening create form for '${entityName}'`, e);
@@ -102,18 +149,7 @@ export class Navigation extends XrmModule {
      */
     openUpdateForm = async (entityName: string, entityId: string, settings?: FormNavigationSettings) => {
         try {
-            await EnsureXrmGetter(this._page);
-
-            const navigationPromise = this._page.evaluate(([entityName, entityId, formId]) => {
-                const xrm = window.oss_FindXrm();
-
-                return new Promise<void>((resolve, reject) => {
-                    xrm.Navigation.openForm({ entityName: entityName, entityId: entityId, formId: formId ? formId : undefined }).then(() => resolve(), reject);
-                });
-            }, [entityName, entityId, settings?.formId] as [string, string, string | undefined]);
-
-            await this.handlePopUpOnNavigation(navigationPromise, settings);
-            await this.xrmUiTest.waitForIdleness();
+            await this.openForm({ entityName, entityId }, settings);
         }
         catch (e) {
             throw new RethrownError(`Error when opening '${entityName}' record ${entityId}`, e);
@@ -151,6 +187,10 @@ export class Navigation extends XrmModule {
             // When opening a dialog (target 2), D365 only resolves once the dialog is closed again. Waiting for that would block the test forever.
             const opensDialog = navigationOptions?.target === 2;
 
+            if (!opensDialog) {
+                await this.closeQuickCreate(settings);
+            }
+
             const navigationPromise = this._page.evaluate(([pageInput, navigationOptions, opensDialog]) => {
                 const xrm = window.oss_FindXrm();
                 const navigation = xrm.Navigation.navigateTo(pageInput as any, navigationOptions);
@@ -160,9 +200,7 @@ export class Navigation extends XrmModule {
                     return undefined;
                 }
 
-                return new Promise<void>((resolve, reject) => {
-                    navigation.then(() => resolve(), reject);
-                });
+                return window.oss_Await(navigation).then(() => undefined);
             }, [pageInput, navigationOptions, opensDialog] as [PageInput, Xrm.Navigation.NavigationOptions | undefined, boolean]);
 
             await this.handlePopUpOnNavigation(navigationPromise, settings);
@@ -182,6 +220,24 @@ export class Navigation extends XrmModule {
      */
     openEntityList = async (entityName: string, viewId?: string, settings?: NavigationSettings) => {
         return this.navigateTo({ pageType: "entitylist", entityName, ...(viewId ? { viewId } : {}) }, undefined, settings);
+    };
+
+    /**
+     * Opens the list of a table with a view
+     *
+     * @param viewName Name or id of the view
+     * @param entityName Logical name of the table. If left out, the view of the current list is switched.
+     */
+    openView = async (viewName: string, entityName?: string, settings?: NavigationSettings) => {
+        const table = entityName ?? await this.xrmUiTest.Grid.getEntityName();
+
+        if (!table) {
+            throw new Error(`The view '${viewName}' can't be opened, as no list is open. Name the table as well.`);
+        }
+
+        const view = await this.xrmUiTest.Metadata.resolveView(table, viewName);
+
+        return this.navigateTo({ pageType: "entitylist", entityName: table, viewId: view.id, viewType: view.type }, undefined, settings);
     };
 
     /**
@@ -216,13 +272,39 @@ export class Navigation extends XrmModule {
      * @returns Promise which resolves once the app is fully loaded
      */
     openAppById = async (appId: string, settings?: NavigationSettings) => {
-        this.xrmUiTest.AppId = appId;
+        // Only known again once the app is open
+        this.xrmUiTest.AppId = undefined;
 
         const navigationUrl = this.xrmUiTest.buildUrl(this.xrmUiTest.crmUrl, appId);
         const navigationPromise = this._page.goto(navigationUrl, { waitUntil: "load", timeout: this.xrmUiTest.settings.timeout });
 
         await this.handlePopUpOnNavigation(navigationPromise, settings);
-        await this.xrmUiTest.waitForIdleness();
+        await this.xrmUiTest.waitForAppLoad();
+
+        this.xrmUiTest.AppId = appId;
+    };
+
+    /**
+     * Opens a custom page which is part of the current app
+     *
+     * @param pageName Logical name of the page, e.g. "new_overview_1a2b3", or its display name
+     */
+    openCustomPage = async (pageName: string): Promise<void> => {
+        try {
+            const name = await this.xrmUiTest.Metadata.resolveCustomPage(pageName);
+
+            await this._page.evaluate(name => window.oss_Await(window.oss_FindXrm().Navigation.navigateTo({ pageType: "custom", name } as any)), name);
+            await this.xrmUiTest.waitForIdleness();
+        }
+        catch (e) {
+            throw new RethrownError(`Error when opening the custom page '${pageName}'`, e);
+        }
+
+        const { isOpen, text } = await this.xrmUiTest.Dialog.get();
+
+        if (isOpen) {
+            throw new Error(`The custom page '${pageName}' could not be opened: ${text}`);
+        }
     };
 
     /**

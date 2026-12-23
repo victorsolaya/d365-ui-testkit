@@ -13,9 +13,11 @@ export * from "./xrm/Form";
 export * from "./xrm/Grid";
 export * from "./xrm/Metadata";
 export * from "./xrm/Navigation";
+export * from "./xrm/Process";
 export * from "./xrm/Section";
 export * from "./xrm/SubGrid";
 export * from "./xrm/Tab";
+export * from "./xrm/Timeline";
 export * from "./xrm/WebApi";
 
 export * from "./utils/TestUtils";

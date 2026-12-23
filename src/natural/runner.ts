@@ -1,11 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import * as path from "node:path";
+import type * as playwright from "playwright";
 import type { XrmUiTest } from "../xrm/XrmUITest";
 import { defaultRegistry } from "./defaults";
 import type { StepRegistry } from "./registry";
 import { Feature, ParsedStep, parseSteps, Scenario } from "./scenario";
 import type { RawArg } from "./sentence";
-import { StepArg, StepContext, StepTable, UnknownStepError } from "./types";
+import { PortalOptions, StepArg, StepContext, StepLanguage, StepTable, UnknownStepError } from "./types";
+import { normalizeGuid } from "../utils/Text";
 import { interpolate, lookupVariable, variableName, variableToText } from "./values";
 
 export type StepPhase = "background" | "scenario" | "cleanup";
@@ -18,6 +21,8 @@ export interface StepResult {
     status: RunStatus;
     durationMs: number;
     error?: Error;
+    /** Path of the screenshot which was taken after the step */
+    screenshot?: string;
 }
 
 export interface ScenarioResult {
@@ -34,6 +39,8 @@ export interface ScenarioResult {
     failedStep?: StepResult;
     /** Screenshot which was taken when the scenario failed */
     screenshot?: string;
+    /** Playwright trace of the scenario */
+    trace?: string;
 }
 
 export interface FeatureResult {
@@ -62,11 +69,25 @@ export interface NaturalRunnerOptions {
     assertTimeout?: number;
     /** Folder for screenshots. Without it, no screenshot is taken when a scenario fails. */
     artifactsDir?: string;
+    /** [__screenshots__] Folder of the pictures which the step "The form looks like ..." compares with. They belong into source control. */
+    baselineDir?: string;
+    /** Take these pictures again instead of comparing */
+    updateBaselines?: boolean;
+    /** Take a screenshot after each step, for the HTML report. Needs artifactsDir. */
+    screenshotSteps?: boolean;
+    /** Record a Playwright trace of each scenario. Needs artifactsDir. Traces contain the requests of the browser, including its session, so treat them like a password. */
+    trace?: boolean;
     /** [true] Take a screenshot when a scenario fails. Needs artifactsDir. */
     screenshotOnFailure?: boolean;
+    /** Language which is tried first for steps without a scenario file, e.g. "de". Files name theirs in the front matter. */
+    language?: StepLanguage;
     /** Variables which are available in every scenario as {{name}} */
     variables?: Record<string, unknown>;
     log?: (message: string) => void;
+    /** The Power Pages site for steps like "Open the website" */
+    portal?: PortalOptions;
+    /** Continues as another test user, or as the original one if no name is passed. Used by the step "As Salesperson". */
+    switchUser?: (name?: string) => Promise<void>;
     listener?: RunListener;
     /**
      * Wraps the execution of every step of a scenario, e.g. into test.step of Playwright Test, so that steps show up in its reports.
@@ -82,6 +103,8 @@ export interface ScenarioFilter {
     excludeTags?: Array<string>;
     /** Only run scenarios whose name contains this text */
     name?: string;
+    /** Only run scenarios for which this returns true */
+    select?: (scenario: Scenario, feature: Feature) => boolean;
 }
 
 /**
@@ -106,20 +129,65 @@ export class NaturalRunner {
     readonly variables = new Map<string, unknown>();
 
     private readonly _options: NaturalRunnerOptions;
-    private _openedApp?: string;
+    /** Language of the scenario which is running */
+    private _language?: string;
+    /** Records which the scenario created through the Web API */
+    private _created: StepContext["created"] = [];
+    /** The website which the scenario has open next to D365 */
+    private _website?: playwright.Page;
+    /** Whether the last step acted on it */
+    private _isWebsiteShown = false;
+    /** Set while a scenario acts as another user */
+    private _user?: string;
 
     constructor(private readonly xrm: XrmUiTest, options: NaturalRunnerOptions = {}) {
         this._options = options;
+        this._language = options.language;
         this.registry = options.registry ?? defaultRegistry;
         this.resetVariables();
     }
 
     private resetVariables() {
         this.variables.clear();
+        this._created = [];
 
         for (const [name, value] of Object.entries(this._options.variables ?? {})) {
             this.variables.set(name, value);
         }
+    }
+
+    /** The page which the last step acted on, for screenshots */
+    private get shownPage() {
+        return this._isWebsiteShown && this._website ? this._website : this.xrm.page;
+    }
+
+    private async openWebsite(url: string) {
+        const base = this._options.portal?.url;
+
+        if (!base && !/^https?:\/\//i.test(url)) {
+            throw new Error("Set \"portalUrl\" in d365-test.config.json, or open the website by its full address: Open the website \"https://contoso.powerappsportals.com\"");
+        }
+
+        if (!this._website) {
+            const browser = this.xrm.context.browser();
+
+            if (!browser) {
+                throw new Error("Websites can't be opened with a persistent browser context");
+            }
+
+            // Its visitors have nothing to do with the user of D365
+            this._website = await (await browser.newContext({ viewport: this.xrm.page.viewportSize() })).newPage();
+        }
+
+        await this._website.goto(/^https?:\/\//i.test(url) ? url : `${base!.replace(/\/+$/, "")}/${url.replace(/^\/+/, "")}`);
+    }
+
+    /**
+     * Closes the website, if steps opened one. Scenarios do this at their end, call it yourself after using runStep and runSteps.
+     */
+    async closeWebsite(): Promise<void> {
+        await this._website?.context().close().catch(() => undefined);
+        this._website = undefined;
     }
 
     private toStepArg(raw: RawArg, isName: boolean): StepArg {
@@ -146,7 +214,7 @@ export class NaturalRunner {
     /**
      * Tells whether a step expects a table, so that nested lists below it can be read as its rows
      */
-    isTableStep = (text: string): boolean => !!this.registry.match(text)?.step.needsTable;
+    isTableStep = (text: string, language = this._language): boolean => this.registry.isTableStep(text, language);
 
     /**
      * Runs a single step
@@ -155,7 +223,11 @@ export class NaturalRunner {
      * @param table Table of the step, for steps like "Fill in the form"
      */
     async runStep(text: string, table?: StepTable): Promise<void> {
-        const match = this.registry.match(text);
+        await this.execute(text, table, this._options.assertTimeout ?? 5000);
+    }
+
+    private async execute(text: string, table: StepTable | undefined, assertTimeout: number): Promise<void> {
+        const match = this.registry.match(text, this._language);
 
         if (!match) {
             throw new UnknownStepError(text.trim(), this.registry.suggest(text));
@@ -169,18 +241,43 @@ export class NaturalRunner {
         const args: Record<string, StepArg> = {};
 
         for (const [name, raw] of Object.entries(match.args)) {
-            args[name] = this.toStepArg(raw, names.has(name));
+            args[name] = name === match.step.conditionArg ? { text: raw.source, quoted: true, items: [raw.source] } : this.toStepArg(raw, names.has(name));
         }
 
         const context: StepContext = {
             xrm: this.xrm,
             variables: this.variables,
             table,
-            assertTimeout: this._options.assertTimeout ?? 5000,
+            assertTimeout,
             artifactsDir: this._options.artifactsDir,
-            log: this._options.log ?? (() => undefined)
+            baselineDir: this._options.baselineDir ?? "__screenshots__",
+            updateBaselines: this._options.updateBaselines,
+            created: this._created,
+            website: {
+                page: this._website,
+                portal: this._options.portal,
+                open: async url => {
+                    await this.openWebsite(url);
+                    context.website.page = this._website;
+                }
+            },
+            log: this._options.log ?? (() => undefined),
+            runCheck: async check => {
+                if (!this.registry.matchCondition(check, this._language)) {
+                    throw new UnknownStepError(check, this.registry.suggest(check));
+                }
+
+                await this.execute(check, undefined, 0);
+            },
+            ...(this._options.switchUser ? {
+                switchUser: async name => {
+                    await this._options.switchUser!(name);
+                    this._user = name;
+                }
+            } : {})
         };
 
+        this._isWebsiteShown = match.step.category === "website" && args.target?.text !== "custom";
         await match.step.run(context, args);
     }
 
@@ -231,6 +328,13 @@ export class NaturalRunner {
                 }
 
                 result.durationMs = Date.now() - start;
+
+                if (this._options.screenshotSteps && this._options.artifactsDir) {
+                    const file = path.join(this._options.artifactsDir, "steps", `${randomUUID()}.jpg`);
+
+                    await mkdir(path.dirname(file), { recursive: true });
+                    result.screenshot = await this.shownPage.screenshot({ path: file, type: "jpeg", quality: 60 }).then(() => file, () => undefined);
+                }
             }
 
             results.push(result);
@@ -268,21 +372,41 @@ export class NaturalRunner {
         const owner: Feature = feature ?? { name: scenario.name, description: "", meta: {}, tags: [], background: [], cleanup: [], scenarios: [scenario] };
 
         this.resetVariables();
+        this._language = owner.meta.language ?? this._options.language;
         this._options.listener?.onScenarioStart?.(scenario, owner);
 
         let failed: StepResult | undefined;
         let screenshot: string | undefined;
+        let tracing: playwright.Tracing | undefined;
+        let trace: string | undefined;
 
         try {
             await this.recover();
 
-            if (owner.meta.app && this._openedApp !== owner.meta.app) {
-                await this.xrm.Navigation.openAppByName(owner.meta.app);
-                this._openedApp = owner.meta.app;
+            if (this._user) {
+                await this._options.switchUser?.();
+                this._user = undefined;
+            }
+
+            if (this._options.trace && this._options.artifactsDir) {
+                // Every user has a context, the trace shows the one of the default user
+                const { tracing: own } = this.xrm.context;
+
+                await own.start({ screenshots: true, snapshots: true, title: scenario.name });
+                tracing = own;
+            }
+
+            if (owner.meta.app) {
+                const appId = await this.xrm.Metadata.resolveAppId(owner.meta.app);
+
+                // Steps of the previous scenario may have opened another app
+                if (appId !== normalizeGuid(this.xrm.AppId ?? "")) {
+                    await this.xrm.Navigation.openAppById(appId);
+                }
             }
         }
         catch (e) {
-            failed = { text: `Open app "${owner.meta.app}"`, phase: "background", status: "failed", durationMs: Date.now() - start, error: e instanceof Error ? e : new Error(String(e)) };
+            failed = { text: owner.meta.app ? `Open app "${owner.meta.app}"` : "Prepare the scenario", phase: "background", status: "failed", durationMs: Date.now() - start, error: e instanceof Error ? e : new Error(String(e)) };
             steps.push(failed);
             this._options.listener?.onStepEnd?.(failed);
         }
@@ -295,7 +419,7 @@ export class NaturalRunner {
                 screenshot = path.join(this._options.artifactsDir, `${fileSafe(owner.name)}--${fileSafe(scenario.name)}.png`);
 
                 await mkdir(this._options.artifactsDir, { recursive: true });
-                await this.xrm.page.screenshot({ path: screenshot, fullPage: true });
+                await this.shownPage.screenshot({ path: screenshot, fullPage: true });
             }
             catch {
                 screenshot = undefined;
@@ -311,6 +435,14 @@ export class NaturalRunner {
 
         failed ??= cleanupFailure;
 
+        await this.closeWebsite();
+
+        if (tracing) {
+            const file = path.join(this._options.artifactsDir!, "traces", `${fileSafe(owner.name)}--${fileSafe(scenario.name)}-${randomUUID().slice(0, 8)}.zip`);
+
+            trace = await tracing.stop({ path: file }).then(() => file, () => undefined);
+        }
+
         const result: ScenarioResult = {
             name: scenario.name,
             feature: owner.name,
@@ -321,7 +453,8 @@ export class NaturalRunner {
             steps,
             error: failed?.error,
             failedStep: failed,
-            screenshot
+            screenshot,
+            ...(trace ? { trace } : {})
         };
 
         this._options.listener?.onScenarioEnd?.(result);
@@ -347,7 +480,8 @@ export class NaturalRunner {
 
             const selected = (!include.length || include.some(tag => tags.includes(tag)))
                 && !exclude.some(tag => tags.includes(tag))
-                && (!filter.name || scenario.name.toLowerCase().includes(filter.name.toLowerCase()));
+                && (!filter.name || scenario.name.toLowerCase().includes(filter.name.toLowerCase()))
+                && (!filter.select || filter.select(scenario, feature));
 
             if (!selected) {
                 continue;

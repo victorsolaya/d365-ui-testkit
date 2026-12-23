@@ -42,12 +42,12 @@ describe("d365-test command line", () => {
     test("rejects unknown commands and options with exit code 2", async () => {
         const command = await run("nonsense");
         const option = await run("run", "--nonsense");
-        const language = await run("steps", "--lang", "fr");
+        const language = await run("steps", "--lang", "xx");
 
         expect(command).toMatchObject({ code: 2 });
         expect(command.err).toContain("Unknown command \"nonsense\"");
         expect(option.code).toBe(2);
-        expect(language.err).toContain("--lang has to be en or es");
+        expect(language.err).toContain("--lang does not know \"xx\"");
     });
 
     test("lists the steps in both languages, filtered, as json and as markdown", async () => {
@@ -64,7 +64,7 @@ describe("d365-test command line", () => {
         expect(json.en.find(s => s.id === "record.save")?.examples).toContain("Save");
         expect(markdown.out).toContain("# Step catalog");
         // The documentation is generated from the steps, "npm run docs:steps" brings it up to date
-        expect(await readFile(path.join(root, "tutorials", "16_StepCatalog.md"), "utf8")).toBe(`${markdown.out}\n`);
+        expect((await readFile(path.join(root, "tutorials", "16_StepCatalog.md"), "utf8")).replaceAll("\r\n", "\n")).toBe(`${markdown.out}\n`);
         expect((await run("steps", "--search", "zzzz")).out).toContain("No step matches");
     });
 

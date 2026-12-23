@@ -117,7 +117,7 @@ describe("MCP server", () => {
     test("explains wrong calls instead of failing", async () => {
         expect(await call("d365_run_steps", { steps: "Save" })).toMatchObject({ isError: true, text: expect.stringContaining("Call d365_open first") });
         expect(await call("d365_run_steps")).toMatchObject({ isError: true, text: expect.stringContaining("\"steps\" is required") });
-        expect(await call("d365_list_steps", { language: "fr" })).toMatchObject({ isError: true, text: expect.stringContaining("one of: en, es") });
+        expect(await call("d365_list_steps", { language: "xx" })).toMatchObject({ isError: true, text: expect.stringContaining("one of: en, es, de, fr, pt") });
         expect(await call("d365_open", { fake: "yes" })).toMatchObject({ isError: true, text: expect.stringContaining("has to be a boolean") });
         expect(await call("d365_nonsense")).toMatchObject({ isError: true, text: expect.stringContaining("Unknown tool") });
         expect(await call("d365_check_scenario")).toMatchObject({ isError: true, text: expect.stringContaining("Pass either") });

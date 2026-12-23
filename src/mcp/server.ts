@@ -1,3 +1,4 @@
+import { isStepLanguage, STEP_LANGUAGES } from "../natural/types";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import * as path from "node:path";
@@ -137,10 +138,8 @@ export class D365McpServer {
     }
 
     private async readScenario(args: Record<string, string | boolean | undefined>) {
-        const isTableStep = (step: string) => !!defaultRegistry.match(step)?.step.needsTable;
-
         if (typeof args.markdown === "string" && args.markdown.trim()) {
-            return parseFeature(args.markdown, typeof args.file === "string" ? args.file : undefined, isTableStep);
+            return parseFeature(args.markdown, typeof args.file === "string" ? args.file : undefined, defaultRegistry.isTableStep);
         }
 
         if (typeof args.file === "string" && args.file) {
@@ -150,7 +149,7 @@ export class D365McpServer {
                 throw new ToolError(`The file ${args.file} does not exist.`);
             }
 
-            return parseFeature(await readFile(file, "utf8"), args.file, isTableStep);
+            return parseFeature(await readFile(file, "utf8"), args.file, defaultRegistry.isTableStep);
         }
 
         throw new ToolError("Pass either \"markdown\" with the content of a scenario, or \"file\" with the path of a scenario file.");
@@ -177,11 +176,11 @@ export class D365McpServer {
                 title: "List the sentences which can be used as steps",
                 description: "Returns the catalog of sentences the test engine understands, with examples. Only these sentences work as steps of a scenario. Call this before writing steps.",
                 properties: {
-                    language: { type: "string", enum: ["en", "es"], description: "Language of the sentences. Default: en" },
+                    language: { type: "string", enum: [...STEP_LANGUAGES], description: "Language of the sentences. Default: en" },
                     search: { type: "string", description: "Only show steps which contain this text, e.g. \"subgrid\" or \"lookup\"" }
                 },
                 readOnly: true,
-                run: args => Promise.resolve(catalogAsText(defaultRegistry, args.language === "es" ? "es" : "en", typeof args.search === "string" ? args.search : undefined))
+                run: args => Promise.resolve(catalogAsText(defaultRegistry, isStepLanguage(args.language) ? args.language : "en", typeof args.search === "string" ? args.search : undefined))
             },
             {
                 name: "d365_open",
@@ -214,6 +213,8 @@ export class D365McpServer {
                         assertTimeout: config.assertTimeout,
                         artifactsDir: path.resolve(this._cwd, config.artifactsDir),
                         variables: config.variables,
+                        switchUser: this._session.switchUser,
+                        portal: this._session.portal,
                         log: message => this._stepLog.push(message)
                     });
 

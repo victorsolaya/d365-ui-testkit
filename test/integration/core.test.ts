@@ -285,6 +285,72 @@ describe("Records", () => {
 
         await WebApi.deleteRecord("contact", id);
     });
+
+    test("leaves a quick create form which is still open", async () => {
+        const { Navigation, Attribute, Entity, Dialog, page } = session.xrmTest;
+
+        for (const isDirty of [false, true]) {
+            await Navigation.openCreateForm("account");
+            await Navigation.openQuickCreate("contact");
+            expect(await Dialog.get()).toEqual({ isOpen: false });
+
+            if (isDirty) {
+                await Attribute.setValue("firstname", "Changed", 0);
+            }
+
+            await Navigation.openEntityList("account");
+            expect(await page.evaluate(() => window.Xrm.Utility.getPageContext().input.pageType)).toBe("entitylist");
+
+            await Navigation.openQuickCreate("contact");
+            await Navigation.openRecordByName("account", "Contoso");
+            expect(await Entity.getEntityName()).toBe("account");
+        }
+    });
+
+    test("returns the id of the record which was saved, even if an earlier quick create is still announced", async () => {
+        const { Navigation, Attribute, Entity, WebApi } = session.xrmTest;
+
+        const saveQuickCreate = async (lastname: string) => {
+            await Navigation.openQuickCreate("contact");
+            await Attribute.setValues({ firstname: "Quick", lastname }, 0);
+
+            return Entity.save();
+        };
+
+        await Navigation.openEntityList("account");
+
+        const first = await saveQuickCreate("First");
+        const second = await saveQuickCreate("Second");
+
+        expect((await WebApi.retrieveRecord("contact", second)).fullname).toBe("Quick Second");
+
+        await Navigation.openCreateForm("account");
+        await Attribute.setValue("name", "After Quick Create", 0);
+
+        const account = await Entity.save();
+
+        expect(account).toBe(await Entity.getId());
+        expect((await WebApi.retrieveRecord("account", account)).name).toBe("After Quick Create");
+
+        await WebApi.deleteRecord("account", account);
+        await WebApi.deleteRecord("contact", first);
+        await WebApi.deleteRecord("contact", second);
+    });
+
+    test("fails with the message of the error dialog when a plugin refuses the record", async () => {
+        const { Navigation, Attribute, Entity, Dialog } = session.xrmTest;
+
+        await Navigation.openCreateForm("account");
+        await Attribute.setValue("name", "Plugin Error Corp", 0);
+
+        await expect(Entity.save()).rejects.toThrow(/Error while saving: .*The plugin refused the record/);
+        // The form stays usable
+        expect((await Dialog.get()).isOpen).toBe(false);
+
+        await Attribute.setValue("name", "Accepted Corp", 0);
+        expect(await Entity.save()).not.toBe("");
+        await Entity.delete();
+    });
 });
 
 describe("Buttons and dialogs", () => {
@@ -310,6 +376,11 @@ describe("Buttons and dialogs", () => {
         // "Save (CTRL+S)" is found by its plain label
         await Button.click({ byLabel: "Save" });
         expect(await Form.isDirty()).toBe(false);
+
+        // The header has a "New" button as well
+        await Button.click({ byLabel: "New" });
+        expect(await session.xrmTest.Entity.getId()).toBe("");
+        await session.xrmTest.Navigation.openRecordByName("account", "Contoso");
     });
 
     test("checks button visibility, also inside more commands", async () => {
@@ -335,6 +406,10 @@ describe("Buttons and dialogs", () => {
     test("reads, confirms and cancels dialogs", async () => {
         const { Dialog, page } = session.xrmTest;
 
+        // Hints on new features are no dialogs
+        await page.evaluate(() => {
+            document.body.insertAdjacentHTML("beforeend", "<div class='ms-TeachingBubble-content' role='dialog'>Check out the new org chart</div>");
+        });
         expect(await Dialog.get()).toEqual({ isOpen: false });
 
         const answer = page.evaluate(() => window.Xrm.Navigation.openConfirmDialog({ title: "Sure?", text: "Really do it?" }).then(r => r.confirmed));
@@ -371,6 +446,18 @@ describe("Subgrids and grids", () => {
 
         await SubGrid.openNthRecord("Contacts", 1);
         expect(await Entity.getEntityReference()).toMatchObject({ entityType: "contact", name: "John Smith" });
+    });
+
+    test("opens the tab of a subgrid, as its records are not loaded before", async () => {
+        const { SubGrid, Tab } = session.xrmTest;
+
+        await Tab.open("DETAILS_TAB");
+        expect(await SubGrid.getRecordCount("Contacts")).toBe(2);
+
+        await session.xrmTest.Navigation.openRecordByName("account", "Contoso");
+        await Tab.open("DETAILS_TAB");
+        await SubGrid.openNthRecord("Contacts", 1);
+        expect(await session.xrmTest.Entity.getEntityName()).toBe("contact");
     });
 
     test("reports subgrid problems clearly", async () => {
@@ -452,6 +539,39 @@ describe("Web API, metadata and apps", () => {
         expect(await page.locator("#app-name").textContent()).toBe("Sales Hub");
 
         await expect(Navigation.openAppByName("Sales Hubb")).rejects.toThrow(/App 'Sales Hubb' was not found. Did you mean: 'Sales Hub'/);
+    });
+});
+
+describe("Opening an organization which shows its list of apps", () => {
+    let own: TestSession;
+
+    beforeAll(async () => { own = await startSession({ appSelection: true }, { timeout: 5000 }); });
+    afterAll(async () => { await own?.close(); });
+
+    test("opens an app by its name from there", async () => {
+        expect(own.xrmTest.page.url()).toContain("pagetype=apps");
+
+        await own.xrmTest.Navigation.openAppByName("Customer Service Hub");
+        expect(await own.xrmTest.page.locator("#app-name").textContent()).toBe("Customer Service Hub");
+    });
+
+    test("takes the app from the url", async () => {
+        await own.xrmTest.open(`${own.fake.url}/main.aspx?appid=22222222-2222-4222-8222-222222222222&pagetype=entitylist`);
+
+        expect(own.xrmTest.AppId).toBe("22222222-2222-4222-8222-222222222222");
+        expect(await own.xrmTest.page.locator("#app-name").textContent()).toBe("Customer Service Hub");
+    });
+});
+
+describe("Opening an app which starts with a work list", () => {
+    let own: TestSession;
+
+    beforeAll(async () => { own = await startSession({ workList: true }, { timeout: 5000 }); });
+    afterAll(async () => { await own?.close(); });
+
+    test("opens existing records from there", async () => {
+        await own.xrmTest.Navigation.openRecordByName("account", "Contoso");
+        expect(await own.xrmTest.Attribute.getValue("name")).toBe("Contoso");
     });
 });
 

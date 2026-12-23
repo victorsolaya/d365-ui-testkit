@@ -1,28 +1,36 @@
 import { existsSync } from "node:fs";
 import { FakeUci, startFakeUci } from "../testing/FakeUci";
 import { XrmUiTest } from "../xrm/XrmUITest";
-import type { ResolvedConfig } from "./config";
+import { isGuid, normalizeGuid } from "../utils/Text";
+import type { PortalOptions } from "../natural/types";
+import { createUserSwitch, portalOptions, ResolvedConfig } from "./config";
 
 export interface CliSession {
     xrm: XrmUiTest;
     /** Set if the session runs against the simulated environment */
     fake?: FakeUci;
     url: string;
+    /** Continues as another test user, for the option switchUser of the NaturalRunner */
+    switchUser: (user?: string) => Promise<void>;
+    /** The Power Pages site, for the option portal of the NaturalRunner */
+    portal: PortalOptions;
     close: () => Promise<void>;
 }
 
 export interface SessionOptions {
     /** Run against the simulated environment which ships with this package, instead of a real one */
     fake?: boolean;
-    /** Do not open the app from the config, as the caller does it */
+    /** Do not look up the app from the config by its name, as the caller opens it */
     skipApp?: boolean;
+    /** Session of a browser which is signed in already, for not signing in again */
+    signedIn?: Awaited<ReturnType<XrmUiTest["context"]["storageState"]>>;
 }
 
 /**
  * Starts a browser and opens the environment as configured
  */
 export const openSession = async (config: ResolvedConfig, options: SessionOptions = {}): Promise<CliSession> => {
-    const fake = options.fake ? await startFakeUci({ language: config.language }) : undefined;
+    const fake = options.fake ? await startFakeUci({ language: config.language === "es" ? "es" : "en" }) : undefined;
     const url = fake?.url ?? config.url;
 
     if (!url) {
@@ -30,6 +38,9 @@ export const openSession = async (config: ResolvedConfig, options: SessionOption
     }
 
     const xrm = new XrmUiTest({ timeout: config.timeout, settleTime: fake ? Math.min(config.settleTime, 300) : config.settleTime });
+    const app = fake ? undefined : config.app;
+    // With its id, the app is opened right away. A name can only be looked up once we are signed in.
+    const appId = app && isGuid(app) ? normalizeGuid(app) : undefined;
     const useSession = !fake && !!config.session && existsSync(config.session);
 
     try {
@@ -39,11 +50,11 @@ export const openSession = async (config: ResolvedConfig, options: SessionOption
             ...(config.slowMo ? { slowMo: config.slowMo } : {})
         }, {
             viewport: config.viewport,
-            ...(useSession ? { storageState: config.session } : {})
+            ...(options.signedIn ? { storageState: options.signedIn } : useSession ? { storageState: config.session } : {})
         });
 
         try {
-            await xrm.open(url, fake ? {} : { userName: config.userName, password: config.password, mfaSecret: config.mfaSecret });
+            await xrm.open(url, fake ? {} : { appId, userName: config.userName, password: config.password, mfaSecret: config.mfaSecret, trustedLoginHosts: config.trustedLoginHosts });
         }
         catch (e) {
             if (!fake && !config.userName) {
@@ -53,8 +64,8 @@ export const openSession = async (config: ResolvedConfig, options: SessionOption
             throw e;
         }
 
-        if (config.app && !options.skipApp && !fake) {
-            await xrm.Navigation.openAppByName(config.app);
+        if (app && !appId && !options.skipApp) {
+            await xrm.Navigation.openAppByName(app);
         }
     }
     catch (e) {
@@ -67,6 +78,9 @@ export const openSession = async (config: ResolvedConfig, options: SessionOption
         xrm,
         fake,
         url,
+        // The simulated environment has one user who may do everything. It is loaded again, as it would be for another user.
+        switchUser: fake ? () => xrm.open(url) : createUserSwitch(xrm, config),
+        portal: fake ? { url: fake.portalUrl, credentials: () => fake.credentials } : portalOptions(config.portalUrl),
         close: async () => {
             await xrm.close().catch(() => undefined);
             await fake?.close();

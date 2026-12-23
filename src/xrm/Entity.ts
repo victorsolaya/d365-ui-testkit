@@ -2,6 +2,7 @@ import { D365Selectors } from "../domain/D365Selectors";
 import { sleep } from "../domain/SharedLogic";
 import { EnsureXrmGetter, XrmModule } from "./Global";
 import { RethrownError } from "../utils/RethrownError";
+import { normalizeGuid } from "../utils/Text";
 
 /**
  * Module for interacting with D365 entity records
@@ -30,9 +31,7 @@ export class Entity extends XrmModule {
             const refreshPromise = this._page.evaluate(([save]) => {
                 const xrm = window.oss_FindXrm();
 
-                return new Promise<void>((resolve, reject) => {
-                    xrm.Page.data.refresh(save).then(() => resolve(), reject);
-                });
+                return window.oss_Await(xrm.Page.data.refresh(save)).then(() => undefined);
             }, [saveData]);
 
             await this.handleDuplicateCheck([refreshPromise], ignoreDuplicateCheck);
@@ -44,13 +43,15 @@ export class Entity extends XrmModule {
     };
 
     /**
-     * Waits for one of the passed operations to finish and handles the duplicate detection dialog if it shows up in the meantime
+     * Waits for one of the passed operations to finish and handles the duplicate detection dialog if it shows up in the meantime.
+     * If an error dialog shows up, e.g. as a plugin refuses the record, it is closed and an error with its text is thrown.
      *
      * @param promises Operations which might trigger the duplicate detection, e.g. saving
      * @param ignoreDuplicateCheck [false] Whether to ignore duplicates and save anyway. If false, the dialog is closed and an error is thrown
      */
     handleDuplicateCheck = async (promises: Array<Promise<any>>, ignoreDuplicateCheck = false) => {
         const ignoreButton = this._page.locator(D365Selectors.DuplicateDetection.ignore).first();
+        const errorDialog = this._page.locator(D365Selectors.ErrorDialog.container).filter({ visible: true }).first();
 
         let settled = false;
         const operation = Promise.race(promises).finally(() => { settled = true; });
@@ -58,20 +59,39 @@ export class Entity extends XrmModule {
         // While the duplicate dialog is open, the operation stays pending. It must never surface as unhandled rejection.
         operation.catch(() => undefined);
 
-        const watchForDialog = async (): Promise<boolean> => {
+        const closeErrorDialog = () => errorDialog.locator(D365Selectors.ErrorDialog.ok).first().click({ timeout: 1000 }).catch(() => undefined);
+
+        const watchForDialog = async (duplicates: boolean): Promise<boolean> => {
             while (!settled) {
-                if (await ignoreButton.isVisible().catch(() => false)) {
+                if (duplicates && await ignoreButton.isVisible().catch(() => false)) {
                     return true;
+                }
+
+                if (await errorDialog.isVisible().catch(() => false)) {
+                    const details = errorDialog.locator(D365Selectors.ErrorDialog.text).first();
+                    const text = ((await details.count()) ? await details.textContent() : await errorDialog.textContent()) ?? "";
+
+                    await closeErrorDialog();
+                    throw new Error(text.trim());
                 }
 
                 await sleep(100);
             }
 
-            return false;
+            return watchForFailure;
         };
 
-        // Whichever happens first: the operation finishes, or the duplicate dialog blocks it
-        const duplicateShown = await Promise.race([operation.then(() => false), watchForDialog()]);
+        const watchForFailure = operation.then(() => false, async (e: unknown) => {
+            // The dialog may show up shortly after the operation failed, and would block everything which follows
+            await closeErrorDialog();
+            throw e;
+        });
+
+        // The losing one of the race must not surface as unhandled rejection
+        watchForFailure.catch(() => undefined);
+
+        // Whichever happens first: the operation finishes, or a dialog blocks it
+        const duplicateShown = await Promise.race([watchForFailure, watchForDialog(true)]);
 
         if (!duplicateShown) {
             return;
@@ -79,7 +99,8 @@ export class Entity extends XrmModule {
 
         if (ignoreDuplicateCheck) {
             await ignoreButton.click();
-            await operation;
+            // A plugin may still refuse the record
+            await Promise.race([watchForFailure, watchForDialog(false)]);
         }
         else {
             await this._page.locator(D365Selectors.DuplicateDetection.abort).first().click();
@@ -97,38 +118,33 @@ export class Entity extends XrmModule {
         try {
             await EnsureXrmGetter(this._page);
 
-            const quickCreateNotification = this._page.locator(D365Selectors.QuickCreate.savedNotification).first();
+            let savedId: string | undefined;
 
-            const saveResult = this._page.evaluate(() => {
-                const xrm = window.oss_FindXrm();
+            const saveResult = this._page.evaluate((timeout) => {
+                const page = window.oss_FindXrm().Page;
 
-                return new Promise<void>((resolve, reject) => {
-                    xrm.Page.data.save().then(() => resolve(), reject);
-                });
-            });
+                const save = window.oss_Await<any>(page.data.save()).then(
+                    result => result?.savedEntityReference?.id as string | undefined,
+                    (e: Error) => {
+                        // D365 only says that field requirements are not met, but not of which fields
+                        const missing = page.getAttribute()
+                            .filter(a => a.getRequiredLevel() === "required" && (a.getValue() === null || a.getValue() === ""))
+                            .map(a => a.controls.get()[0]?.getLabel() ?? a.getName());
 
-            const promises = [
-                // This is the id of the notification that gets shown once a quick create record is saved
-                quickCreateNotification.waitFor({ state: "attached", timeout: this.xrmUiTest.settings.timeout }),
-                saveResult
-            ];
+                        throw missing.length ? new Error(`${e.message} (required fields without a value: ${missing.join(", ")})`) : e;
+                    });
 
-            // The notification never shows up for normal forms, its timeout must not surface as unhandled rejection
-            promises[0].catch(() => undefined);
+                return Promise.race([save, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Timed out after ${timeout}ms while waiting for the record to be saved`)), timeout))]);
+            }, this.xrmUiTest.settings.timeout).then(id => { savedId = id; });
 
-            await this.handleDuplicateCheck(promises, ignoreDuplicateCheck);
+            await this.handleDuplicateCheck([saveResult], ignoreDuplicateCheck);
             // Normal page should switch to idle again
             await this.xrmUiTest.waitForIdleness();
 
-            if (await quickCreateNotification.count()) {
-                const id = await quickCreateNotification.getAttribute("id");
+            // A quick create form is closed by now, so the current form is the one behind it, or there is none
+            const currentId = await this.getId().catch(() => "");
 
-                if (id) {
-                    return id.slice("quickcreate_".length);
-                }
-            }
-
-            return await this.getId();
+            return savedId && normalizeGuid(savedId) !== normalizeGuid(currentId) ? savedId : currentId;
         }
         catch (e) {
             throw new RethrownError("Error while saving", e);

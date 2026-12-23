@@ -5,8 +5,20 @@
 All sentences which are understood out of the box, in English and Spanish. Case and accents do not matter, articles (the, a, el, la, un, una) are optional and so are
 the Gherkin keywords (Given, When, Then, And, Dado, Cuando, Entonces, Y) and the subject (I, the user, el usuario) in front of a sentence.
 Most sentences accept several wordings, the examples show the most common ones. Run `npx d365-test steps` for seeing this list in the terminal.
+Catalogs of the other languages: [German](16_StepCatalog.de.md), [French](16_StepCatalog.fr.md), [Portuguese](16_StepCatalog.pt.md).
 
 ## Navigation / Navegación
+
+### users.switch
+
+Continues as another test user, whose session was saved with: npx d365-test login --as Salesperson. Each user keeps the page they were on, so approvals can go back and forth. Every scenario starts as the default user.
+
+*Continúa como otro usuario de prueba, cuya sesión se guardó con: npx d365-test login --as Comercial. Cada usuario conserva la página en la que estaba, así que las aprobaciones pueden ir y volver. Cada escenario empieza con el usuario predeterminado.*
+
+| English | Español |
+| --- | --- |
+| `As Salesperson` | `Como Comercial` |
+| `Continue as "Sales Manager"` | `Continuar como "Jefe de ventas"` |
 
 ### navigation.openApp
 
@@ -37,6 +49,72 @@ Opens a record which was remembered or created before.
 | English | Español |
 | --- | --- |
 | `Open the record {{customer}}` | `Abrir el registro {{cliente}}` |
+
+### navigation.openView
+
+Switches the view of the list, or opens the list of a table with a view.
+
+*Cambia la vista de la lista, o abre la lista de una tabla con una vista.*
+
+| English | Español |
+| --- | --- |
+| `Switch to the view "Active Accounts"` | `Cambiar a la vista "Cuentas activas"` |
+| `Open the view "Active Accounts" of accounts` | `Abrir la vista "Cuentas activas" de cuentas` |
+
+### grid.search
+
+Searches the list by keyword, with the search box above it.
+
+*Busca en la lista por palabra clave, con el cuadro de búsqueda situado encima.*
+
+| English | Español |
+| --- | --- |
+| `Search for "Contoso" in the list` | `Buscar "Contoso" en la lista` |
+
+### grid.sort
+
+Sorts the list by a column.
+
+*Ordena la lista por una columna.*
+
+| English | Español |
+| --- | --- |
+| `Sort the list by Account Name` | `Ordenar la lista por Nombre de cuenta` |
+| `Sort the list by Account Name descending` | `Ordenar la lista por Nombre de cuenta descendente` |
+
+### grid.clearFilter
+
+Removes the filter of a column of the list.
+
+*Quita el filtro de una columna de la lista.*
+
+| English | Español |
+| --- | --- |
+| `Clear the filter of Account Name` | `Quitar el filtro de Nombre de cuenta` |
+
+### grid.filter
+
+Filters the list by a column with the menu of its header: is, is not, contains, starts with, ends with, with data, without data, greater than, less than, since and until. Choices accept several values.
+
+*Filtra la lista por una columna con el menú de su cabecera: es, no es, contiene, empieza por, termina en, con datos, sin datos, mayor que, menor que, desde y hasta. Las opciones admiten varios valores.*
+
+| English | Español |
+| --- | --- |
+| `Filter the list by City containing "Madrid"` | `Filtrar la lista por Ciudad que contenga "Madrid"` |
+| `Filter the list by Priority is "High", "Normal"` | `Filtrar la lista por Prioridad igual a "Alta", "Normal"` |
+| `Filter the list by Due Date since today` | `Filtrar la lista por Fecha de vencimiento desde hoy` |
+| `Filter the list by Main Phone without data` | `Filtrar la lista por Teléfono principal sin datos` |
+
+### grid.selectRecords
+
+Selects all or several records of the list, for running a command on them with the next step. Counting starts at 1.
+
+*Selecciona todos o varios registros de la lista, para ejecutar un comando sobre ellos en el paso siguiente. Se empieza a contar en 1.*
+
+| English | Español |
+| --- | --- |
+| `Select records 1, 2 and 3 of the list` | `Seleccionar los registros 1, 2 y 3 de la lista` |
+| `Select all records` | `Seleccionar todos los registros` |
 
 ### grid.openRecord
 
@@ -81,16 +159,6 @@ Opens a tab of the form, by label or name.
 | `Open the tab Details` | `Abrir la pestaña Detalles` |
 | `Go to the Details tab` | `Ir a la pestaña Detalles` |
 
-### navigation.switchForm
-
-Switches to another form of the table, by its label or id.
-
-*Cambia a otro formulario de la tabla, por su etiqueta o id.*
-
-| English | Español |
-| --- | --- |
-| `Switch to the form "Account for Interactive experience"` | `Cambiar al formulario "Cuenta para experiencia interactiva"` |
-
 ### navigation.newRecord
 
 Opens the form for creating a new record. Tables can be named by logical name or display name.
@@ -101,6 +169,16 @@ Opens the form for creating a new record. Tables can be named by logical name or
 | --- | --- |
 | `Create a new account` | `Crear una nueva cuenta` |
 | `Open a new contact form` | `Abrir un nuevo contacto` |
+
+### navigation.switchForm
+
+Switches to another form of the table, by its label or id.
+
+*Cambia a otro formulario de la tabla, por su etiqueta o id.*
+
+| English | Español |
+| --- | --- |
+| `Switch to the form "Account for Interactive experience"` | `Cambiar al formulario "Cuenta para experiencia interactiva"` |
 
 ### navigation.openRecord
 
@@ -125,7 +203,27 @@ Sets several fields at once. Needs a table (or a nested list) below it with one 
 | --- | --- |
 | `Fill in the form` | `Rellenar el formulario` |
 
-Needs a table or a nested list below it. / Necesita una tabla o una lista anidada debajo.
+Needs a table or a nested list below it.
+
+### fields.pickAdvanced
+
+Searches a record with the advanced lookup, the dialog behind the link below the results of a lookup.
+
+*Busca un registro con la búsqueda avanzada, el cuadro de diálogo del enlace que hay bajo los resultados de un lookup.*
+
+| English | Español |
+| --- | --- |
+| `Search for "Jane" in the advanced lookup of Primary Contact and select "Jane Doe"` | `Buscar "Jane" en la búsqueda avanzada de Contacto principal y elegir "Jane Doe"` |
+
+### fields.pick
+
+Types into a lookup and picks one of the records which it offers. Unlike setting the field, this respects the filters of the lookup.
+
+*Escribe en un lookup y elige uno de los registros que ofrece. A diferencia de establecer el campo, respeta los filtros del lookup.*
+
+| English | Español |
+| --- | --- |
+| `Search for "Jane" in Primary Contact and select "Jane Doe"` | `Buscar "Jane" en Contacto principal y elegir "Jane Doe"` |
 
 ### fields.clear
 
@@ -194,6 +292,30 @@ Activates the record which is open.
 | English | Español |
 | --- | --- |
 | `Activate the record` | `Activar el registro` |
+
+### process.move
+
+Moves the business process flow to the next or previous stage, or finishes it. The record has to be saved.
+
+*Pasa el flujo de proceso de negocio a la fase siguiente o anterior, o lo finaliza. El registro tiene que estar guardado.*
+
+| English | Español |
+| --- | --- |
+| `Move to the next stage` | `Pasar a la siguiente fase` |
+| `Go back to the previous stage` | `Volver a la fase anterior` |
+| `Finish the process` | `Finalizar el proceso` |
+
+### timeline.add
+
+Adds a note, a task or a phone call to the timeline of the record. It is created through the Web API. The record has to be saved.
+
+*Añade una nota, una tarea o una llamada a la escala de tiempo del registro. Se crea mediante la Web API. El registro tiene que estar guardado.*
+
+| English | Español |
+| --- | --- |
+| `Add a note "Called back"` | `Añadir una nota "Llamado de vuelta"` |
+| `Add a task "Send the offer" to the timeline` | `Añadir una tarea "Enviar la oferta" a la escala de tiempo` |
+| `Add a phone call "First contact"` | `Añadir una llamada "Primer contacto"` |
 
 ### record.refresh
 
@@ -295,6 +417,113 @@ Checks whether a dialog is open, and optionally what it says.
 | `The dialog says "Do you want to delete this record?"` | `El diálogo dice "¿Desea eliminar este registro?"` |
 | `A dialog is open` | `Aparece un diálogo` |
 | `No dialog is open` | `No aparece ningún diálogo` |
+
+### checks.notification
+
+Checks whether an error, warning or other notification is shown: above the form, at a field, for the whole app, as a toast, or as the error dialog of a plug-in.
+
+*Comprueba si se muestra un error, una advertencia u otra notificación: sobre el formulario, en un campo, para toda la aplicación, como aviso emergente o como diálogo de error de un plug-in.*
+
+| English | Español |
+| --- | --- |
+| `The notification "Credit limit exceeded" is shown` | `Se muestra la notificación "Límite de crédito superado"` |
+| `An error with the text "refused" is shown` | `Aparece un error con el texto "rechazó"` |
+| `Main Phone shows the error "Invalid number"` | `Teléfono principal muestra el error "Número no válido"` |
+| `No notification is shown` | `No se muestra ninguna notificación` |
+
+### checks.stage
+
+Checks the active stage of the business process flow.
+
+*Comprueba la fase activa del flujo de proceso de negocio.*
+
+| English | Español |
+| --- | --- |
+| `The active stage is "Qualify"` | `La fase activa es "Calificar"` |
+
+### checks.loadTime
+
+Loads the open record or list again and checks how long it takes until D365 is idle.
+
+*Vuelve a cargar el registro o la lista y comprueba cuánto tarda D365 en quedar inactivo.*
+
+| English | Español |
+| --- | --- |
+| `The form loads within 5 seconds` | `El formulario se carga en menos de 5 segundos` |
+
+### checks.accessibility
+
+Checks the form or the page with axe for accessibility problems. With "serious" or "critical" only problems of this impact or above count, which helps as D365 has some of its own. Needs the package axe-core.
+
+*Comprueba la accesibilidad del formulario o de la página con axe. Con "graves" o "críticos" solo cuentan los problemas de ese impacto o superior, lo que ayuda porque D365 tiene algunos propios. Necesita el paquete axe-core.*
+
+| English | Español |
+| --- | --- |
+| `The form has no critical accessibility violations` | `El formulario no tiene problemas críticos de accesibilidad` |
+| `The page has no accessibility violations` | `La página no tiene problemas de accesibilidad` |
+
+### checks.looksLike
+
+Compares the form or the page with a picture. The first run takes it, and later runs fail if more than 1% differs. Use records with fixed values, as dates and names are part of the picture.
+
+*Compara el formulario o la página con una imagen. La primera ejecución la toma y las siguientes fallan si difiere más del 1%. Usa registros con valores fijos, porque las fechas y los nombres son parte de la imagen.*
+
+| English | Español |
+| --- | --- |
+| `The form looks like "new account"` | `El formulario se ve como "cuenta nueva"` |
+| `The page looks like "dashboard" with a tolerance of 5%` | `La página se ve como "panel" con una tolerancia del 5%` |
+
+### checks.timeline
+
+Checks whether an entry of the timeline contains a text. Only the entries which are loaded count, the latest ones.
+
+*Comprueba si una entrada de la escala de tiempo contiene un texto. Solo cuentan las entradas cargadas, es decir, las más recientes.*
+
+| English | Español |
+| --- | --- |
+| `The timeline contains "Called back"` | `La escala de tiempo contiene "Llamado de vuelta"` |
+
+### checks.lookupOffers
+
+Checks which records a lookup offers, e.g. because it is filtered. The lookup has to be empty.
+
+*Comprueba qué registros ofrece un lookup, p. ej. porque está filtrado. El lookup tiene que estar vacío.*
+
+| English | Español |
+| --- | --- |
+| `The lookup Primary Contact offers "Jane Doe"` | `El lookup Contacto principal ofrece "Jane Doe"` |
+| `The lookup Primary Contact does not offer "Contoso"` | `El lookup Contacto principal no ofrece "Contoso"` |
+
+### checks.cell
+
+Checks the text of a cell in the list, exactly as it is shown. Counting starts at 1.
+
+*Comprueba el texto de una celda de la lista, tal como se muestra. Se empieza a contar en 1.*
+
+| English | Español |
+| --- | --- |
+| `The column Main Phone of row 1 is "555-0100"` | `La columna Teléfono principal de la fila 1 es "555-0100"` |
+
+### checks.listContains
+
+Checks whether the list shows a text in any cell. Only the rows which fit on screen count, so search for the record first in long lists.
+
+*Comprueba si la lista muestra un texto en alguna celda. Solo cuentan las filas que caben en pantalla, así que en listas largas conviene buscar antes el registro.*
+
+| English | Español |
+| --- | --- |
+| `The list contains "Contoso"` | `La lista contiene "Contoso"` |
+| `The list does not contain "Fabrikam"` | `La lista no contiene "Fabrikam"` |
+
+### checks.quickView
+
+Checks the value of a field in a quick view, found by its name or label.
+
+*Comprueba el valor de un campo de una vista rápida, buscada por su nombre o etiqueta.*
+
+| English | Español |
+| --- | --- |
+| `Email of the quick view "Contact Card" is "jane.doe@example.com"` | `Correo electrónico de la vista rápida "Tarjeta de contacto" es "jane.doe@example.com"` |
 
 ### checks.recordSaved
 
@@ -433,7 +662,27 @@ Creates a record directly via Web API, which is much faster than the UI. Ideal f
 | --- | --- |
 | `Create an account via API as customer` | `Crear una cuenta por API como cliente` |
 
-Needs a table or a nested list below it. / Necesita una tabla o una lista anidada debajo.
+Needs a table or a nested list below it.
+
+### data.link
+
+Links two remembered records of a many-to-many relationship via Web API, by the name of the relationship.
+
+*Vincula por Web API dos registros recordados de una relación de varios a varios, con el nombre de la relación.*
+
+| English | Español |
+| --- | --- |
+| `Link {{account}} with {{lead}} through accountleads_association` | `Vincular {{cuenta}} con {{lead}} mediante accountleads_association` |
+
+### data.cleanup
+
+Deletes all records which the scenario created via API, the last one first. Ideal as cleanup.
+
+*Elimina todos los registros que el escenario creó por API, empezando por el último. Ideal para la limpieza.*
+
+| English | Español |
+| --- | --- |
+| `Delete all test data` | `Borrar todos los datos de prueba` |
 
 ### data.delete
 
@@ -444,6 +693,83 @@ Deletes a remembered record via Web API. Ideal for cleaning up. Does not fail if
 | English | Español |
 | --- | --- |
 | `Delete {{customer}} via API` | `Eliminar {{cliente}} por API` |
+
+## Websites and custom pages / Sitios web y páginas personalizadas
+
+### website.openPage
+
+Opens a custom page of the current app, by its name. Sentences starting with "On the custom page" act on it.
+
+*Abre una página personalizada de la aplicación actual por su nombre. Las frases que empiezan por "En la página personalizada" actúan sobre ella.*
+
+| English | Español |
+| --- | --- |
+| `Open the custom page "Overview"` | `Abrir la página personalizada "Resumen"` |
+
+### website.signIn
+
+Signs in to the Power Pages site with a local account. User and password come from D365_UI_TEST_PORTAL_USERNAME and D365_UI_TEST_PORTAL_PASSWORD, for "as Partner" with _PARTNER at the end. Use one user per web role.
+
+*Inicia sesión en el sitio de Power Pages con una cuenta local. Usuario y contraseña vienen de D365_UI_TEST_PORTAL_USERNAME y D365_UI_TEST_PORTAL_PASSWORD, para "como Socio" con _SOCIO al final. Usa un usuario por rol web.*
+
+| English | Español |
+| --- | --- |
+| `Sign in to the website` | `Iniciar sesión en el sitio web` |
+| `Sign in to the website as Partner` | `Iniciar sesión en el sitio web como Socio` |
+
+### website.open
+
+Opens the Power Pages site of the configuration, one of its pages by path, or any address. It stays open next to D365 until the scenario ends.
+
+*Abre el sitio de Power Pages de la configuración, una de sus páginas por su ruta o cualquier dirección. Queda abierto junto a D365 hasta que termina el escenario.*
+
+| English | Español |
+| --- | --- |
+| `Open the website` | `Abrir el sitio web` |
+| `Open the website "/support"` | `Abrir el sitio web "/soporte"` |
+
+### website.shows
+
+Checks whether the website or custom page shows a text.
+
+*Comprueba si el sitio web o la página personalizada muestra un texto.*
+
+| English | Español |
+| --- | --- |
+| `On the website, "Thank you" is shown` | `En el sitio web, "Gracias" se muestra` |
+| `On the custom page, "Error" is not shown` | `En la página personalizada, "Error" no se muestra` |
+
+### website.click
+
+Clicks a button, link or text on the website or custom page. Controls of custom pages are also found by their name in Power Apps Studio.
+
+*Hace clic en un botón, enlace o texto del sitio web o de la página personalizada. Los controles de páginas personalizadas también se encuentran por su nombre en Power Apps Studio.*
+
+| English | Español |
+| --- | --- |
+| `On the website, click "Submit"` | `En el sitio web, hacer clic en "Enviar"` |
+| `On the custom page, click "IconButton_Accept1"` | `En la página personalizada, hacer clic en "IconButton_Accept1"` |
+
+### website.set
+
+Fills in a field of the website or custom page: text, list or check box.
+
+*Rellena un campo del sitio web o de la página personalizada: texto, lista o casilla.*
+
+| English | Español |
+| --- | --- |
+| `On the website, set "Email" to "jane@example.com"` | `En el sitio web, establecer "Correo" en "ana@example.com"` |
+| `On the custom page, enter "Contoso" in "Account Name"` | `En la página personalizada, escribir "Contoso" en "Nombre"` |
+
+### website.hasValue
+
+Checks the value of a field of the website or custom page.
+
+*Comprueba el valor de un campo del sitio web o de la página personalizada.*
+
+| English | Español |
+| --- | --- |
+| `On the website, "Country" is "Spain"` | `En el sitio web, "País" es "España"` |
 
 ## Variables, waiting and screenshots / Variables, esperas y capturas
 
@@ -508,7 +834,18 @@ Waits until D365 has finished all pending work.
 | --- | --- |
 | `Wait until the form is ready` | `Esperar a que el formulario esté listo` |
 
+### wait.until
+
+Waits until a check holds, e.g. for flows, workflows and asynchronous plug-ins. Any sentence of the category checks can be used. The form or list is loaded again between the attempts, unless the form has unsaved changes. Waits up to one minute if no time is given.
+
+*Espera a que se cumpla una comprobación, p. ej. por flujos, flujos de trabajo y plug-ins asíncronos. Sirve cualquier frase de la categoría de comprobaciones. Entre intentos se vuelve a cargar el formulario o la lista, salvo que el formulario tenga cambios sin guardar. Sin tiempo indicado espera hasta un minuto.*
+
+| English | Español |
+| --- | --- |
+| `Wait until Status is "Approved" (up to 2 minutes)` | `Esperar a que Estado sea "Aprobado" (hasta 2 minutos)` |
+| `Wait until the subgrid Contacts has 2 records` | `Esperar a que la subcuadrícula Contactos tenga 2 registros` |
+
 ## Variables
 
-Always available / Siempre disponibles: `{{today}}`, `{{tomorrow}}`, `{{yesterday}}`, `{{now}}`, `{{random}}`, `{{timestamp}}`, `{{guid}}`, `{{env.NAME}}`, `{{hoy}}`, `{{mañana}}`, `{{ayer}}`, `{{ahora}}`, `{{aleatorio}}`
+Always available: `{{today}}`, `{{tomorrow}}`, `{{yesterday}}`, `{{now}}`, `{{random}}`, `{{timestamp}}`, `{{guid}}`, `{{env.NAME}}`, `{{hoy}}`, `{{mañana}}`, `{{ayer}}`, `{{ahora}}`, `{{aleatorio}}`
 

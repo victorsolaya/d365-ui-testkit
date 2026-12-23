@@ -18,7 +18,7 @@ export class WebApi extends XrmModule {
 
             return await this._page.evaluate(async ([entityLogicalName, data]) => {
                 const xrm = window.oss_FindXrm();
-                const result = await xrm.WebApi.createRecord(entityLogicalName, data);
+                const result = await window.oss_Await(xrm.WebApi.createRecord(entityLogicalName, data));
 
                 return { entityType: result.entityType, id: result.id } as Xrm.CreateResponse;
             }, [entityLogicalName, data] as [string, any]);
@@ -43,7 +43,7 @@ export class WebApi extends XrmModule {
             return await this._page.evaluate(([entityLogicalName, id, options]) => {
                 const xrm = window.oss_FindXrm();
 
-                return xrm.WebApi.retrieveRecord(entityLogicalName, id, options);
+                return window.oss_Await(xrm.WebApi.retrieveRecord(entityLogicalName, id, options));
             }, [entityLogicalName, id, options] as [string, string, string | undefined]);
         }
         catch (e) {
@@ -66,7 +66,7 @@ export class WebApi extends XrmModule {
             return await this._page.evaluate(([entityLogicalName, options, maxPageSize]) => {
                 const xrm = window.oss_FindXrm();
 
-                return xrm.WebApi.retrieveMultipleRecords(entityLogicalName, options, maxPageSize);
+                return window.oss_Await(xrm.WebApi.retrieveMultipleRecords(entityLogicalName, options, maxPageSize));
             }, [entityLogicalName, options, maxPageSize] as [string, string | undefined, number | undefined]);
         }
         catch (e) {
@@ -89,11 +89,38 @@ export class WebApi extends XrmModule {
             return await this._page.evaluate(([entityLogicalName, id, data]) => {
                 const xrm = window.oss_FindXrm();
 
-                return xrm.WebApi.updateRecord(entityLogicalName, id, data);
+                return window.oss_Await(xrm.WebApi.updateRecord(entityLogicalName, id, data));
             }, [entityLogicalName, id, data] as [string, string, any]);
         }
         catch (e) {
             throw new RethrownError(`Error when updating '${entityLogicalName}' record ${id}`, e);
+        }
+    };
+
+    /**
+     * Links two records of a many-to-many relationship
+     *
+     * @param relationship Name of the relationship, e.g. "accountleads_association"
+     */
+    associate = async (record: { entityType: string; id: string }, related: { entityType: string; id: string }, relationship: string): Promise<void> => {
+        try {
+            const [from, to] = await Promise.all([record, related].map(r => this.xrmUiTest.Metadata.resolveEntity(r.entityType)));
+
+            await this._page.evaluate(async ([from, relationship, to]) => {
+                const url = `${window.oss_FindXrm().Utility.getGlobalContext().getClientUrl()}/api/data/v9.2/`;
+                const response = await fetch(`${url}${from}/${relationship}/$ref`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "OData-MaxVersion": "4.0", "OData-Version": "4.0" },
+                    body: JSON.stringify({ "@odata.id": `${url}${to}` })
+                });
+
+                if (!response.ok) {
+                    throw new Error(((await response.json().catch(() => undefined)) as any)?.error?.message ?? `Status ${response.status}`);
+                }
+            }, [`${from.entitySetName!}(${record.id})`, encodeURIComponent(relationship), `${to.entitySetName!}(${related.id})`]);
+        }
+        catch (e) {
+            throw new RethrownError(`Error when linking ${record.entityType} and ${related.entityType} through '${relationship}'`, e);
         }
     };
 
@@ -111,7 +138,7 @@ export class WebApi extends XrmModule {
             return await this._page.evaluate(([entityLogicalName, id]) => {
                 const xrm = window.oss_FindXrm();
 
-                return xrm.WebApi.deleteRecord(entityLogicalName, id);
+                return window.oss_Await(xrm.WebApi.deleteRecord(entityLogicalName, id));
             }, [entityLogicalName, id] as [string, string]);
         }
         catch (e) {

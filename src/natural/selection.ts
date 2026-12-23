@@ -1,5 +1,6 @@
 import type { Metadata } from "../xrm/Metadata";
 import { defaultRegistry } from "./defaults";
+import { parseRelated } from "./testData";
 import type { StepRegistry } from "./registry";
 import type { Feature, Scenario } from "./scenario";
 
@@ -7,7 +8,11 @@ import type { Feature, Scenario } from "./scenario";
  * Collects the tables which the steps of a scenario name, as they are written
  */
 export const tableNamesOf = (scenario: Scenario, feature: Feature, registry: StepRegistry = defaultRegistry): Array<string> => [...new Set(
-    [...feature.background, ...scenario.steps, ...scenario.cleanup, ...feature.cleanup].flatMap(step => registry.match(step.text, feature.meta.language)?.args.entity?.text ?? [])
+    [...feature.background, ...scenario.steps, ...scenario.cleanup, ...feature.cleanup].flatMap(step => {
+        const match = registry.match(step.text, feature.meta.language);
+
+        return [...(match?.args.entity ? [match.args.entity.text] : []), ...(match?.step.id === "data.prepare" ? parseRelated(match.args.related.text).map(r => r.table) : [])];
+    })
 )];
 
 /**

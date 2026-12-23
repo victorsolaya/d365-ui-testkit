@@ -54,6 +54,26 @@ describe("Test data, accessibility, load time and pictures", () => {
         expect(await count("Builder")).toBe(1);
     });
 
+    test("prepares a record with related records", async () => {
+        const kept = await run(`
+- Prepare an account with 2 contacts and an opportunity as customer:
+  - telephone1: 555
+- Open the record {{customer}}
+- "Account Name" is "{{random}} account"
+- "Main Phone" is "555"
+- The subgrid Contacts has 2 records
+- Open the contact "{{aleatorio}} contact 2"
+- "Company Name" is "{{random}} account"
+- Delete all test data
+- Open the list of contacts
+- The list does not contain "{{random}} contact 1"
+`);
+
+        expect(kept.error).toBeUndefined();
+        expect((await run("- Prepare an account with contacts")).error?.message).toContain("needs a number");
+        expect((await run("- Prepare an opportunity with 2 contacts")).error?.message).toContain("contact has no lookup to opportunity");
+    });
+
     test("explains what is wrong with a relationship", async () => {
         const wrong = await run(`
 - Create a contact via API as person:

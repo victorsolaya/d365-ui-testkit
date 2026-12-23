@@ -327,6 +327,22 @@ export class Metadata extends XrmModule {
     };
 
     /**
+     * Gets the lookup columns of a table which can refer to another table
+     *
+     * @returns Logical names of the columns
+     */
+    getLookupsTo = async (entityName: string, targetEntityName: string): Promise<Array<string>> => {
+        try {
+            const { value } = await this.fetchJson(`EntityDefinitions(LogicalName='${entityName}')/ManyToOneRelationships?$select=ReferencingAttribute,ReferencedEntity&$filter=ReferencedEntity eq '${targetEntityName}'`) as { value: Array<any> };
+
+            return [...new Set(value.map(r => r.ReferencingAttribute as string))].sort();
+        }
+        catch (e) {
+            throw new RethrownError(`Error when reading the lookups of ${entityName} to ${targetEntityName}`, e);
+        }
+    };
+
+    /**
      * Finds a custom page by its logical name or display name
      *
      * @returns Its logical name

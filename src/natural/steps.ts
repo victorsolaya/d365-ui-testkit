@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import * as path from "node:path";
 import { sleep } from "../domain/SharedLogic";
 import { foldLabel, foldText, isGuid, normalizeGuid, suggest } from "../utils/Text";
+import type { EntityInfo } from "../xrm/Metadata";
 import type { FormAttributeInfo, FormDescription } from "../xrm/Form";
 import type { TimelineEntryType } from "../xrm/Timeline";
 import { controlLocator, customControlOf } from "./controls";
@@ -9,9 +10,10 @@ import { compareWithBaseline, findAccessibilityViolations } from "./quality";
 import { translateSteps } from "./languages";
 import { CountWords, countSentences, filterSentences, stateSentences, StateWords, waitPatterns, webSentences, withConstants } from "./patterns";
 import { FieldReference, parseCount, resolveField, resolveSection, resolveSubgrid, resolveTab } from "./resolver";
+import { findParentLookup, parseRelated } from "./testData";
 import { StepArg, StepAssertionError, StepContext, StepDefinition } from "./types";
 import { clickOnPage, expectText, expectValue, openWebsite, setOnPage, signInToWebsite, waitForCustomPage, WebTarget } from "./webPages";
-import { argFromText, coerceValue, displayValue, isEmptyValue, parseDate, parseNumber, valueMatches } from "./values";
+import { argFromText, coerceValue, displayValue, isEmptyValue, lookupVariable, parseDate, parseNumber, valueMatches, variableToText } from "./values";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Vocabulary. Longer alternatives have to come first where a shorter one is their prefix, e.g. "fill in" before "fill".
@@ -65,6 +67,37 @@ const asReference = (value: unknown): RecordReference | undefined => {
     const candidate: unknown = Array.isArray(value) ? value[0] : value;
 
     return candidate && typeof candidate === "object" && "id" in candidate && "entityType" in candidate ? candidate as RecordReference : undefined;
+};
+
+/** Reads the rows below a step as data for the Web API */
+const dataOfRows = async (context: StepContext, entityName: string): Promise<Record<string, unknown>> => {
+    const data: Record<string, unknown> = {};
+
+    for (const [column, raw] of tableRows(context, "create via API")) {
+        const record = asReference(argFromText(raw, context.variables).variable);
+
+        if (record && !column.includes("@")) {
+            Object.assign(data, await context.xrm.Metadata.getLookupBinding(entityName, column, record));
+        }
+        else {
+            data[column] = apiValue(raw, context.variables);
+        }
+    }
+
+    return data;
+};
+
+/** Creates a record which "Delete all test data" removes again */
+const createTestRecord = async (context: StepContext, { logicalName, primaryNameAttribute }: EntityInfo, data: Record<string, unknown>): Promise<RecordReference> => {
+    const { id } = await context.xrm.WebApi.createRecord(logicalName, data);
+
+    context.created.push({ id, entityType: logicalName });
+
+    const name = data[primaryNameAttribute === "fullname" && !data.fullname ? "lastname" : primaryNameAttribute ?? ""];
+
+    context.log(`Created ${logicalName} ${normalizeGuid(id)}`);
+
+    return { id: normalizeGuid(id), entityType: logicalName, name: typeof name === "string" ? name : undefined };
 };
 
 /**
@@ -587,31 +620,54 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
         rawArgs: ["name"],
         run: async (context, { entity, name }) => {
             const info = await context.xrm.Metadata.resolveEntity(entity.text);
-            const data: Record<string, unknown> = {};
-
-            for (const [column, raw] of tableRows(context, "create via API")) {
-                const record = asReference(argFromText(raw, context.variables).variable);
-
-                if (record && !column.includes("@")) {
-                    Object.assign(data, await context.xrm.Metadata.getLookupBinding(info.logicalName, column, record));
-                }
-                else {
-                    data[column] = apiValue(raw, context.variables);
-                }
-            }
-
-            const result = await context.xrm.WebApi.createRecord(info.logicalName, data);
-
-            context.created.push({ id: result.id, entityType: info.logicalName });
-
-            const primaryName = info.primaryNameAttribute ? data[info.primaryNameAttribute] : undefined;
-            const reference: RecordReference = { id: normalizeGuid(result.id), entityType: info.logicalName, name: typeof primaryName === "string" ? primaryName : undefined };
+            const reference = await createTestRecord(context, info, await dataOfRows(context, info.logicalName));
 
             if (name) {
                 context.variables.set(name.text, reference);
             }
+        }
+    },
+    {
+        id: "data.prepare",
+        category: "data",
+        description: {
+            en: "Creates a record with related records via Web API. They are named after {{random}}, their table and a number: \"{{random}} account\", \"{{random}} contact 1\". Columns of the first record can be given below the step.",
+            es: "Crea por Web API un registro con registros relacionados. Se llaman como {{aleatorio}}, su tabla y un número: \"{{aleatorio}} account\", \"{{aleatorio}} contact 1\". Debajo del paso se pueden indicar columnas del primer registro."
+        },
+        patterns: {
+            en: ["(prepare|prepares|set up|sets up) ~{entity+} with {related+} as {name}", "(prepare|prepares|set up|sets up) ~{entity+} with {related+}"],
+            es: ["(preparar|prepara|preparo) ~{entity+} con {related+} como {name}", "(preparar|prepara|preparo) ~{entity+} con {related+}"]
+        },
+        examples: { en: ["Prepare an account with 3 contacts and an opportunity as customer"], es: ["Preparar una cuenta con 3 contactos y una oportunidad como cliente"] },
+        rawArgs: ["name"],
+        run: async (context, { entity, related, name }) => {
+            const { Metadata: metadata } = context.xrm;
+            const info = await metadata.resolveEntity(entity.text);
+            // Everything is looked up first, so that a typo leaves no records behind
+            const children = await Promise.all(parseRelated(related.text).map(async ({ table, count }) => {
+                const child = await metadata.resolveEntity(table);
 
-            context.log(`Created ${info.logicalName} ${reference.id}`);
+                return { child, count, lookup: await findParentLookup(metadata, child.logicalName, info.logicalName) };
+            }));
+            const prefix = variableToText(lookupVariable("random", context.variables));
+            const named = ({ logicalName, primaryNameAttribute }: EntityInfo, suffix = "") => primaryNameAttribute
+                // The full name of persons is calculated
+                ? { [primaryNameAttribute === "fullname" ? "lastname" : primaryNameAttribute]: `${prefix} ${logicalName}${suffix}` }
+                : {};
+
+            const parent = await createTestRecord(context, info, { ...named(info), ...(context.table?.rows.length ? await dataOfRows(context, info.logicalName) : {}) });
+
+            if (name) {
+                context.variables.set(name.text, parent);
+            }
+
+            for (const { child, count, lookup } of children) {
+                const binding = await metadata.getLookupBinding(child.logicalName, lookup, parent);
+
+                for (let i = 1; i <= count; i++) {
+                    await createTestRecord(context, child, { ...named(child, ` ${i}`), ...binding });
+                }
+            }
         }
     },
     {

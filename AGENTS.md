@@ -18,7 +18,7 @@ This file is for coding agents (Claude Code, Copilot, Cursor, ...) working in th
 | `src/playwright` | Fixtures for Playwright Test and `defineScenarios` |
 | `src/testing`, `fake-uci` | A simulated Dynamics 365 (UCI) which the tests, `d365-test demo` and `--fake` run against |
 | `examples` | Scenario files in English and Spanish, and a Playwright Test project |
-| `vscode` | The VS Code extension, plain JavaScript which calls the command line |
+| `vscode` | The VS Code extension, plain JavaScript which calls the command line. `node vscode/test.js` tests it in a VS Code window of its own (after `npm run build`) |
 | `skills` | Agent skill which `d365-test init` copies into projects |
 | `tutorials` | Documentation, `16_StepCatalog.md` is generated |
 

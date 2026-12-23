@@ -572,6 +572,11 @@ export const pt: LanguagePack = {
         ],
         examples: ["Nome da Conta é \"Contoso\"", "Verificar que Tipo de Relação é \"Cliente\"", "Limite de Crédito deve ser 50000", "Contacto Principal não é \"John Smith\""]
     },
+    "data.prepare": {
+        description: "Cria pela API Web um registo com registos relacionados. O nome é composto por {{random}}, a tabela e um número: \"{{random}} account\", \"{{random}} contact 1\". As colunas do primeiro registo podem ser indicadas por baixo do passo.",
+        patterns: ["(preparar|prepara|prepare|preparo) ~{entity+} com {related+} como {name}", "(preparar|prepara|prepare|preparo) ~{entity+} com {related+}"],
+        examples: ["Preparar uma conta com 3 contactos e uma oportunidade como cliente"]
+    },
     "data.link": {
         description: "Associa pela Web API dois registos memorizados de uma relação de muitos para muitos, com o nome da relação.",
         patterns: ["(associar|associa|associe|associo|ligar|liga|ligue|ligo|vincular|vincula|vincule|vinculo) {record!} (com|e|a) {related!} (através de|através da|via|por|pela)[ ~(relação|relacionamento)] {relationship}"],

@@ -766,6 +766,11 @@ export const de: LanguagePack = {
         })(),
         examples: ["Firmenname ist \"Contoso\"", "Prüfe, dass Beziehungstyp \"Kunde\" ist", "Kreditlimit sollte 50000 sein", "Primärer Kontakt ist nicht \"John Smith\""]
     },
+    "data.prepare": {
+        description: "Legt über die Web-API einen Datensatz mit zugehörigen Datensätzen an. Sie heißen nach {{random}}, ihrer Tabelle und einer Nummer: \"{{random}} account\", \"{{random}} contact 1\". Spalten des ersten Datensatzes können unter dem Schritt stehen.",
+        patterns: ["(bereite|bereiten) ~{entity+} mit {related+} als {name} vor", "(bereite|bereiten) ~{entity+} mit {related+} vor", "~{entity+} mit {related+} als {name} vorbereiten", "~{entity+} mit {related+} vorbereiten"],
+        examples: ["Bereite eine Firma mit 3 Kontakten und einer Verkaufschance als Kunde vor"]
+    },
     "data.link": {
         description: "Verknüpft zwei gemerkte Datensätze einer n:n-Beziehung über die Web API, mit dem Namen der Beziehung.",
         patterns: ["(verknüpfe|verknüpfen|verbinde|verbinden) {record!} (mit|und) {related!} über[ ~beziehung] {relationship}", "{record!} (mit|und) {related!} über[ ~beziehung] {relationship} (verknüpfen|verbinden)"],

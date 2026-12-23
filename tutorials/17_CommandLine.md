@@ -32,6 +32,7 @@ Use it as `npx d365-test <command> [options]`. `d365-test --version` prints the 
 ```bash
 npx d365-test run
 npx d365-test run scenarios/accounts.d365.md
+npx d365-test run scenarios/accounts.d365.md:12
 npx d365-test run scenarios --tags smoke --headed --slow-mo 300
 npx d365-test run --name "credit hold"
 npx d365-test run --exclude-tags slow
@@ -44,6 +45,8 @@ What happens:
 3. For every file, the app named in its front matter (`app:`) is opened. If a file has none, the `app` of the configuration is used.
 4. Scenarios run one after the other. Every step is printed. A failed step stops its scenario, the cleanup runs, a screenshot is saved.
 5. The summary and the JUnit file are written.
+
+A number behind a file runs the scenario at this line.
 
 Selecting scenarios:
 
@@ -234,7 +237,7 @@ Options of single commands:
 | Option | Command | Meaning |
 | --- | --- | --- |
 | `--search <text>` | `steps` | Only show sentences which contain the text |
-| `--json` | `steps`, `describe`, `check` | Print data instead of text |
+| `--json` | `steps`, `describe`, `check`, `run` | Print data instead of text. `run` prints one JSON object per line: `scenarioStart`, `step` and `scenarioEnd`. |
 | `--markdown` | `steps` | Print the catalog as Markdown |
 | `--record <name>` | `describe` | Open the record with this name instead of a new form |
 | `--table <name>` | `describe`, `generate` | The table, instead of the argument |

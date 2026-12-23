@@ -35,15 +35,16 @@ The beta is feature complete. What is missing for dropping the "beta":
 - [x] **Recorder**: `npx d365-test record` opens a browser, you click through the app and the scenario file is written while you do. Based on `Xrm` events instead of raw clicks, so that the result is readable sentences and not selectors.
 - [x] **Scenario from requirements**: `generate` from a user story or an Azure DevOps work item, including acceptance criteria as scenarios. `generate --from-form` proposes a test suite for a form from its business rules and required fields.
 - [x] **Self-repair proposals**: when a run fails because a label or an option was renamed, propose the corrected scenario as a diff (opt in, never applied silently, the run still fails).
-- [x] **VS Code extension** (folder `vscode`): syntax highlighting, completion of sentences, field names and options, "run scenario" lenses.
-- [ ] Results of a run inline in the editor, publishing the extension to the marketplace.
+- [x] **VS Code extension** (folder `vscode`): syntax highlighting, completion of sentences, field names and options.
+- [x] Results of a run inline in the editor and in the test view.
+- [ ] Publishing the extension to the marketplace.
 - [x] **Interactive mode**: `npx d365-test repl` for trying sentences against an open browser from the terminal.
 - [x] Watch mode: rerun a scenario whenever its file is saved.
 
 ## Later: 3.0, the platform around the tests
 
 - [x] **HTML report** with screenshots per step and a Playwright trace, which contains the film of the scenario, for sharing with people who do not open a pipeline.
-- [ ] Declarative fixtures ("an account with three contacts and an open opportunity") as one sentence.
+- [x] Declarative fixtures ("an account with three contacts and an opportunity") as one sentence.
 - [x] **Test data**: related records which are created through the Web API and removed afterwards, including many-to-many relationships (these are not yet verified against a real environment).
 - [x] **Parallel runs**, each worker with its own browser.
 - [ ] Different test users and isolated test data per worker.

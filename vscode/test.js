@@ -49,8 +49,21 @@ const test = async () => {
     assert.deepStrictEqual(results, [["Works", "passed"], ["Fails", "failed", 7]]);
     assert.match(output.join(""), /Works\r\n {2}✓ Open the list of accounts\r\n[^]*✗ The list has 99 records/);
 
+    // Lines moved in the editor, and the file is not even saved: the scenario which was clicked has to run
+    const edit = new vscode.WorkspaceEdit();
+
+    results.length = 0;
+    edit.insert(file.uri, new vscode.Position(2, 0), "## New\n- Open the list of accounts\n\n");
+    await vscode.workspace.applyEdit(edit);
+    await profile.runHandler(new vscode.TestRunRequest([scenarios[1]]), new vscode.CancellationTokenSource().token);
+    assert.deepStrictEqual(results, [["Fails", "failed", 10]]);
+
+    results.length = 0;
+    await profile.runHandler(new vscode.TestRunRequest(undefined, [scenarios[1]]), new vscode.CancellationTokenSource().token);
+    assert.deepStrictEqual(results, [["New", "passed"], ["Works", "passed"]]);
+
     fs.appendFileSync(file.uri.fsPath, "\n## Wrong\n- Frobnicate it\n");
-    await until(() => vscode.languages.getDiagnostics(file.uri).length === 1 && file.children.size === 3, "the changed file is checked");
+    await until(() => vscode.languages.getDiagnostics(file.uri).length === 1 && file.children.size === 4, "the changed file is checked");
 };
 
 // "code" ends with 0 whatever happens in the window, so the result is written to a file

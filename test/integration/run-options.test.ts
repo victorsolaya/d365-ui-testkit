@@ -38,6 +38,7 @@ test("runs the scenario at a line and reports to other programs", async () => {
         expect(events[3]).toMatchObject({ line: 6, status: "failed", failedLine: 8 });
         expect(events[3].error).toContain("0 record");
         expect((await run("scenarios/c.d365.md:1")).err).toContain("There is no scenario at scenarios/c.d365.md:1");
+        expect((await run("scenarios/c.d365.md:7", "--watch")).code).toBe(2);
     }
     finally {
         await rm("scenarios/c.d365.md");

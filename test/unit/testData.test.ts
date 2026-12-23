@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { parseFeature } from "../../src/natural";
-import { tableNamesOf } from "../../src/natural/selection";
+import { defaultRegistry, parseFeature } from "../../src/natural";
+import { selectByTables, tableNamesOf } from "../../src/natural/selection";
 import { findParentLookup, parseRelated } from "../../src/natural/testData";
 
 describe("Related test data", () => {
@@ -28,5 +28,17 @@ describe("Related test data", () => {
         const feature = parseFeature("# F\n\n## S\n- Prepare an account with 3 contacts and an opportunity\n");
 
         expect(tableNamesOf(feature.scenarios[0], feature)).toEqual(["account", "contacts", "opportunity"]);
+    });
+
+    test("a number which is not known yet selects the scenario instead of failing", async () => {
+        const feature = parseFeature("# F\n\n## S\n- Prepare an account with {{n}} contacts\n");
+        const resolveEntity = (name: string) => name === "account" ? Promise.resolve({ logicalName: "account" }) : Promise.reject(new Error("unknown"));
+
+        expect((await selectByTables([feature], ["incident"], { resolveEntity })).size).toBe(1);
+    });
+
+    test("other wordings are not taken for setting a field", () => {
+        expect(defaultRegistry.match("Set up an account with 2 contacts")?.step.id).toBe("data.prepare");
+        expect(defaultRegistry.match("Set up an account with 2 contacts as customer")?.args.name?.text).toBe("customer");
     });
 });

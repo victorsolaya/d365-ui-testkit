@@ -5,8 +5,9 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+  # "released" would leave out pre-releases
   release:
-    types: [released]
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -60,6 +61,7 @@ jobs:
       - run: npm ci
       - name: Use the release tag as package version
         run: npm version --no-git-tag-version --allow-same-version "${GITHUB_REF_NAME#v}"
-      - run: npm publish --provenance --access public
+      # A beta must not be what "npm install d365-ui-testkit" gets
+      - run: npm publish --provenance --access public --tag "$([[ "$GITHUB_REF_NAME" == *-* ]] && echo beta || echo latest)"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

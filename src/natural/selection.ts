@@ -4,6 +4,16 @@ import { parseRelated } from "./testData";
 import type { StepRegistry } from "./registry";
 import type { Feature, Scenario } from "./scenario";
 
+const relatedTablesOf = (text: string): Array<string> => {
+    try {
+        return parseRelated(text).map(r => r.table);
+    }
+    catch {
+        // Variables have no value yet. As a name which is not known, it makes the scenario run.
+        return [text];
+    }
+};
+
 /**
  * Collects the tables which the steps of a scenario name, as they are written
  */
@@ -11,7 +21,7 @@ export const tableNamesOf = (scenario: Scenario, feature: Feature, registry: Ste
     [...feature.background, ...scenario.steps, ...scenario.cleanup, ...feature.cleanup].flatMap(step => {
         const match = registry.match(step.text, feature.meta.language);
 
-        return [...(match?.args.entity ? [match.args.entity.text] : []), ...(match?.step.id === "data.prepare" ? parseRelated(match.args.related.text).map(r => r.table) : [])];
+        return [...(match?.args.entity ? [match.args.entity.text] : []), ...(match?.step.id === "data.prepare" ? relatedTablesOf(match.args.related.text) : [])];
     })
 )];
 

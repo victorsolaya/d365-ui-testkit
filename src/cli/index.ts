@@ -257,6 +257,10 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
     const say = flags.json ? () => undefined : io.out;
     const wanted = paths.map(p => /^(.+\.md):(\d+)$/i.exec(p));
 
+    if (flags.watch && wanted.some(Boolean)) {
+        throw new UsageError("--watch runs whole files, as lines change while writing. Leave out the line, or use --name.");
+    }
+
     paths = paths.map((p, i) => wanted[i]?.[1] ?? p);
 
     const features = await loadFeatures(paths.length ? paths : config.scenarios);

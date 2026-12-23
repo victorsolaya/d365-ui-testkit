@@ -29,8 +29,10 @@ const lineRange = line => new vscode.Range(Math.max(line - 1, 0), 0, Math.max(li
 
 /**
  * Shows the scenarios in the test view and next to their headings, runs them and shows the errors at the steps which failed
+ *
+ * @param check Reads a file again and updates its scenarios
  */
-const createTests = () => {
+const createTests = check => {
     const controller = vscode.tests.createTestController("d365", "D365 scenarios");
 
     /** @param scenarios What "check --json" found in the file. The rows of an outline share a line and are one item. */
@@ -43,8 +45,15 @@ const createTests = () => {
         const lines = readFileSync(uri.fsPath, "utf8").split(/\r?\n/);
         const file = controller.items.get(uri.toString()) ?? controller.createTestItem(uri.toString(), path.basename(uri.fsPath), uri);
 
+        const seen = new Map();
+
         file.children.replace([...new Set(scenarios.map(s => s.line))].map(line => {
-            const item = controller.createTestItem(`${uri}:${line}`, (lines[line - 1] ?? "").replace(/^#+\s*/, "").replace(/\s@[\w-]+/g, "").trim() || `Line ${line}`, uri);
+            const label = (lines[line - 1] ?? "").replace(/^#+\s*/, "").replace(/\s@[\w-]+/g, "").trim() || `Line ${line}`;
+
+            seen.set(label, (seen.get(label) ?? 0) + 1);
+
+            // Lines change while editing, and results must not move to another scenario
+            const item = controller.createTestItem(`${label}#${seen.get(label)}`, label, uri);
 
             item.range = lineRange(line);
             return item;
@@ -54,9 +63,10 @@ const createTests = () => {
 
     const runFolder = (folder, items, run, token) => new Promise((resolve, reject) => {
         // Items of files stand for all of their scenarios
-        const wanted = new Map(items.flatMap(item => item.children.size ? [...item.children].map(([, child]) => child) : [item]).map(item => [item.id, item]));
+        const keyOf = (uri, line) => `${uri}:${line}`;
+        const wanted = new Map(items.flatMap(item => item.children.size ? [...item.children].map(([, child]) => child) : [item]).map(item => [keyOf(item.uri, item.range.start.line + 1), item]));
         const paths = items.map(item => `${path.relative(folder, item.uri.fsPath)}${item.range ? `:${item.range.start.line + 1}` : ""}`);
-        const itemOf = ({ file, line }) => wanted.get(`${vscode.Uri.file(path.resolve(folder, file))}:${line}`);
+        const itemOf = ({ file, line }) => wanted.get(keyOf(vscode.Uri.file(path.resolve(folder, file)), line));
         const print = text => run.appendOutput(`${text.replace(/\r?\n/g, "\r\n")}\r\n`);
         const finished = new Set();
         const failures = new Map();
@@ -122,10 +132,27 @@ const createTests = () => {
 
     const profile = controller.createRunProfile("Run", vscode.TestRunProfileKind.Run, async (request, token) => {
         const run = controller.createTestRun(request);
-        const items = request.include ?? [...controller.items].map(([, item]) => item);
+        const excluded = request.exclude ?? [];
+        let items = request.include ?? [...controller.items].map(([, item]) => item);
 
         try {
-            await vscode.workspace.saveAll(false);
+            const files = [...new Set(items.map(item => item.uri.fsPath))].map(file => vscode.Uri.file(file));
+
+            await Promise.all(vscode.workspace.textDocuments.filter(d => d.isDirty && files.some(f => f.fsPath === d.uri.fsPath)).map(d => d.save()));
+            // Scenarios are run by their line, which may just have changed
+            await Promise.all(files.map(check));
+
+            items = items.flatMap(item => {
+                const file = controller.items.get(item.uri.toString());
+                const current = item.parent ? file?.children.get(item.id) : file;
+
+                if (!current) {
+                    run.errored(item, new vscode.TestMessage("The scenario is not in the file any more"));
+                    return [];
+                }
+
+                return !item.parent && excluded.some(e => e.parent?.id === item.id) ? [...current.children].map(([, child]) => child) : [current];
+            }).filter(item => !excluded.some(e => e.id === item.id && e.uri.toString() === item.uri.toString()));
 
             for (const folder of new Set(items.map(item => folderOf(item.uri)))) {
                 await runFolder(folder, items.filter(item => folderOf(item.uri) === folder), run, token);
@@ -160,7 +187,7 @@ exports.activate = context => {
         return steps.get(folder);
     };
 
-    const { controller, profile, update } = createTests();
+    const { controller, profile, update } = createTests(uri => check(folderOf(uri), uri.fsPath));
 
     /** Checks a file or all files of a folder */
     const check = async (folder, target) => {

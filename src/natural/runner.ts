@@ -29,6 +29,8 @@ export interface ScenarioResult {
     name: string;
     feature: string;
     file?: string;
+    /** Line of its heading */
+    line?: number;
     tags: Array<string>;
     status: RunStatus;
     durationMs: number;
@@ -447,6 +449,7 @@ export class NaturalRunner {
             name: scenario.name,
             feature: owner.name,
             file: owner.file,
+            line: scenario.line,
             tags: [...new Set([...owner.tags, ...scenario.tags])],
             status: failed ? "failed" : "passed",
             durationMs: Date.now() - start,
@@ -488,7 +491,7 @@ export class NaturalRunner {
             }
 
             if (tags.includes("@skip") || (hasOnly && !scenario.tags.includes("@only"))) {
-                const skipped: ScenarioResult = { name: scenario.name, feature: feature.name, file: feature.file, tags, status: "skipped", durationMs: 0, steps: [] };
+                const skipped: ScenarioResult = { name: scenario.name, feature: feature.name, file: feature.file, line: scenario.line, tags, status: "skipped", durationMs: 0, steps: [] };
 
                 scenarios.push(skipped);
                 this._options.listener?.onScenarioEnd?.(skipped);

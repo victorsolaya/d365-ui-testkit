@@ -664,6 +664,16 @@ Creates a record directly via Web API, which is much faster than the UI. Ideal f
 
 Needs a table or a nested list below it.
 
+### data.prepare
+
+Creates a record with related records via Web API. They are named after {{random}}, their table and a number: "{{random}} account", "{{random}} contact 1". Columns of the first record can be given below the step.
+
+*Crea por Web API un registro con registros relacionados. Se llaman como {{aleatorio}}, su tabla y un número: "{{aleatorio}} account", "{{aleatorio}} contact 1". Debajo del paso se pueden indicar columnas del primer registro.*
+
+| English | Español |
+| --- | --- |
+| `Prepare an account with 3 contacts and an opportunity as customer` | `Preparar una cuenta con 3 contactos y una oportunidad como cliente` |
+
 ### data.link
 
 Links two remembered records of a many-to-many relationship via Web API, by the name of the relationship.

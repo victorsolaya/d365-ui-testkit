@@ -177,3 +177,22 @@ export const writeJUnit = async (features: Array<FeatureResult>, file: string): 
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, toJUnit(features), "utf8");
 };
+
+/**
+ * Writes one JSON object per line while scenarios run, for editors and other programs
+ */
+export const jsonReporter = ({ write = line => console.log(line) }: { write?: (line: string) => void } = {}): RunListener => {
+    let current: { file?: string; line?: number; name: string } | undefined;
+    const send = (event: string, data: object) => write(JSON.stringify({ event, ...data }));
+    const withMessage = <T extends { error?: Error }>({ error, ...rest }: T) => ({ ...rest, ...(error ? { error: error.message } : {}) });
+
+    return {
+        onScenarioStart: ({ name, line }, { file }) => {
+            current = { file, line, name };
+            send("scenarioStart", current);
+        },
+        onStepEnd: step => send("step", { scenario: current, step: withMessage(step) }),
+        // The steps were sent before
+        onScenarioEnd: ({ failedStep, ...result }) => send("scenarioEnd", { ...withMessage(result), steps: undefined, failedLine: failedStep?.line })
+    };
+};

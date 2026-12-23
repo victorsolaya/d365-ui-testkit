@@ -11,7 +11,7 @@ let folder: string;
 const run = async (...argv: Array<string>) => {
     const out: Array<string> = [];
     const err: Array<string> = [];
-    const code = await main(["run", "scenarios", "--fake", "--no-junit", ...argv], { out: text => out.push(text), err: text => err.push(text) });
+    const code = await main(["run", ...(argv[0]?.startsWith("scenarios") ? [] : ["scenarios"]), "--fake", "--no-junit", ...argv], { out: text => out.push(text), err: text => err.push(text) });
 
     return { code, out: out.join("\n"), err: err.join("\n") };
 };
@@ -22,6 +22,27 @@ beforeAll(async () => {
     await mkdir("scenarios");
     await writeFile("scenarios/a.d365.md", "# Accounts\n\n## New account @SALES-12\n- Create a new account\n- Set \"Account Name\" to \"<b>A</b>\"\n");
     await writeFile("scenarios/b.d365.md", "# Contacts\n\n## New contact\n- Create a new contact\n- \"Last Name\" is \"Nobody\"\n");
+});
+
+test("runs the scenario at a line and reports to other programs", async () => {
+    await writeFile("scenarios/c.d365.md", "# Lists\n\n## First\n- Open the list of accounts\n\n## Second\n- Open the list of contacts\n- The list is empty\n");
+
+    try {
+        const { code, out } = await run("scenarios/c.d365.md:7", "--json", "--assert-timeout", "300");
+        const events = out.split("\n").map(line => JSON.parse(line) as { event: string; name?: string; line?: number; failedLine?: number; status?: string; error?: string; step?: { line: number; status: string } });
+
+        expect(code).toBe(1);
+        expect(events.map(e => e.event)).toEqual(["scenarioStart", "step", "step", "scenarioEnd"]);
+        expect(events[0]).toMatchObject({ name: "Second", line: 6 });
+        expect(events[2].step).toMatchObject({ line: 8, status: "failed" });
+        expect(events[3]).toMatchObject({ line: 6, status: "failed", failedLine: 8 });
+        expect(events[3].error).toContain("0 record");
+        expect((await run("scenarios/c.d365.md:1")).err).toContain("There is no scenario at scenarios/c.d365.md:1");
+        expect((await run("scenarios/c.d365.md:7", "--watch")).code).toBe(2);
+    }
+    finally {
+        await rm("scenarios/c.d365.md");
+    }
 });
 
 afterAll(async () => {

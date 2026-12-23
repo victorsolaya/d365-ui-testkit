@@ -1155,8 +1155,13 @@
             }
             const relationships = /EntityDefinitions\(LogicalName='(\w+)'\)\/ManyToOneRelationships$/.exec(decodeURIComponent(url.pathname));
             if (relationships) {
-                const attribute = /ReferencingAttribute eq '(\w+)'/.exec(url.searchParams.get("$filter"))[1];
-                return json({ value: (metadata[relationships[1]].attributes[attribute]?.targets || []).map(target => ({ ReferencingAttribute: attribute, ReferencedEntity: target, ReferencingEntityNavigationPropertyName: `${attribute}_${target}` })) });
+                const [, by, wanted] = /(ReferencingAttribute|ReferencedEntity) eq '(\w+)'/.exec(url.searchParams.get("$filter"));
+                const { attributes } = metadata[relationships[1]];
+                if (by === "ReferencedEntity") {
+                    return json({ value: Object.keys(attributes).filter(name => attributes[name].targets?.includes(wanted)).map(name => ({ ReferencingAttribute: name, ReferencedEntity: wanted })) });
+                }
+                const attribute = wanted;
+                return json({ value: (attributes[attribute]?.targets || []).map(target => ({ ReferencingAttribute: attribute, ReferencedEntity: target, ReferencingEntityNavigationPropertyName: `${attribute}_${target}` })) });
             }
             const link = /\/(\w+)s\(([^)]+)\)\/(\w+)\/\$ref$/.exec(decodeURIComponent(url.pathname));
             if (link && init?.method === "POST") {

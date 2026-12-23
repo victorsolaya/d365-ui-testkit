@@ -159,6 +159,20 @@ In these rows, `true` and `false` are written as booleans, plain numbers as numb
 - Delete all test data
 ```
 
+Often the values don't matter, only that the records are there. One sentence is enough for that:
+
+```markdown
+## A customer with contacts
+- Prepare an account with 3 contacts and an opportunity as customer
+- Open the record {{customer}}
+- The subgrid Contacts has 3 records
+
+### Cleanup
+- Delete all test data
+```
+
+The records are named after `{{random}}`, the logical name of their table and a number: `{{random}} account`, `{{random}} contact 1`, `{{random}} contact 2`. Columns of the first record can be listed below the step, as above. They are related through the usual lookup, such as the customer. If a table has several lookups and none of them is the usual one, the step fails and lists them instead of guessing.
+
 "Delete all test data" removes everything the scenario created via API, the last record first. Records of a many-to-many relationship are linked with `Link {{account}} with {{lead}} through accountleads_association`.
 
 ## Quoting

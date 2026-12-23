@@ -567,6 +567,11 @@ export const fr: LanguagePack = {
         ],
         examples: ["Nom du compte est \"Contoso\"", "Vérifier que Type de relation est \"Client\"", "Limite de crédit doit être 50000", "Contact principal n'est pas \"John Smith\""]
     },
+    "data.prepare": {
+        description: "Crée par l'API Web un enregistrement avec des enregistrements liés. Leur nom se compose de {{random}}, de leur table et d'un numéro : \"{{random}} account\", \"{{random}} contact 1\". Les colonnes du premier enregistrement peuvent être indiquées sous l'étape.",
+        patterns: ["(préparer|prépare|préparez) ~{entity+} avec {related+} comme {name}", "(préparer|prépare|préparez) ~{entity+} avec {related+}"],
+        examples: ["Préparer un compte avec 3 contacts et une opportunité comme client"]
+    },
     "data.link": {
         description: "Lie par l'API Web deux enregistrements mémorisés d'une relation plusieurs à plusieurs, avec le nom de la relation.",
         patterns: ["(lier|lie|liez|associer|associe|associez|relier|relie|reliez) {record!} (avec|et|à) {related!} (via|par|avec)[ ~relation] {relationship}"],

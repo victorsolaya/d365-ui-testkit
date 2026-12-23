@@ -48,6 +48,11 @@ const STICKY = new Set(["aleatorio", "random", "timestamp", "guid", "uuid"]);
 export const BUILT_IN_VARIABLES = ["today", "tomorrow", "yesterday", "now", "random", "timestamp", "guid", "env.NAME", "hoy", "mañana", "ayer", "ahora", "aleatorio"];
 
 export const lookupVariable = (name: string, variables: Map<string, unknown>): unknown => {
+    // Both names stand for the same value, as steps use it as well
+    if (!variables.has(name) && foldText(name) === "aleatorio") {
+        name = "random";
+    }
+
     if (variables.has(name)) {
         return variables.get(name);
     }

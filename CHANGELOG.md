@@ -23,7 +23,9 @@
 - "Filter the column ... by ..." and "Clear the filter of ..." for text, choices, dates and numbers, and picking records in the advanced lookup.
 - **`d365-test record`** writes the scenario while you use the app, **`d365-test repl`** tries sentences in an open browser, `run --watch` runs a file again whenever it is saved, and `run --propose-fixes` writes a patch if names were renamed.
 - `generate` takes its description from a file (`--file`), from a work item or test case of Azure DevOps (`--work-item`), or proposes tests for a form (`--from-form`).
-- A **VS Code extension** in the folder `vscode`: highlighting, completion, checks on save, "Run scenario".
+- A **VS Code extension** in the folder `vscode`: highlighting, completion, checks on save, and scenarios in the test view with errors shown at the step which failed.
+- "Prepare an account with 3 contacts and an opportunity as customer" creates related records in one sentence.
+- `run scenarios/accounts.d365.md:12` runs the scenario at a line, `run --json` reports to other programs with one JSON object per line. `check --json` lists the scenarios next to the problems.
 - `run --html` writes a report with a screenshot of each step into a single file, `--trace` records Playwright traces, `--workers` runs files in parallel.
 - `run --solution` and `--tables` only run the scenarios which use certain tables.
 - `run --publish` sends results to an Azure DevOps test plan (tags like `@TC123`). The JUnit report names the test of Xray (tags like `@SALES-123`).
@@ -37,6 +39,7 @@
 
 ### Changed
 
+- `{{random}}` and `{{aleatorio}}` are the same value within a scenario.
 - A remembered record in the rows of "Create ... via API" sets the lookup instead of becoming its bare id, which the Web API refused.
 - A refused sign in to a portal fails at once instead of after the timeout.
 - **The password and MFA codes are only typed on sign in pages of Microsoft and on the organization itself.** Other identity providers have to be listed in `trustedLoginHosts`.

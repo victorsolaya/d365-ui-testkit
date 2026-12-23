@@ -4,7 +4,7 @@ import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { defaultRegistry } from "../natural/defaults";
-import { consoleReporter, formatSummary, summarize, writeJUnit } from "../natural/reporters";
+import { consoleReporter, formatSummary, jsonReporter, summarize, writeJUnit } from "../natural/reporters";
 import { FeatureResult, NaturalRunner } from "../natural/runner";
 import { ScenarioRecorder } from "../natural/recorder";
 import { formatFixes, proposeFixes } from "../natural/repair";
@@ -232,8 +232,37 @@ const watchFiles = async (paths: Array<string>, run: (file: string) => Promise<v
     await queue;
 };
 
+/** Finds the scenarios at the lines of "scenarios/accounts.d365.md:12". The rows of an outline share a line, so all of them are part of it. */
+const scenariosAtLines = (features: Array<Feature>, lines: Array<{ file: string; line: number }>) => {
+    const selected = new Map<Feature, Set<Scenario>>();
+
+    for (const { file, line } of lines) {
+        const feature = features.find(f => path.resolve(f.file ?? "") === path.resolve(file))!;
+        const start = Math.max(0, ...feature.scenarios.map(s => s.line).filter(l => l <= line));
+        const found = feature.scenarios.filter(s => s.line === start);
+
+        if (!found.length) {
+            throw new UsageError(`There is no scenario at ${file}:${line}`);
+        }
+
+        selected.set(feature, new Set([...selected.get(feature) ?? [], ...found]));
+    }
+
+    return selected;
+};
+
 const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = !!flags.fake, stop = waitForInterrupt): Promise<number> => {
     const config = configFromFlags(flags);
+    // Programs read one JSON object per line, everything else would be in their way
+    const say = flags.json ? () => undefined : io.out;
+    const wanted = paths.map(p => /^(.+\.md):(\d+)$/i.exec(p));
+
+    if (flags.watch && wanted.some(Boolean)) {
+        throw new UsageError("--watch runs whole files, as lines change while writing. Leave out the line, or use --name.");
+    }
+
+    paths = paths.map((p, i) => wanted[i]?.[1] ?? p);
+
     const features = await loadFeatures(paths.length ? paths : config.scenarios);
     const problems = validateAll(features, config);
 
@@ -268,6 +297,7 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
         }
 
         let selected: Set<Scenario> | undefined;
+        const atLines = scenariosAtLines(features, wanted.flatMap(w => w ? { file: w[1], line: Number(w[2]) } : []));
 
         if (flags.tables || flags.solution) {
             const { resolveEntity, getSolutionTables } = session.xrm.Metadata;
@@ -276,10 +306,10 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
 
             // A script or plug-in can change the behaviour of any form
             if (solution.others.length) {
-                io.out(`The solution has ${solution.others.length} component(s) which belong to no table, e.g. "${solution.others[0]}". They can affect any scenario, so all are run.`);
+                say(`The solution has ${solution.others.length} component(s) which belong to no table, e.g. "${solution.others[0]}". They can affect any scenario, so all are run.`);
             }
             else {
-                io.out(`Scenarios for the tables: ${tables.join(", ") || "none"}`);
+                say(`Scenarios for the tables: ${tables.join(", ") || "none"}`);
                 selected = await selectByTables(features, tables, session.xrm.Metadata);
             }
         }
@@ -287,7 +317,7 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
         const runFeature = async (feature: Feature, { xrm, switchUser, portal } = session) => {
             // Lines of files which run at the same time must not mix
             const lines: Array<string> = [];
-            const write = workers > 1 ? (line: string) => { lines.push(line); } : io.out;
+            const write = workers > 1 ? (line: string) => { lines.push(line); } : say;
             const runner = new NaturalRunner(xrm, {
                 assertTimeout: config.assertTimeout,
                 artifactsDir: config.artifactsDir,
@@ -297,7 +327,7 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
                 trace: flags.trace,
                 switchUser,
                 portal,
-                listener: consoleReporter({ write }),
+                listener: flags.json ? jsonReporter({ write: io.out }) : consoleReporter({ write }),
                 log: message => write(`      ${message}`)
             });
 
@@ -305,10 +335,10 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
                 feature.meta.app = config.app;
             }
 
-            const result = await runner.runFeature(feature, { tags: toList(flags.tags), excludeTags: toList(flags["exclude-tags"]), name: flags.name, select: selected && (scenario => selected.has(scenario) || !features.includes(feature)) });
+            const result = await runner.runFeature(feature, { tags: toList(flags.tags), excludeTags: toList(flags["exclude-tags"]), name: flags.name, select: scenario => (!selected || selected.has(scenario) || !features.includes(feature)) && (!atLines.has(feature) || atLines.get(feature)!.has(scenario)) });
 
             if (lines.length) {
-                io.out(lines.join("\n"));
+                say(lines.join("\n"));
             }
 
             return result;
@@ -323,8 +353,8 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
         }));
 
         if (flags.watch) {
-            io.out(formatSummary(results));
-            io.out("\nWaiting for changes of the scenario files. Press Ctrl+C to stop.");
+            say(formatSummary(results));
+            say("\nWaiting for changes of the scenario files. Press Ctrl+C to stop.");
 
             await watchFiles(paths.length ? paths : config.scenarios, async file => {
                 try {
@@ -339,7 +369,7 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
                     const result = await runFeature(feature);
 
                     results.splice(0, results.length, ...results.filter(r => path.resolve(r.file ?? "") !== path.resolve(file)), result);
-                    io.out(formatSummary([result]));
+                    say(formatSummary([result]));
                 }
                 catch (e) {
                     io.err((e as Error).message);
@@ -351,20 +381,20 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
         await Promise.all(sessions.map(s => s.close()));
     }
 
-    io.out(formatSummary(results));
+    say(formatSummary(results));
 
     if (flags.html) {
         const file = path.join(config.artifactsDir, "report.html");
 
         await writeHtml(results, file);
-        io.out(`HTML report: ${file}`);
+        say(`HTML report: ${file}`);
     }
 
     if (config.junit !== false) {
         const file = config.junit ?? path.join(config.artifactsDir, "junit_d365.xml");
 
         await writeJUnit(results, file);
-        io.out(`JUnit report: ${file}`);
+        say(`JUnit report: ${file}`);
     }
 
     if (flags["propose-fixes"]) {
@@ -375,17 +405,17 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
 
             await mkdir(config.artifactsDir, { recursive: true });
             await writeFile(file, patch, "utf8");
-            io.out(`\nProposed fixes, nothing was changed. Review them, a missing name can also be a bug of the app:\n\n${patch}\nApply with: git apply --unidiff-zero ${file.replace(/\\/g, "/")}`);
+            say(`\nProposed fixes, nothing was changed. Review them, a missing name can also be a bug of the app:\n\n${patch}\nApply with: git apply --unidiff-zero ${file.replace(/\\/g, "/")}`);
         }
         else {
-            io.out("No fixes to propose.");
+            say("No fixes to propose.");
         }
     }
 
     if (flags.publish) {
         const published = await publishTestResults(results.flatMap(r => r.scenarios), config);
 
-        io.out(published ? `Azure DevOps: results of ${published.testCases} test case(s) published as run ${published.runId}` : "Azure DevOps: nothing to publish, no scenario which ran has the tag of a test case in the plan, e.g. @TC123");
+        say(published ? `Azure DevOps: results of ${published.testCases} test case(s) published as run ${published.runId}` : "Azure DevOps: nothing to publish, no scenario which ran has the tag of a test case in the plan, e.g. @TC123");
     }
 
     const summary = summarize(results);
@@ -393,7 +423,7 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
     if (!summary.total) {
         // Nothing to test is fine if the tables decide
         if (flags.tables || flags.solution) {
-            io.out("No scenario uses these tables.");
+            say("No scenario uses these tables.");
             return 0;
         }
 
@@ -411,7 +441,7 @@ const checkCommand = async (paths: Array<string>, flags: Flags, io: CliIo): Prom
     const scenarios = features.reduce((sum, f) => sum + f.scenarios.length, 0);
 
     if (flags.json) {
-        io.out(JSON.stringify(problems, undefined, 2));
+        io.out(JSON.stringify({ problems, scenarios: features.flatMap(({ file, scenarios }) => scenarios.map(({ name, line }) => ({ file, line, name }))) }, undefined, 2));
         return problems.length ? 1 : 0;
     }
 

@@ -118,7 +118,7 @@ describe("d365-test command line", () => {
         expect(existsSync(path.join("scenarios", scenario))).toBe(true);
         expect(await readFile(".gitignore", "utf8")).toBe("node_modules\n.env\n.auth/\nreports/\n");
         expect(await readFile(".env.example", "utf8")).not.toMatch(/PASSWORD=.+/);
-        expect(JSON.parse(await readFile(".mcp.json", "utf8"))).toEqual({ mcpServers: { d365: { command: "npx", args: ["d365-test", "mcp"] } } });
+        expect(JSON.parse(await readFile(".mcp.json", "utf8"))).toEqual({ mcpServers: { d365: { command: "npx", args: ["-y", "-p", "d365-ui-testkit", "d365-test", "mcp"] } } });
         expect(await readFile(path.join(".claude", "skills", "d365-test-writer", "SKILL.md"), "utf8")).toContain("name: d365-test-writer");
 
         // A second run never overwrites what the user changed

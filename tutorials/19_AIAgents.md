@@ -22,7 +22,7 @@ The easiest way: `npx d365-test init` creates a `.mcp.json` file in your project
     "mcpServers": {
         "d365": {
             "command": "npx",
-            "args": ["d365-test", "mcp"]
+            "args": ["-y", "-p", "d365-ui-testkit", "d365-test", "mcp"]
         }
     }
 }

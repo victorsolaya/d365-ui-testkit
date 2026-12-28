@@ -34,12 +34,22 @@ That file is the test. No selectors, no code, no waiting logic. The same in Span
 > [!NOTE]
 > This is a modernised fork of [XRM-OSS/D365-UI-Test](https://github.com/XRM-OSS/D365-UI-Test), which had not been updated for four years. Version 2 is a beta: everything is covered by automated tests against a simulated Dynamics 365, validation against real environments is in progress. See [Status](#status).
 
+## The easy way: one command, one window
+
+```bash
+npx d365-ui-testkit@beta ui
+```
+
+A window opens in which you do everything: paste the address of your Dynamics 365, sign in once, then run the example, record tests by using the app, and edit them. Only [Node.js](https://nodejs.org) 22.12 or newer is needed. On Windows the installed Edge is used, elsewhere a browser is downloaded the first time. Without an environment, tick "Try without an environment".
+
+Your tests are in the folder `d365-tests` of your home folder, or in the current one if it has a `d365-test.config.json`. They are the same files which the command line below uses.
+
 ## Try it in two minutes
 
 No Dynamics 365 environment is needed for a first look, a simulated one ships with the package.
 
 ```bash
-npm install --save-dev github:victorsolaya/d365-ui-testkit playwright
+npm install --save-dev d365-ui-testkit playwright
 npx playwright install chromium
 npx d365-test demo            # or: npx d365-test demo --lang es --headed
 ```

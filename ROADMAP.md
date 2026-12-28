@@ -9,7 +9,7 @@ The beta is feature complete. What is missing for dropping the "beta":
 
 - [ ] **Validation against real environments.** Done for the Sales Hub with an English user and Spanish labels; a user with a Spanish interface and a custom app are open. Run the example scenarios against a Dynamics 365 Sales trial and a custom model-driven app, in English and Spanish, and fix the selectors which differ (command bar, dialogs, grids, quick create, sign in pages).
 - [x] **A scheduled "canary" pipeline** which runs a smoke scenario against a real environment every night, so that UI changes by Microsoft are noticed within a day instead of by users.
-- [ ] **Publish to npm** as `d365-ui-testkit` with provenance, so that `npm install d365-ui-testkit` replaces the install from GitHub.
+- [x] **Publish to npm** as `d365-ui-testkit` with provenance, so that `npm install d365-ui-testkit` replaces the install from GitHub.
 - [x] **Credential entry only on trusted hosts**: type the password only on Microsoft sign in hosts, plus a setting for federated identity providers (ADFS, Okta, ...).
 - [x] Publish the API reference and the tutorials as a documentation site (GitHub Pages).
 

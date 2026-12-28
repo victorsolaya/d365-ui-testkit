@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>D365 UI Testkit</title>
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#f5f6f8, #16181d); --card: light-dark(#fff, #1f2229); --line: light-dark(#dde1e7, #343945); --text: light-dark(#1b1f27, #e8eaee); --soft: light-dark(#5b6472, #a2a9b6); --accent: light-dark(#1f5fbf, #7db0ff); --on-accent: light-dark(#fff, #10151f); --good: light-dark(#1a7f45, #5fd08d); --bad: light-dark(#b3261e, #ff8f87); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+header, main { max-width: 1240px; margin: 0 auto; padding: 16px; }
+header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; padding-bottom: 0; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 16px; margin: 0 0 12px; }
+h3 { font-size: 15px; margin: 16px 0 4px; }
+main { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 800px) { main { grid-template-columns: minmax(0, 1fr); } }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+section + section { margin-top: 16px; }
+.soft { color: var(--soft); font-size: 13px; overflow-wrap: anywhere; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+label { display: block; margin-bottom: 8px; }
+label.check { display: flex; gap: 8px; align-items: center; margin: 0; }
+input[type=text], select, textarea { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+textarea { font: 14px/1.6 ui-monospace, Consolas, monospace; min-height: 420px; resize: vertical; }
+button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.link { border: 0; padding: 0; background: none; color: var(--accent); text-align: left; overflow-wrap: anywhere; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.good { color: var(--good); }
+.bad { color: var(--bad); }
+.file { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+.scenario { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-top: 6px; }
+.scenario span { min-width: 0; overflow-wrap: anywhere; }
+#log div { white-space: pre-wrap; overflow-wrap: anywhere; }
+#log .error { margin-left: 20px; }
+#message { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header><h1>D365 UI Testkit</h1><span class="soft" id="folder"></span></header>
+<main>
+<div>
+    <section>
+        <h2 data-t="environment"></h2>
+        <form id="setup">
+            <label><span data-t="address"></span><input type="text" id="url" placeholder="https://yourorg.crm4.dynamics.com" autocomplete="off" spellcheck="false"></label>
+            <label id="languageLabel"><span data-t="language"></span><select id="language"><option value="es">Español</option><option value="en">English</option></select></label>
+            <div class="row"><button class="main" id="save"></button><button type="button" id="login"></button></div>
+        </form>
+        <p class="soft" id="session"></p>
+        <label class="check"><input type="checkbox" id="fake"> <span data-t="fake"></span></label>
+    </section>
+    <section id="scenarios">
+        <h2 data-t="scenarios"></h2>
+        <div class="row"><button class="main" id="runAll" data-t="runAll"></button><button id="record" data-t="record"></button></div>
+        <label class="check" style="margin-top: 12px"><input type="checkbox" id="watch" checked> <span data-t="watch"></span></label>
+        <div id="files"></div>
+    </section>
+</div>
+<div>
+    <p class="bad" id="message" role="alert" hidden></p>
+    <section id="results">
+        <div class="row"><h2 id="title" style="margin: 0; flex: 1" aria-live="polite"></h2><button id="stop" data-t="stop" hidden></button><button id="report" data-t="report" hidden></button></div>
+        <p class="soft" id="hint"></p>
+        <div id="log"></div>
+    </section>
+    <section id="editor" hidden>
+        <h2 id="editing"></h2>
+        <textarea id="content" spellcheck="false" aria-labelledby="editing"></textarea>
+        <div class="row" style="margin-top: 8px"><button class="main" id="saveFile" data-t="saveFile"></button><button id="closeFile" data-t="close"></button></div>
+        <div id="problems"></div>
+    </section>
+</div>
+</main>
+<script>
+const TEXTS = {
+    en: {
+        environment: "1. Your environment", address: "Address of your Dynamics 365, copied from the browser", language: "Language of the example", start: "Start", update: "Save address", login: "2. Sign in", loginAgain: "Sign in again",
+        fake: "Try without an environment (simulated Dynamics)", scenarios: "3. Your tests", runAll: "Run all", run: "Run", record: "Record a new test", watch: "Show the browser while running",
+        stop: "Stop", report: "Open report", saveFile: "Save", close: "Close", noSession: "Not signed in yet.", session: "Signed in on {0}.", password: "Signs in with the user of the .env file.",
+        welcome: "Ready", welcomeHint: "Paste the address and sign in, or try the simulated environment. Then run a test, or record one by using the app.",
+        running: "Running…", runHint: "Running against {0}. Stopping skips the cleanup, so test records can stay behind.", loginTitle: "Signing in", loginHint: "Sign in in the browser window which opens. It closes by itself once Dynamics 365 has loaded.",
+        recordTitle: "Recording", recordHint: "Use the app in the browser window which opens. Close that window when you are done.", simulated: "the simulated environment",
+        passed: "All passed: {0}", failed: "{0} of {1} failed", done: "Done", error: "It did not work", stopped: "Stopped", saved: "Saved, every sentence is understood.", line: "Line {0}: ", mean: "Did you mean: ", unsaved: "Save or close the file which is open first.", empty: "No tests yet. Record one."
+    },
+    es: {
+        environment: "1. Tu entorno", address: "Dirección de tu Dynamics 365, copiada del navegador", language: "Idioma del ejemplo", start: "Empezar", update: "Guardar dirección", login: "2. Iniciar sesión", loginAgain: "Iniciar sesión otra vez",
+        fake: "Probar sin entorno (Dynamics simulado)", scenarios: "3. Tus pruebas", runAll: "Ejecutar todas", run: "Ejecutar", record: "Grabar una prueba nueva", watch: "Ver el navegador mientras se ejecuta",
+        stop: "Detener", report: "Abrir informe", saveFile: "Guardar", close: "Cerrar", noSession: "Aún no has iniciado sesión.", session: "Sesión iniciada el {0}.", password: "Inicia sesión con el usuario del archivo .env.",
+        welcome: "Todo listo", welcomeHint: "Pega la dirección e inicia sesión, o prueba el entorno simulado. Después ejecuta una prueba, o graba una usando la aplicación.",
+        running: "Ejecutando…", runHint: "Se ejecuta contra {0}. Si lo detienes, se salta la limpieza y pueden quedar registros de prueba.", loginTitle: "Iniciando sesión", loginHint: "Inicia sesión en la ventana del navegador que se abre. Se cierra sola cuando Dynamics 365 ha cargado.",
+        recordTitle: "Grabando", recordHint: "Usa la aplicación en la ventana del navegador que se abre. Cierra esa ventana cuando termines.", simulated: "el entorno simulado",
+        passed: "Todas correctas: {0}", failed: "Han fallado {0} de {1}", done: "Hecho", error: "No ha funcionado", stopped: "Detenido", saved: "Guardado, se entienden todas las frases.", line: "Línea {0}: ", mean: "Quizá querías decir: ", unsaved: "Antes guarda o cierra el archivo abierto.", empty: "Aún no hay pruebas. Graba una."
+    }
+};
+const $ = id => document.getElementById(id);
+const token = location.hash.slice(1);
+let state, job, open, texts;
+const outcomes = new Map();
+
+const t = (key, ...values) => values.reduce((text, value, i) => text.replace(`{${i}}`, () => value), texts[key]);
+
+// Names and messages come from files and from Dynamics 365, so they are only ever set as text
+const element = (tag, text = "", className = "") => Object.assign(document.createElement(tag), { textContent: text, className });
+
+const call = async (path, options = {}) => {
+    const response = await fetch(path, { ...options, headers: { "x-token": token } });
+
+    if (!response.ok) {
+        throw new Error((await response.json()).error);
+    }
+
+    return response;
+};
+
+const send = (method, path, body) => call(path, { method, body: JSON.stringify(body) }).then(r => r.json());
+
+/** Shows what went wrong instead of failing silently */
+const guarded = action => async event => {
+    event?.preventDefault?.();
+    $("message").hidden = true;
+
+    try {
+        await action(event);
+    }
+    catch (e) {
+        $("message").textContent = e.message;
+        $("message").hidden = false;
+    }
+};
+
+const showProblems = (target, problems) => target.replaceChildren(...problems.map(p => element("div", `${t("line", p.line)}${p.message}${p.step ? `: ${p.step}` : ""}${p.suggestions.length ? `\n${t("mean")}${p.suggestions.join(" / ")}` : ""}`, "bad")));
+
+const render = () => {
+    const language = state.language ?? $("language").value;
+
+    texts = TEXTS[language] ?? TEXTS.en;
+    document.documentElement.lang = texts === TEXTS.es ? "es" : "en";
+    document.querySelectorAll("[data-t]").forEach(e => { e.textContent = t(e.dataset.t); });
+
+    const fake = $("fake").checked;
+    const ready = state.initialized && (fake || !!state.url && (!!state.signedIn || state.hasPassword));
+
+    $("folder").textContent = state.folder;
+    $("languageLabel").hidden = state.initialized;
+    $("save").textContent = t(state.initialized ? "update" : "start");
+    $("save").disabled = !!job;
+    $("login").textContent = t(state.signedIn ? "loginAgain" : "login");
+    $("login").hidden = !state.url;
+    $("login").disabled = !!job;
+    $("session").textContent = !state.url ? "" : state.signedIn ? t("session", new Date(state.signedIn).toLocaleString(document.documentElement.lang)) : t(state.hasPassword ? "password" : "noSession");
+    $("scenarios").hidden = !state.initialized;
+    $("runAll").disabled = !ready || !!job || !state.files.length;
+    $("record").disabled = !ready || !!job;
+    $("stop").hidden = !job;
+    $("results").hidden = !!open;
+    $("editor").hidden = !open;
+
+    if (!$("title").textContent) {
+        $("title").textContent = t("welcome");
+        $("hint").textContent = t("welcomeHint");
+    }
+
+    $("files").replaceChildren(...state.files.map(({ file, name, scenarios, problems }) => {
+        const box = element("div", "", "file");
+        const link = element("button", name || file, "link");
+
+        link.onclick = guarded(() => openFile(file));
+        box.append(link, element("div", file, "soft"));
+
+        for (const scenario of scenarios) {
+            const row = element("div", "", "scenario");
+            const outcome = outcomes.get(`${file}:${scenario.line}`);
+            const button = element("button", t("run"));
+
+            button.disabled = !ready || !!job || !!problems.length;
+            button.setAttribute("aria-label", `${t("run")}: ${scenario.name}`);
+            button.onclick = guarded(() => run({ file, line: scenario.line }));
+            row.append(element("span", `${outcome === "passed" ? "✓ " : outcome === "failed" ? "✗ " : ""}${scenario.name}`, outcome === "passed" ? "good" : outcome === "failed" ? "bad" : ""), button);
+            box.append(row);
+        }
+
+        const list = element("div", "", "soft");
+
+        showProblems(list, problems);
+        box.append(list);
+        return box;
+    }));
+
+    if (!state.files.length) {
+        $("files").append(element("p", t("empty"), "soft"));
+    }
+};
+
+const refresh = async () => {
+    state = await (await call("/api/state")).json();
+    render();
+};
+
+const openFile = async file => {
+    if (open && $("content").value !== open.content) {
+        throw new Error(t("unsaved"));
+    }
+
+    const { content } = await (await call(`/api/file?file=${encodeURIComponent(file)}`)).json();
+
+    $("editing").textContent = file;
+    $("content").value = content;
+    // Reading it back gives the line endings of the page, for noticing changes
+    open = { file, content: $("content").value };
+    $("problems").replaceChildren();
+    render();
+};
+
+const closeFile = () => {
+    open = undefined;
+    render();
+};
+
+/** Runs a job and follows its output line by line */
+const start = async (body, title, hint, onEvent) => {
+    if (open && $("content").value !== open.content) {
+        throw new Error(t("unsaved"));
+    }
+
+    const controller = job = new AbortController();
+    let code = 1;
+
+    open = undefined;
+    $("title").textContent = title;
+    $("hint").textContent = hint;
+    $("log").replaceChildren();
+    $("report").hidden = true;
+    render();
+
+    try {
+        const response = await call("/api/job", { method: "POST", body: JSON.stringify({ ...body, fake: $("fake").checked }), signal: controller.signal });
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let rest = "";
+
+        for (let part = await reader.read(); !part.done; part = await reader.read()) {
+            const lines = (rest + part.value).split("\n");
+
+            rest = lines.pop();
+
+            for (const event of lines.map(line => JSON.parse(line))) {
+                if (event.event === "end") {
+                    code = event.code;
+                }
+                else if (event.event === "log") {
+                    $("log").append(element("div", event.text));
+                }
+                else {
+                    onEvent?.(event);
+                }
+            }
+        }
+
+        $("title").textContent = t(code ? "error" : "done");
+    }
+    catch (e) {
+        $("title").textContent = t(controller.signal.aborted ? "stopped" : "error");
+
+        if (!controller.signal.aborted) {
+            throw e;
+        }
+    }
+    finally {
+        job = undefined;
+        $("hint").textContent = "";
+        await refresh();
+    }
+
+    return !controller.signal.aborted;
+};
+
+const run = async target => {
+    let total = 0;
+    let failed = 0;
+    const seen = new Set();
+
+    const finished = await start({ kind: "run", watch: $("watch").checked, ...target }, t("running"), t("runHint", $("fake").checked ? t("simulated") : state.url), ({ event, step, name, file, line, status, error }) => {
+        if (event === "scenarioStart") {
+            $("log").append(element("h3", name));
+        }
+        else if (event === "step") {
+            const mark = { passed: "✓", failed: "✗" }[step.status] ?? "–";
+
+            $("log").append(element("div", `${mark} ${step.text}`, step.status === "passed" ? "good" : step.status === "failed" ? "bad" : "soft"));
+
+            if (step.error) {
+                $("log").append(element("div", step.error, "error"));
+            }
+        }
+        else if (event === "scenarioEnd" && status !== "skipped") {
+            const key = `${file}:${line}`;
+
+            total++;
+            failed += status === "failed" ? 1 : 0;
+            // The rows of an outline share a line, one which fails is enough
+            outcomes.set(key, seen.has(key) && outcomes.get(key) === "failed" ? "failed" : status);
+            seen.add(key);
+
+            if (error && !$("log").textContent.includes(error)) {
+                $("log").append(element("div", error, "error"));
+            }
+        }
+
+        $("log").lastElementChild?.scrollIntoView({ block: "nearest" });
+    });
+
+    if (finished && total) {
+        $("title").textContent = failed ? t("failed", failed, total) : t("passed", total);
+        $("report").hidden = false;
+    }
+
+    render();
+};
+
+$("setup").onsubmit = guarded(async () => {
+    state = await send("POST", "/api/setup", { url: $("url").value, language: $("language").value });
+    $("url").value = state.url ?? "";
+    $("fake").checked = !state.url;
+    render();
+});
+$("login").onclick = guarded(async () => {
+    if (await start({ kind: "login" }, t("loginTitle"), t("loginHint")) && state.signedIn) {
+        $("fake").checked = false;
+        render();
+    }
+});
+$("record").onclick = guarded(async () => {
+    const before = new Set(state.files.map(f => f.file));
+
+    await start({ kind: "record" }, t("recordTitle"), t("recordHint"));
+
+    const recorded = state.files.find(f => !before.has(f.file));
+
+    if (recorded) {
+        await openFile(recorded.file);
+    }
+});
+$("runAll").onclick = guarded(() => run({}));
+$("stop").onclick = () => job?.abort();
+$("report").onclick = guarded(async () => window.open(URL.createObjectURL(await (await call("/api/report")).blob())));
+$("saveFile").onclick = guarded(async () => {
+    const content = $("content").value;
+
+    state = await send("PUT", "/api/file", { file: open.file, content });
+    open.content = content;
+    render();
+
+    const { problems } = state.files.find(f => f.file === open.file);
+
+    showProblems($("problems"), problems);
+
+    if (!problems.length) {
+        $("problems").append(element("div", t("saved"), "good"));
+    }
+});
+$("closeFile").onclick = closeFile;
+$("fake").onchange = render;
+$("language").onchange = render;
+$("language").value = navigator.language.startsWith("es") ? "es" : "en";
+
+texts = TEXTS[$("language").value];
+void guarded(async () => {
+    await refresh();
+    $("url").value = state.url ?? "";
+    $("fake").checked = !state.url;
+    render();
+})();
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, FSWatcher, watch } from "node:fs";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { defaultRegistry } from "../natural/defaults";
@@ -21,6 +22,7 @@ import { runRepl } from "./repl";
 import { publishTestResults, readWorkItem } from "./azureDevOps";
 import { describeFormSuite } from "./requirements";
 import { CliSession, openSession } from "./session";
+import { openWindow, startUi } from "./ui";
 
 export interface CliIo {
     out: (text: string) => void;
@@ -36,6 +38,8 @@ const HELP = `d365-test · end-to-end tests for Dynamics 365 in plain language
 Usage: d365-test <command> [options]
 
 Commands
+  ui [folder]               Do everything in a window: connect, sign in, record, edit and run scenarios
+                            (default: this folder if it has a config file, or else d365-tests in your home folder)
   run [files|folders...]    Run scenarios (*.d365.md). Defaults to the "scenarios" folder.
   check [files|folders...]  Check scenarios without opening a browser: is every sentence understood?  (--json)
   steps                     List all sentences which are understood  (--lang es, --search text, --json, --markdown)
@@ -111,6 +115,7 @@ const OPTIONS = {
     markdown: { type: "boolean" },
     search: { type: "string" },
     port: { type: "string" },
+    "no-open": { type: "boolean" },
     record: { type: "string" },
     out: { type: "string" },
     model: { type: "string" },
@@ -534,8 +539,9 @@ const initCommand = async (flags: Flags, io: CliIo): Promise<number> => {
         [CONFIG_FILE, `${JSON.stringify({ url: flags.url ?? "https://yourorg.crm4.dynamics.com", app: flags.app ?? "", language, scenarios: ["scenarios"], artifactsDir: "reports" }, undefined, 4)}\n`],
         [".env.example", ENV_EXAMPLE],
         [scenario, EXAMPLE_SCENARIO[language]],
-        // For AI agents: the MCP server which lets them try steps in a browser, and the instructions for writing scenarios
-        [".mcp.json", `${JSON.stringify({ mcpServers: { d365: { command: "npx", args: ["d365-test", "mcp"] } } }, undefined, 4)}\n`],
+        // For AI agents: the MCP server which lets them try steps in a browser, and the instructions for writing scenarios.
+        // The package is named, as npx would look for one called "d365-test" if it is not installed in the folder.
+        [".mcp.json", `${JSON.stringify({ mcpServers: { d365: { command: "npx", args: ["-y", "-p", "d365-ui-testkit", "d365-test", "mcp"] } } }, undefined, 4)}\n`],
         [path.join(".claude", skill), await readFile(path.join(packageRoot, skill), "utf8")]
     ];
 
@@ -603,6 +609,25 @@ const fakeCommand = async (flags: Flags, io: CliIo): Promise<number> => {
 
     await waitForInterrupt();
     await fake.close();
+    return 0;
+};
+
+const uiCommand = async (positionals: Array<string>, flags: Flags, io: CliIo): Promise<number> => {
+    const folder = path.resolve(positionals[0] ?? (existsSync(CONFIG_FILE) ? "." : path.join(homedir(), "d365-tests")));
+
+    await mkdir(folder, { recursive: true });
+    process.chdir(folder);
+
+    const ui = await startUi({ port: toNumber(flags.port, "port") });
+
+    io.out(`D365 UI Testkit is running for ${folder}\n\n  ${ui.url}\n\nKeep this address to yourself, it can run scenarios as the user who is signed in. Press Ctrl+C to stop.`);
+
+    if (!flags["no-open"]) {
+        openWindow(ui.url);
+    }
+
+    await waitForInterrupt();
+    await ui.close();
     return 0;
 };
 
@@ -782,6 +807,7 @@ export const main = async (argv: Array<string>, io: CliIo = defaultIo): Promise<
             case "steps": return stepsCommand(flags, io);
             case "record": return await recordCommand(rest, flags, io);
             case "repl": return await replCommand(flags, io);
+            case "ui": return await uiCommand(rest, flags, io);
             case "init": return await initCommand(flags, io);
             case "login": return await loginCommand(flags, io);
             case "fake": return await fakeCommand(flags, io);

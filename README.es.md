@@ -21,12 +21,22 @@ Pruebas de interfaz de extremo a extremo para **Dynamics 365 CE / aplicaciones b
 
 Ese archivo es la prueba. Sin selectores, sin código y sin esperas manuales.
 
+## Lo más fácil: un comando, una ventana
+
+```bash
+npx d365-ui-testkit@beta ui
+```
+
+Se abre una ventana en la que haces todo: pegas la dirección de tu Dynamics 365, inicias sesión una vez y ya puedes ejecutar el ejemplo, grabar pruebas usando la aplicación y editarlas. Solo hace falta [Node.js](https://nodejs.org) 22.12 o posterior. En Windows se usa el Edge instalado; en otros sistemas se descarga un navegador la primera vez. Si no tienes un entorno, marca «Probar sin entorno».
+
+Tus pruebas quedan en la carpeta `d365-tests` de tu usuario, o en la carpeta actual si ya tiene un `d365-test.config.json`. Son los mismos archivos que usa la línea de comandos.
+
 ## Pruébalo en dos minutos
 
 No hace falta ningún entorno de Dynamics 365: el paquete incluye uno simulado.
 
 ```bash
-npm install --save-dev github:victorsolaya/d365-ui-testkit playwright
+npm install --save-dev d365-ui-testkit playwright
 npx playwright install chromium
 npx d365-test demo --lang es          # añade --headed para ver el navegador
 ```

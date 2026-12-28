@@ -13,6 +13,7 @@ This file is for coding agents (Claude Code, Copilot, Cursor, ...) working in th
 | `src/xrm` | The core API (`XrmUiTest`, `Navigation`, `Attribute`, `Control`, `Form`, `Grid`, `SubGrid`, `Button`, `Dialog`, `WebApi`, `Metadata`, `Login`) |
 | `src/natural` | Natural language engine: sentence patterns (`sentence.ts`), built in steps (`steps.ts`), scenario files (`scenario.ts`), runner, reporters, `languages` (German, French, Portuguese), `recorder.ts`, `repair.ts` |
 | `src/cli` | The `d365-test` command line |
+| `src/cli/ui.ts`, `ui` | The window of `d365-test ui`: a local server which runs the command line, and its page |
 | `src/mcp` | MCP server (`d365-test mcp`), no dependencies |
 | `src/ai` | `generateScenario`, which calls the Claude API. The only code needing `@anthropic-ai/sdk` |
 | `src/playwright` | Fixtures for Playwright Test and `defineScenarios` |

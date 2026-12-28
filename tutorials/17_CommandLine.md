@@ -14,6 +14,7 @@ Use it as `npx d365-test <command> [options]`. `d365-test --version` prints the 
 
 | Command | What it does |
 | --- | --- |
+| `ui [folder]` | Opens a window for connecting, signing in, recording, editing and running scenarios. Without a folder: the current one if it has a config file, or else `d365-tests` in your home folder. `--no-open` only prints the address, `--port` sets the port. |
 | `run [files\|folders...]` | Runs scenarios (`*.d365.md`). Without paths: the `scenarios` setting, by default the folder `scenarios`. |
 | `check [files\|folders...]` | Checks scenarios without opening a browser: is every sentence understood? |
 | `steps` | Lists all sentences which are understood. |

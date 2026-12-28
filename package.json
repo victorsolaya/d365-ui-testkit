@@ -1,6 +1,6 @@
 {
   "name": "d365-ui-testkit",
-  "version": "2.0.0-beta.1",
+  "version": "2.0.0-beta.2",
   "description": "End-to-end UI testing for Dynamics 365 CE / Power Apps model-driven apps and Power Pages. Write tests in plain language (English / Spanish) or TypeScript. Powered by Playwright.",
   "keywords": [
     "dynamics365",
@@ -60,6 +60,7 @@
   "files": [
     "dist",
     "fake-uci",
+    "ui",
     "examples/scenarios",
     "skills",
     "README.md",

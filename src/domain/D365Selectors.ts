@@ -37,7 +37,7 @@ export const D365Selectors = {
         confirm: "#confirmButton, button[data-id='confirmButton']",
         ok: "#okButton, button[data-id='okButton'], button[data-id*='ok_id'], button[data-id='errorOkButton']",
         /** Any open UCI dialog. Quick create forms and hints on new features ("Check out the new org chart") have the role as well, but are none. */
-        container: ":is(div[role='dialog'], div[role='alertdialog'], section[role='dialog']):not(.ms-TeachingBubble-content, [data-id*='quickCreateRoot'], :has([data-id*='quickCreateRoot']))",
+        container: ":is(div[role='dialog'], div[role='alertdialog'], section[role='dialog']):not(.ms-TeachingBubble-content, .fui-TeachingPopoverSurface, [data-id*='quickCreateRoot'], :has([data-id*='quickCreateRoot']))",
         /** Text of a confirm / alert dialog */
         text: "[data-id='dialogMessageText'], #dialogMessageText, [id^='dialogMessageText'], [data-id*='errorDialog_subtitle']",
         title: "[data-id='dialogTitleText'], #dialogTitleText, [id^='dialogTitleText']"

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The config key `timezone` (e.g. `America/Lima`) for test users whose time zone in Dynamics 365 differs from the one of the computer. Dates were off by a day.
+
+### Fixed
+
+- Creating records via API sends digits in text columns, e.g. phone numbers, as text. Dataverse refused them.
+- "Click the button ..." waits for the button if Dynamics 365 draws the command bar again, e.g. right after saving.
+- The new hints of Microsoft ("Fill in forms faster with AI") are no longer taken for dialogs.
+
 ## 2.0.0-beta.2 (2026-12-28)
 
 ### Added

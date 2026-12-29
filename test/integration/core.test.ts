@@ -408,7 +408,7 @@ describe("Buttons and dialogs", () => {
 
         // Hints on new features are no dialogs
         await page.evaluate(() => {
-            document.body.insertAdjacentHTML("beforeend", "<div class='ms-TeachingBubble-content' role='dialog'>Check out the new org chart</div>");
+            document.body.insertAdjacentHTML("beforeend", "<div class='ms-TeachingBubble-content' role='dialog'>Check out the new org chart</div><div class='fui-TeachingPopoverSurface' role='dialog'>Fill in forms faster with AI</div>");
         });
         expect(await Dialog.get()).toEqual({ isOpen: false });
 

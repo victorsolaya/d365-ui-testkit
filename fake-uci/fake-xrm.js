@@ -1045,6 +1045,7 @@
                     const bind = /^(\w+?)_(\w+)@odata\.bind$/.exec(key);
                     if (!bind) {
                         if (meta.attributes[key]?.type === "lookup") { throw new Error(`An undeclared property '${key}' which only has property annotations in the payload but no property value was found in the payload.`); }
+                        if (typeof value === "number" && ["string", "memo"].includes(meta.attributes[key]?.type)) { throw new Error(`Cannot convert the literal '${value}' to the expected type 'Edm.String'.`); }
                         record[key] = value;
                         return;
                     }
@@ -1135,6 +1136,7 @@
                         .filter(([, a]) => !entity[2] || a.type === type)
                         .map(([LogicalName, a]) => ({
                             LogicalName,
+                            AttributeType: { string: "String", memo: "Memo", optionset: "Picklist", boolean: "Boolean", lookup: "Lookup", money: "Money", datetime: "DateTime" }[a.type] || "Virtual",
                             DisplayName: labels(a.label),
                             ...(type === "boolean" ? { OptionSet: { FalseOption: toOption(a.options.find(o => !o.value)), TrueOption: toOption(a.options.find(o => o.value)) } } : {}),
                             ...(type && type !== "boolean" ? { OptionSet: { Options: a.options.map(toOption) } } : {})

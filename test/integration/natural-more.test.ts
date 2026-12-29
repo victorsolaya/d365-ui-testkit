@@ -211,6 +211,27 @@ describe("Views, lookups, notifications, processes and waiting", () => {
         expect(typed).toEqual(["Website=contoso.com"]);
     });
 
+    test("waits for a button while the command bar is drawn again", async () => {
+        const { page } = session.xrmTest;
+
+        await run(session, "# Form\n\n## Open\n- Open the account \"Contoso\"\n");
+        await page.evaluate(() => {
+            const button = document.querySelector<HTMLElement>("button[data-id$='CheckCredit']")!;
+
+            button.hidden = true;
+            button.style.display = "none";
+            setTimeout(() => { button.hidden = false; button.style.display = ""; }, 1500);
+        });
+
+        const result = await run(session, "# Form\n\n## Click\n- Click the button \"Check Credit\"\n- Description is \"Credit checked\"\n", { assertTimeout: 5000 });
+
+        expect(failures(result)).toEqual([]);
+
+        const missing = await run(session, "# Form\n\n## Click\n- Click the button \"Chek Credit\"\n");
+
+        expect(missing.scenarios[0].error?.message).toContain("Button \"Chek Credit\" was not found. Did you mean: \"Check Credit\"");
+    });
+
     test("continues as another user and comes back", async () => {
         const { xrmTest } = session;
         const directory = await mkdtemp(path.join(tmpdir(), "d365-users-"));

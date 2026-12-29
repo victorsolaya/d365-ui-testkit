@@ -80,7 +80,10 @@ const dataOfRows = async (context: StepContext, entityName: string): Promise<Rec
             Object.assign(data, await context.xrm.Metadata.getLookupBinding(entityName, column, record));
         }
         else {
-            data[column] = apiValue(raw, context.variables);
+            const value = apiValue(raw, context.variables);
+
+            // Digits in a text column, e.g. a phone number, have to be sent as text and keep their leading zeros
+            data[column] = typeof value === "number" && await context.xrm.Metadata.isText(entityName, column) ? argFromText(raw, context.variables).text.trim() : value;
         }
     }
 
@@ -279,17 +282,30 @@ const findButton = async (context: StepContext, name: string): Promise<{ button?
 };
 
 const clickButton = async (context: StepContext, name: string): Promise<void> => {
-    const { button, available } = await findButton(context, name);
+    const deadline = Date.now() + context.assertTimeout;
 
-    if (button) {
-        await context.xrm.Button.click({ byDataId: button.dataId }, false);
-        return;
-    }
+    // D365 may draw the command bar again after it said to be idle, e.g. after saving. The button is missing in the meantime.
+    for (; ;) {
+        const { button, available } = await findButton(context, name);
 
-    try {
-        await context.xrm.Button.click(name.includes("|") ? { byDataId: name } : { byLabel: name });
-    }
-    catch {
+        try {
+            await (button
+                ? context.xrm.Button.click({ byDataId: button.dataId }, false)
+                : context.xrm.Button.click(name.includes("|") ? { byDataId: name } : { byLabel: name }));
+            return;
+        }
+        catch (e) {
+            // Anything else may have happened after the click, which must not be repeated
+            if (!/^Failed to find button/.test((e as Error).message)) {
+                throw e;
+            }
+        }
+
+        if (Date.now() < deadline) {
+            await sleep(500);
+            continue;
+        }
+
         const hints = suggest(name, available);
 
         throw new Error(`Button "${name}" was not found.${hints.length ? ` Did you mean: ${hints.map(h => `"${h}"`).join(", ")}?` : ""} Visible buttons: ${available.map(a => `"${a}"`).join(", ") || "none"}`);

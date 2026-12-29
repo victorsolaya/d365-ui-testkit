@@ -44,6 +44,7 @@ export class Metadata extends XrmModule {
     private _entities?: Array<EntityInfo>;
     private _isMultilingual?: boolean;
     private _translations = new Map<string, Map<string, AttributeTranslations>>();
+    private _textColumns = new Map<string, Set<string>>();
 
     private fetchJson = async (query: string): Promise<any> => {
         await EnsureXrmGetter(this._page);
@@ -302,6 +303,29 @@ export class Metadata extends XrmModule {
     };
 
     /**
+     * Checks if a column contains text, single or multiple lines. The Web API refuses numbers for those.
+     *
+     * @returns False as well if the definitions can't be read
+     */
+    isText = async (entityName: string, attributeName: string): Promise<boolean> => {
+        let columns = this._textColumns.get(entityName);
+
+        if (!columns) {
+            try {
+                const { value } = await this.fetchJson(`EntityDefinitions(LogicalName='${entityName}')/Attributes?$select=LogicalName,AttributeType`) as { value: Array<any> };
+
+                columns = new Set(value.filter(a => ["String", "Memo"].includes(a.AttributeType)).map(a => a.LogicalName as string));
+                this._textColumns.set(entityName, columns);
+            }
+            catch {
+                return false;
+            }
+        }
+
+        return columns.has(attributeName);
+    };
+
+    /**
      * Builds what the Web API needs for setting a lookup column, as the names of its navigation properties can't be derived from the column
      *
      * @returns For example { "parentcustomerid_account@odata.bind": "/accounts(...)" }
@@ -441,5 +465,6 @@ export class Metadata extends XrmModule {
         this._entities = undefined;
         this._isMultilingual = undefined;
         this._translations.clear();
+        this._textColumns.clear();
     };
 }

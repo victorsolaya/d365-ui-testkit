@@ -1024,6 +1024,32 @@
 
     const noForm = () => { throw new Error("No form is open"); };
 
+    /** Writes what the Web API gets into a record */
+    const applyData = (meta, record, data) => {
+        Object.entries(data).forEach(([key, value]) => {
+            // "parentcustomerid_account@odata.bind": "/accounts(id)"
+            const bind = /^(\w+?)_(\w+)@odata\.bind$/.exec(key);
+            if (!bind) {
+                if (meta.attributes[key]?.type === "lookup") { throw new Error(`An undeclared property '${key}' which only has property annotations in the payload but no property value was found in the payload.`); }
+                if (typeof value === "number" && ["string", "memo"].includes(meta.attributes[key]?.type)) { throw new Error(`Cannot convert the literal '${value}' to the expected type 'Edm.String'.`); }
+                record[key] = value;
+                return;
+            }
+            const [, target, id] = /^\/(\w+)s\(([^)]+)\)$/.exec(value);
+            const related = findRecord(target, id);
+            if (!related) { throw new Error(`${target} with id ${id} does not exist`); }
+            record[bind[1]] = [{ id: cleanId(id), name: related[metadata[target].primaryName], entityType: target }];
+        });
+    };
+
+    /** Like the Web API, columns without a value are null and lookups are only an id */
+    const toApi = (entity, record) => ({
+        ...Object.fromEntries(Object.entries(metadata[entity].attributes).flatMap(([name, a]) => a.type === "lookup"
+            ? [[`_${name}_value`, record[name]?.[0] ? cleanId(record[name][0].id) : null], ...(record[name]?.[0] ? [[`_${name}_value@OData.Community.Display.V1.FormattedValue`, record[name][0].name]] : [])]
+            : [[name, null], ...(a.options && record[name] !== undefined && record[name] !== null && !Array.isArray(record[name]) ? [[`${name}@OData.Community.Display.V1.FormattedValue`, t(a.options.find(o => o.value === record[name])?.text ?? { en: "", es: "" })]] : [])])),
+        ...record
+    });
+
     const parseOptions = (options) => {
         const params = new URLSearchParams(`${options || ""}`.replace(/^\?/, ""));
         const filter = params.get("$filter");
@@ -1032,6 +1058,8 @@
         if (filter) {
             const match = /^\s*([a-z0-9_]+)\s+eq\s+(?:'((?:[^']|'')*)'|([^\s]+))\s*$/i.exec(filter);
             if (!match) { throw new Error(`The fake Web API only supports filters like "name eq 'value'", but got: ${filter}`); }
+            const lookup = /^_(\w+)_value$/.exec(match[1]);
+            if (lookup) { return { predicate: record => (record[lookup[1]] || []).some(l => cleanId(l.id) === cleanId(match[3])), top: top ? parseInt(top, 10) : undefined }; }
             const expected = match[2] !== undefined ? match[2].replace(/''/g, "'") : JSON.parse(match[3]);
             predicate = (record) => record[match[1]] === expected;
         }
@@ -1080,20 +1108,7 @@
             createRecord: (entity, data) => toXrmPromise(work().then(() => {
                 const meta = metadata[entity];
                 const record = { statecode: 0, createdon: new Date().toISOString(), [meta.primaryId]: guid() };
-                Object.entries(data).forEach(([key, value]) => {
-                    // "parentcustomerid_account@odata.bind": "/accounts(id)"
-                    const bind = /^(\w+?)_(\w+)@odata\.bind$/.exec(key);
-                    if (!bind) {
-                        if (meta.attributes[key]?.type === "lookup") { throw new Error(`An undeclared property '${key}' which only has property annotations in the payload but no property value was found in the payload.`); }
-                        if (typeof value === "number" && ["string", "memo"].includes(meta.attributes[key]?.type)) { throw new Error(`Cannot convert the literal '${value}' to the expected type 'Edm.String'.`); }
-                        record[key] = value;
-                        return;
-                    }
-                    const [, target, id] = /^\/(\w+)s\(([^)]+)\)$/.exec(value);
-                    const related = findRecord(target, id);
-                    if (!related) { throw new Error(`${target} with id ${id} does not exist`); }
-                    record[bind[1]] = [{ id: cleanId(id), name: related[metadata[target].primaryName], entityType: target }];
-                });
+                applyData(meta, record, data);
                 if (entity === "contact" && !record.fullname) { record.fullname = `${record.firstname || ""} ${record.lastname || ""}`.trim(); }
                 table(entity).push(record);
                 persist();
@@ -1102,7 +1117,7 @@
             retrieveRecord: (entity, id) => toXrmPromise(work().then(() => {
                 const record = findRecord(entity, id);
                 if (!record) { throw new Error(`${entity} with id ${id} does not exist`); }
-                return { ...record };
+                return toApi(entity, record);
             })),
             retrieveMultipleRecords: (entity, options, maxPageSize) => toXrmPromise(work().then(() => {
                 const { predicate, top } = parseOptions(options);
@@ -1113,7 +1128,7 @@
             updateRecord: (entity, id, data) => toXrmPromise(work().then(() => {
                 const record = findRecord(entity, id);
                 if (!record) { throw new Error(`${entity} with id ${id} does not exist`); }
-                Object.assign(record, data);
+                applyData(metadata[entity], record, data);
                 persist();
                 return { entityType: entity, id: cleanId(id) };
             })),

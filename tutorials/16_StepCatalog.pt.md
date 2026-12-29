@@ -445,6 +445,17 @@ Refreshes a subgrid.
 
 ## Checks / Verificações
 
+### data.count
+
+Checks via Web API how many records of a table belong to a remembered record, also if no subgrid shows them. They are found through the usual lookup, such as the customer.
+
+*Verifica via Web API quantos registos de uma tabela pertencem a um registo memorizado.*
+
+| English | Português |
+| --- | --- |
+| `{{customer}} has 2 contacts via API` | `{{cliente}} tem 2 contactos por API` |
+| `{{customer}} has no opportunities via API` | `{{cliente}} não tem oportunidades por API` |
+
 ### checks.quickCreate
 
 Checks whether the quick create form of a table is open, and waits for it. Use it after a button which opens one, or the next steps change the form behind it.
@@ -733,6 +744,30 @@ Creates a record with related records via Web API. They are named after {{random
 | English | Português |
 | --- | --- |
 | `Prepare an account with 3 contacts and an opportunity as customer` | `Preparar uma conta com 3 contactos e uma oportunidade como cliente` |
+
+### data.update
+
+Changes columns of a remembered record via Web API, e.g. to do what another system or user would do. Columns are logical names. A form which is open does not show the change before it is refreshed.
+
+*Altera via Web API colunas de um registo memorizado. As colunas são nomes lógicos. Um formulário aberto só mostra a alteração depois de atualizado.*
+
+| English | Português |
+| --- | --- |
+| `Update {{customer}} via API` | `Atualizar {{cliente}} por API` |
+
+Needs a table or a nested list below it.
+
+### data.check
+
+Checks columns of a remembered record via Web API, also those which are not on a form. Columns are logical names. Nothing or "empty" as value means that the column has none. Choices can be given by label or number.
+
+*Verifica via Web API colunas de um registo memorizado, mesmo que não estejam num formulário. Nenhum valor ou "vazio" significa que a coluna está vazia.*
+
+| English | Português |
+| --- | --- |
+| `Check {{customer}} via API` | `Verificar {{cliente}} por API` |
+
+Needs a table or a nested list below it.
 
 ### data.link
 

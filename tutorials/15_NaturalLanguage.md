@@ -108,7 +108,7 @@ Use headings below the second level (`###`) to group steps. They have no effect,
 
 ## Tables and nested lists
 
-Some steps need rows of data: `Fill in the form`, and `Create ... via API`. Give the rows as a nested list of `name: value`:
+Some steps need rows of data: `Fill in the form`, and `Create ... via API`, `Update ... via API` and `Check ... via API`. Give the rows as a nested list of `name: value`:
 
 ```markdown
 ## Rows as a nested list
@@ -155,6 +155,23 @@ In these rows, `true` and `false` are written as booleans, plain numbers as numb
   - lastname: Doe
   - parentcustomerid: {{company}}
 - Open the record {{person}}
+
+### Cleanup
+- Delete all test data
+```
+
+A remembered record can be changed and checked without a form, also for columns which no form shows. Checks wait for plug-ins and flows, up to `assertTimeout`:
+
+```markdown
+## What happens behind the form
+- Create an account via API as customer:
+  - name: Fabrikam {{random}}
+- Update {{customer}} via API:
+  - creditonhold: true
+- Check {{customer}} via API:
+  - creditonhold: true
+  - creditlimit: empty
+- {{customer}} has no contacts via API
 
 ### Cleanup
 - Delete all test data

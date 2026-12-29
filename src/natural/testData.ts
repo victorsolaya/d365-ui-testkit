@@ -34,7 +34,7 @@ const usualLookups = (parent: string) => ["parentcustomerid", "customerid", "reg
 /**
  * Finds the lookup column which makes a record of one table belong to a record of another one
  */
-export const findParentLookup = async (metadata: Pick<Metadata, "getLookupsTo">, child: string, parent: string): Promise<string> => {
+export const findParentLookup = async (metadata: Pick<Metadata, "getLookupsTo">, child: string, parent: string, advice = "Create these records one by one with \"Create ... via API\", which names the column."): Promise<string> => {
     const lookups = await metadata.getLookupsTo(child, parent);
     const usual = usualLookups(parent).find(name => lookups.includes(name));
 
@@ -45,7 +45,7 @@ export const findParentLookup = async (metadata: Pick<Metadata, "getLookupsTo">,
     // Guessing would create records which look right but are related in the wrong way
     if (lookups.length !== 1) {
         throw new Error(lookups.length
-            ? `${child} has several lookups to ${parent}: ${lookups.join(", ")}. Create these records one by one with "Create ... via API", which names the column.`
+            ? `${child} has several lookups to ${parent}: ${lookups.join(", ")}. ${advice}`
             : `${child} has no lookup to ${parent}. For many-to-many relationships, create the records with "Create ... via API" and link them with "Link ... with ... through ...".`);
     }
 

@@ -93,8 +93,8 @@ export interface CountWords {
 /**
  * Builds all sentences for "<subject> has [at least|at most|...] <n> records"
  */
-export const countSentences = (words: CountWords & { be: string; have: string; records: string }, subject: string, emptySubject: string): Array<StepPattern> => [
-    ...withConstants({ mode: "exact", count: "0" }, `${subject} ${words.none}`, `${emptySubject} ${words.be} ${words.empty}`),
+export const countSentences = (words: CountWords & { be: string; have: string; records: string }, subject: string, emptySubject?: string): Array<StepPattern> => [
+    ...withConstants({ mode: "exact", count: "0" }, `${subject} ${words.none}`, ...(emptySubject ? [`${emptySubject} ${words.be} ${words.empty}`] : [])),
     ...withConstants({ mode: "min" }, `${subject} ${words.have} ${words.min} {count#} ${words.records}`),
     ...withConstants({ mode: "max" }, `${subject} ${words.have} ${words.max} {count#} ${words.records}`),
     ...withConstants({ mode: "more" }, `${subject} ${words.have} ${words.more} {count#} ${words.records}`),

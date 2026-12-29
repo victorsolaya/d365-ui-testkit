@@ -182,6 +182,55 @@ describe("Views, lookups, notifications, processes and waiting", () => {
         await session.xrmTest.page.reload();
     });
 
+    test("changes, checks and counts records via API", async () => {
+        const result = await run(session, `
+# Web API
+
+## Changes and checks
+- Create an account via API as company
+  - name: Api {{random}}
+  - telephone1: 0123
+- Update {{company}} via API
+  - telephone1: 0987
+  - creditlimit: 1500.50
+  - customertypecode: 3
+- Check {{company}} via API
+  - name: Api {{random}}
+  - telephone1: 0987
+  - creditlimit: 1500.5
+  - customertypecode: Customer
+  - websiteurl: empty
+  - primarycontactid:
+- {{company}} has no contacts via API
+- Create a contact via API as person
+  - lastname: Api
+  - parentcustomerid: {{company}}
+- Update {{company}} via API
+  - primarycontactid: {{person}}
+  - telephone1: null
+- Comprobar {{company}} por API
+  - primarycontactid: {{person}}
+  - telephone1: vacío
+- {{company}} has 1 contact via API
+- {{company}} tiene al menos 1 contacto por API
+- Wait until {{company}} has 1 contact via API
+
+### Cleanup
+- Delete all test data
+`);
+
+        expect(failures(result)).toEqual([]);
+
+        const runner = new NaturalRunner(session.xrmTest, { assertTimeout: 200 });
+        const fails = (steps: string) => runner.runSteps(steps).then(() => "passed", (e: Error) => e.message);
+
+        await runner.runSteps("Open the account \"Contoso\"\nRemember the record as contoso");
+        expect(await fails("Check {{contoso}} via API:\n  - telephone1: 1\n  - name: empty")).toContain("Expected column \"telephone1\" to be \"1\", but it is \"555-0100\"\nExpected column \"name\" to be empty, but it is \"Contoso\"");
+        expect(await fails("Check {{contoso}} via API:\n  - telefone1: 1")).toMatch(/no column "telefone1".*Did you mean: "telephone1"/);
+        expect(await fails("{{contoso}} has 7 contacts via API")).toMatch(/to have 7 record\(s\), but it has 2/);
+        expect(await fails("Check \"Contoso\" via API:\n  - name: 1")).toContain("not a remembered record");
+    });
+
     test("finds a text anywhere on the page", async () => {
         const runner = new NaturalRunner(session.xrmTest, { assertTimeout: 300 });
 

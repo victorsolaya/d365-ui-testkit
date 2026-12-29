@@ -110,7 +110,8 @@ if (app.requestSingleInstanceLock()) {
 
             ui = undefined;
             event.preventDefault();
-            closing.close().catch(() => undefined).finally(() => app.quit());
+            // A second quit never came to an end, and the program stayed without a window
+            closing.close().catch(() => undefined).finally(() => app.exit());
         }
     });
     app.whenReady().then(() => {

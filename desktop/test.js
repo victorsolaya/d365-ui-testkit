@@ -107,6 +107,20 @@ const main = async () => {
         assert.equal(JSON.parse(readFileSync(path.join(project, "d365-test.config.json"), "utf8")).artifactsDir, videos);
         assert.ok(existsSync(path.join(project, "scenarios", "approval.d365.md")));
         console.log("ok   opened again with everything kept");
+
+        // The program ends for another project. The new one would stay open here, so it is not started.
+        const program = running.app.process();
+        const ended = new Promise((resolve, reject) => {
+            program.once("exit", resolve);
+            setTimeout(() => reject(new Error("The program did not end for another project")), 15000).unref();
+        });
+
+        await running.app.evaluate(({ app }) => { app.relaunch = () => undefined; });
+        await running.page.locator("nav button").last().click();
+        await running.page.locator("#changeProject").click().catch(() => undefined);
+        await ended;
+        running = undefined;
+        console.log("ok   ended for another project");
     }
     catch (e) {
         console.error(e);

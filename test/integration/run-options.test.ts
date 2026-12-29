@@ -32,11 +32,11 @@ test("runs the scenario at a line and reports to other programs", async () => {
         const events = out.split("\n").map(line => JSON.parse(line) as { event: string; name?: string; line?: number; failedLine?: number; status?: string; error?: string; step?: { line: number; status: string } });
 
         expect(code).toBe(1);
-        expect(events.map(e => e.event)).toEqual(["scenarioStart", "step", "step", "scenarioEnd"]);
+        expect(events.map(e => e.event)).toEqual(["scenarioStart", "stepStart", "step", "stepStart", "step", "scenarioEnd", "session"]);
         expect(events[0]).toMatchObject({ name: "Second", line: 6 });
-        expect(events[2].step).toMatchObject({ line: 8, status: "failed" });
-        expect(events[3]).toMatchObject({ line: 6, status: "failed", failedLine: 8 });
-        expect(events[3].error).toContain("0 record");
+        expect(events[4].step).toMatchObject({ line: 8, status: "failed" });
+        expect(events[5]).toMatchObject({ line: 6, status: "failed", failedLine: 8 });
+        expect(events[5].error).toContain("0 record");
         expect((await run("scenarios/c.d365.md:1")).err).toContain("There is no scenario at scenarios/c.d365.md:1");
         expect((await run("scenarios/c.d365.md:7", "--watch")).code).toBe(2);
     }
@@ -51,7 +51,7 @@ afterAll(async () => {
 });
 
 test("runs files in parallel and writes a report with pictures and traces", async () => {
-    const { code, out, err } = await run("--workers", "2", "--html", "--trace", "--assert-timeout", "300");
+    const { code, out, err } = await run("--workers", "2", "--html", "--trace", "--video", "--assert-timeout", "300");
 
     expect(err).toBe("");
     expect(code).toBe(1);
@@ -67,6 +67,12 @@ test("runs files in parallel and writes a report with pictures and traces", asyn
     expect(report.match(/src="data:image\/jpeg;base64,/g)?.length).toBeGreaterThanOrEqual(3);
     expect(report.indexOf("Accounts")).toBeLessThan(report.indexOf("Contacts"));
     expect(await readdir("reports/traces")).toHaveLength(2);
+    // A film for each scenario, next to the report. Without ffmpeg it is only told, the scenarios run anyway.
+    if (!out.includes("No video") && !err.includes("No video")) {
+        expect(await readdir("reports/videos")).toHaveLength(2);
+        expect(existsSync(decodeURI(/<video[^>]*src="(videos\/[^"]+)"/.exec(report)![1]).replace(/^/, "reports/"))).toBe(true);
+    }
+
     expect(existsSync(decodeURI(/href="(traces\/[^"]+)"/.exec(report)![1]).replace(/^/, "reports/"))).toBe(true);
 });
 

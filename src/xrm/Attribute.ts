@@ -237,7 +237,7 @@ export class Attribute extends XrmModule {
 
         if (index < 0) {
             await this._page.keyboard.press("Escape");
-            throw new Error(`Lookup '${attributeName}' does not offer '${recordName}' when searching for '${text}'. It offers: ${results.map(r => `'${r}'`).join(", ") || "nothing"}`);
+            throw new Error(`Lookup '${attributeName}' does not offer '${recordName}' when searching for '${text}'. It offers: ${results.map(r => `'${r}'`).join(", ") || "nothing. Many lookups are filtered, e.g. only offer contacts of the same account"}`);
         }
 
         await this._page.locator(`li[data-id*='LookupResultsDropdown_${attributeName}_resultsContainer']`).filter({ visible: true }).nth(index).click();

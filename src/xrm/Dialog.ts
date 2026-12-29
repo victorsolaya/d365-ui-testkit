@@ -66,6 +66,22 @@ export class Dialog extends XrmModule {
     };
 
     /**
+     * Closes a hint on new features or another message of Microsoft which covers the app, i.e. a hint, or a dialog which only has an icon for closing.
+     * Errors and other dialogs which have a button with a text stay open.
+     *
+     * @returns Whether there was one
+     */
+    closeHint = async (): Promise<boolean> => {
+        const button = this._page.locator(D365Selectors.PopUp.hint)
+            .filter({ hasNot: this._page.locator("button").filter({ hasText: /\S/ }) })
+            .or(this._page.locator(D365Selectors.PopUp.bubble))
+            .filter({ visible: true })
+            .locator("button").filter({ hasNotText: /\S/, visible: true }).first();
+
+        return await button.isVisible() && button.click({ timeout: 5000 }).then(() => true, () => false);
+    };
+
+    /**
      * Confirms the current dialog, i.e. clicks its confirm / OK button
      *
      * @param timeout Time in ms to wait for the dialog to appear. Defaults to the timeout of the settings.

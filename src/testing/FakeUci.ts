@@ -70,6 +70,10 @@ export interface FakeUciOptions {
      * @default false
      */
     workList?: boolean;
+    /** Opening a form shows an announcement like those of Microsoft */
+    hints?: boolean;
+    /** The start page asks before it is left, where cancelling means staying */
+    leavePrompt?: boolean;
 
     /**
      * Whether to ask "Stay signed in?" after signing in
@@ -192,7 +196,7 @@ export const startFakeUci = async (options: FakeUciOptions = {}): Promise<FakeUc
                 return send(response, 302, "", { Location: "/main.aspx?forceUCI=1&pagetype=apps" });
             }
 
-            return sendAsset(response, "main.html", { language: options.language ?? "en", latency: options.latency, appSelection, workList: options.workList });
+            return sendAsset(response, "main.html", { language: options.language ?? "en", latency: options.latency, appSelection, workList: options.workList, hints: options.hints, leavePrompt: options.leavePrompt });
         }
 
         if (route === "/login") {

@@ -295,6 +295,12 @@ export class Form extends XrmModule {
         }
 
         if (!formOpen) {
+            const dialog = await this.xrmUiTest.Dialog.get();
+
+            if (dialog.isOpen) {
+                throw new Error(`The form can't be read, because Dynamics 365 shows a dialog: ${[dialog.title, dialog.text].filter(Boolean).join(" - ")}`);
+            }
+
             throw new Error("No form is open. Open a record or the form for a new one first, e.g. with the step \"Create a new account\" or Navigation.openCreateForm(\"account\").");
         }
 

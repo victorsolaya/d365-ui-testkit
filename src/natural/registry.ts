@@ -81,6 +81,18 @@ export class StepRegistry {
     }
 
     /**
+     * Removes a step
+     */
+    unregister(id: string): void {
+        const index = this._steps.findIndex(step => step.id === id);
+
+        if (index >= 0) {
+            this._steps.splice(index, 1);
+            this._compiled.delete(id);
+        }
+    }
+
+    /**
      * Finds the step which understands the sentence
      *
      * @param language Language of the scenario, its sentences are tried first. Anything which is not a language counts as not given.
@@ -126,11 +138,11 @@ export class StepRegistry {
     /**
      * Finds the examples which are most similar to a sentence that was not understood
      */
-    suggest(text: string, limit = 3): Array<string> {
+    suggest(text: string, language?: string, limit = 3): Array<string> {
         const wanted = foldText(text.replace(/"[^"]*"|\{\{[^}]*\}\}/g, "\"\""));
 
         return this._steps
-            .flatMap(step => STEP_LANGUAGES.flatMap(language => step.examples[language] ?? []))
+            .flatMap(step => (isStepLanguage(language) ? [language] : STEP_LANGUAGES).flatMap(l => step.examples[l] ?? []))
             .map(example => ({ example, score: similarity(wanted, foldText(example.replace(/"[^"]*"|\{\{[^}]*\}\}/g, "\"\""))) }))
             .filter(e => e.score >= 0.4)
             .sort((a, b) => b.score - a.score)

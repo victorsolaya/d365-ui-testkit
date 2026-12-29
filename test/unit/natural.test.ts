@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { builtInSteps, compilePattern, defaultRegistry, matchSentence, parseFeature, parseSentence, parseSteps, StepRegistry, validateFeature } from "../../src/natural";
 import { argFromText, coerceValue, lookupVariable, parseDate, parseNumber, valueMatches } from "../../src/natural/values";
-import { parseCount } from "../../src/natural/resolver";
-import type { FormAttributeInfo } from "../../src";
+import { parseCount, resolveField } from "../../src/natural/resolver";
+import type { FormAttributeInfo, FormDescription } from "../../src";
 
 const match = (text: string) => {
     const result = defaultRegistry.match(text);
@@ -14,7 +14,7 @@ describe("Sentences", () => {
     test("replaces quoted values and variables by tokens", () => {
         const sentence = parseSentence("- Set \"Account Name\" to “Contoso Ltd.” and {{ other }}.");
 
-        expect(sentence.values).toEqual([{ text: "Account Name", isVariable: false }, { text: "Contoso Ltd.", isVariable: false }, { text: "{{other}}", isVariable: true }]);
+        expect(sentence.values).toEqual([{ text: "Account Name", source: "\"Account Name\"", isVariable: false }, { text: "Contoso Ltd.", source: "“Contoso Ltd.”", isVariable: false }, { text: "{{other}}", source: "{{ other }}", isVariable: true }]);
         expect(sentence.folded).toBe("set ⟦0⟧ to ⟦1⟧ and ⟦2⟧");
     });
 
@@ -25,7 +25,7 @@ describe("Sentences", () => {
     });
 
     test("keeps apostrophes inside words", () => {
-        expect(parseSentence("Credit Limit isn’t 'visible'").values).toEqual([{ text: "visible", isVariable: false }]);
+        expect(parseSentence("Credit Limit isn’t 'visible'").values).toEqual([{ text: "visible", source: "'visible'", isVariable: false }]);
         expect(parseSentence("Credit Limit isn't visible").values).toEqual([]);
     });
 
@@ -62,6 +62,13 @@ describe("Step catalog", () => {
 
                 for (const example of step.examples[language] ?? []) {
                     const found = defaultRegistry.match(example);
+
+                    // A word such as "se" is a part of the sentence, never the name of something
+                    const filler = Object.values(found?.args ?? {}).find(arg => !arg.quoted && /^(se|no|the|a|an|el|la|los|las|un|una|if|si)$/i.test(arg.text));
+
+                    if (filler) {
+                        wrong.push(`"${example}" takes "${filler.text}" for a name`);
+                    }
 
                     if (found?.step.id !== step.id) {
                         wrong.push(`"${example}" → ${found?.step.id ?? "not understood"} (expected ${step.id})`);
@@ -174,6 +181,34 @@ describe("Values", () => {
         expect(parseNumber("1,500.75")).toBe(1500.75);
         expect(parseNumber("-3")).toBe(-3);
         expect(parseNumber("abc")).toBeUndefined();
+        expect(parseNumber("1.234.567")).toBe(1_234_567);
+        expect(parseNumber("0.125")).toBe(0.125);
+        expect(parseNumber("1.2340")).toBe(1.234);
+        // Nobody knows whether this is fifty or fifty thousand
+        expect(parseNumber("50.000 €")).toBeUndefined();
+        expect(parseNumber("1,500")).toBeUndefined();
+    });
+
+    test("quotes inside of a value are a part of it", () => {
+        const valueOf = (sentence: string) => defaultRegistry.match(sentence)!.args.value;
+
+        expect(valueOf("Poner Nombre a \"Tubo \"XL\" rojo\"").text).toBe("Tubo \"XL\" rojo");
+        expect(valueOf("Poner Nombre a Tubo \"XL\"").text).toBe("Tubo \"XL\"");
+        expect(valueOf("Poner Categorías a \"A\", \"B\" y \"C\"").items).toEqual(["A", "B", "C"]);
+        expect(argFromText("5\" x 3\" y \"L\"", new Map())).toMatchObject({ text: "5\" x 3\" y \"L\"", items: ["5\" x 3\" y \"L\""] });
+        expect(argFromText("\"A\" y \"B\"", new Map()).items).toEqual(["A", "B"]);
+
+        const { scenarios: [scenario] } = parseFeature("# F\n\n## S\n- Set Name to \"<n>\"\n\n### Examples\n\n| n |\n| --- |\n| Uno \"XL\" |\n");
+
+        expect(scenario).toMatchObject({ outline: "S", steps: [{ text: "Set Name to “Uno \"XL\"”" }] });
+    });
+
+    test("dates which do not exist are no dates", () => {
+        for (const text of ["12/31/2026", "30/02/2026", "2026-02-30", "2026-02-30 10:00", "31/12/2026 25:00"]) {
+            expect(parseDate(text)).toBeUndefined();
+        }
+
+        expect(parseDate("29/02/2028")).toBeDefined();
         expect(coerceValue(arg("50000"), attribute("money"))).toEqual({ kind: "value", value: 50000 });
         expect(() => coerceValue(arg("1.5"), attribute("integer"))).toThrow("whole number");
         expect(() => coerceValue(arg("many"), attribute("money"))).toThrow("is not a number");
@@ -293,6 +328,24 @@ describe("Scenario files", () => {
         expect(feature.scenarios[0].steps[2].line).toBe(22);
     });
 
+    test("takes quotes around names and values of fields as in sentences", () => {
+        const { scenarios: [scenario] } = parseFeature("# F\n\n## S\n- Fill in the form:\n  - \"First Name\": Ana\n  - “Ratio: a/b”: \"x: y\"\n  - Size: 5\" pipe\n  - Notes: \"\"\n- Fill in the form:\n\n| Field | Value |\n| --- | --- |\n| \"Last Name\" | \"Test\" |\n");
+
+        expect(scenario.steps.map(s => s.table?.rows)).toEqual([[["First Name", "Ana"], ["Ratio: a/b", "\"x: y\""], ["Size", "5\" pipe"], ["Notes", "\"\""]], [["Last Name", "\"Test\""]]]);
+        // Values keep them until they are used, so that "123" is a text and others can stand around quotes which belong to it
+        expect(argFromText("«\"Test\"»", new Map()).text).toBe("\"Test\"");
+        expect(argFromText("\"Pipe 5\" x 3\"\"", new Map()).text).toBe("Pipe 5\" x 3\"");
+        expect(argFromText("\"{{who}}\"", new Map([["who", { id: "1", entityType: "account" }]])).variable).toMatchObject({ id: "1" });
+    });
+
+    test("keeps the quotes of examples, and block quotes as notes", () => {
+        const { scenarios } = parseFeature("# F\n\n## S\n> Left out: the price\n\n- Set Name to \"<n>\"\n- Search for \"Jane\" in <n> and select \"Jane Doe\"\n\n### Examples\n\n| n |\n| --- |\n| “a” and \"b\" |\n| «\"All\"» |\n");
+
+        expect(scenarios.map(s => s.steps[0].text)).toEqual(["Set Name to «“a” and \"b\"»", "Set Name to “\"All\"”"]);
+        expect(scenarios[0].steps[1].text).toBe("Search for \"Jane\" in “a” and \"b\" and select \"Jane Doe\"");
+        expect(scenarios[0].notes).toEqual(["Left out: the price"]);
+    });
+
     test("parses tables and nested lists", () => {
         expect(feature.scenarios[0].steps[0].table).toEqual({ rows: [["Account Name", "Contoso"], ["Credit Limit", "5000"]] });
         expect(feature.scenarios[0].steps[1].table).toEqual({ header: ["Field", "Value"], rows: [["Main Phone", "555 | 123"]] });
@@ -392,5 +445,20 @@ describe("Waiting for checks", () => {
         expect(messages("Wait until Status is \"Approved\"")).toEqual([]);
         expect(messages("Wait until save")).toEqual([expect.stringContaining("is not a check")]);
         expect(messages("Wait until saving fails")).toEqual([expect.stringContaining("is not a check")]);
+    });
+});
+
+describe("Fields with the same label", () => {
+    const form = (open: string) => ({
+        entityName: "account",
+        tabs: ["summary", "details"].map(name => ({ name, label: name, visible: true, expanded: name === open, sections: [] })),
+        attributes: [{ name: "telephone1" }, { name: "donotphone" }],
+        controls: [["telephone1", "summary"], ["donotphone", "details"]].map(([attribute, tab]) => ({ name: attribute, label: "Teléfono", type: "standard", attribute, visible: true, disabled: false, tab, tabLabel: tab }))
+    }) as unknown as FormDescription;
+
+    test("means the one on the open tab, or says where they are", () => {
+        expect(resolveField(form("summary"), "Teléfono").attribute.name).toBe("telephone1");
+        expect(resolveField(form("details"), "telefono").attribute.name).toBe("donotphone");
+        expect(() => resolveField(form("other"), "Teléfono")).toThrow("telephone1 (summary), donotphone (details)");
     });
 });

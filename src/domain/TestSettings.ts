@@ -33,6 +33,13 @@ export interface TestSettings {
     performanceMode?: boolean;
 
     /**
+     * Closes hints on new features and other messages of Microsoft whenever they show up. Dialogs of your own which only have an icon for closing are closed as well, so it is off by default.
+     *
+     * @default false
+     */
+    closeHints?: boolean;
+
+    /**
      * How often logging in is retried if it fails due to timeouts or network errors. Wrong credentials are never retried.
      *
      * @default 3

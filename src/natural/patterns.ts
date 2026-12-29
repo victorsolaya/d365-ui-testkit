@@ -4,28 +4,41 @@ import type { StepPattern } from "./types";
 
 export const withConstants = (constants: Record<string, string>, ...patterns: Array<string>): Array<StepPattern> => patterns.map(pattern => ({ pattern, with: constants }));
 
+/** Websites (Power Pages) are open in a browser context of their own, custom pages and canvas apps live in a frame of D365. Dialogs and the screen are for anything else which D365 shows. */
+export type WebTarget = "website" | "custom" | "dialog" | "screen";
+
+const TARGETS: Array<WebTarget> = ["website", "custom", "dialog", "screen"];
+
 export interface WebWords {
-    /** "on the website" and "on the custom page" */
-    on: Record<"website" | "custom", string>;
+    /** "on the website", "on the custom page", "in the dialog" and "on the screen" */
+    on: Record<WebTarget, string>;
     /** Everything in front of the name */
     click: string;
     /** Sentences with {field} and {value} */
     set: Array<string>;
+    /** Sentences with {file} and {name} */
+    upload: string;
     shown: string;
     notShown: string;
     is: string;
 }
 
 /** Sentences about websites and custom pages always say where they act, so they can't be mistaken for those about forms */
-export const webSentences = ({ on, click, set, shown, notShown, is }: WebWords) => {
-    const each = (...sentences: Array<string>) => (["website", "custom"] as const).flatMap(target => withConstants({ target }, ...sentences.map(s => `${on[target]}[,] ${s}`)));
+export const webSentences = ({ on, click, set, upload, shown, notShown, is }: WebWords) => {
+    const each = (...sentences: Array<string>) => TARGETS.flatMap(target => withConstants({ target }, ...sentences.map(s => `${on[target]}[,] ${s}`)));
+    // The place can also come last if what is in front of it is quoted: Click "Send" in the dialog
+    const both = (...sentences: Array<string>) => [
+        ...each(...sentences),
+        ...TARGETS.flatMap(target => withConstants({ target }, ...sentences.filter(s => s.endsWith("*}")).map(s => `${s.slice(0, -2)}!} ${on[target]}`)))
+    ];
 
     return {
-        click: each(`${click}{name*}`),
-        set: each(...set),
-        shows: (["website", "custom"] as const).flatMap(target => [
-            ...withConstants({ target, negate: "true" }, `${on[target]}[,] {text+} ${notShown}`, `${on[target]}[,] ${notShown} {text*}`),
-            ...withConstants({ target, negate: "" }, `${on[target]}[,] {text+} ${shown}`, `${on[target]}[,] ${shown} {text*}`)
+        click: both(`${click}{name*}`),
+        set: both(...set),
+        upload: both(upload),
+        shows: TARGETS.flatMap(target => [
+            ...withConstants({ target, negate: "true" }, `${on[target]}[,] {text+} ${notShown}`, `${on[target]}[,] ${notShown} {text*}`, `{text!} ${notShown} ${on[target]}`),
+            ...withConstants({ target, negate: "" }, `${on[target]}[,] {text+} ${shown}`, `${on[target]}[,] ${shown} {text*}`, `{text!} ${shown} ${on[target]}`)
         ]),
         hasValue: each(`{field+} ${is} {value*}`)
     };

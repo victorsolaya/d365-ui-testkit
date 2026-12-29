@@ -10,9 +10,9 @@
 export const D365Selectors = {
     Login: {
         /** Email / UPN input of the Entra ID sign in page */
-        userName: "input[name='loginfmt'], input#usernameEntry, #i0116",
-        /** Password input of the Entra ID sign in page */
-        password: "input[name='passwd'], [data-testid='passwordEntry'], #i0118",
+        userName: ":is(input[name='loginfmt'], input#usernameEntry, #i0116):not([aria-hidden='true'], .moveOffScreen)",
+        /** Password input of the Entra ID sign in page. The page which asks for the user has one as well, outside of the screen. */
+        password: ":is(input[name='passwd'], [data-testid='passwordEntry'], #i0118):not([aria-hidden='true'], .moveOffScreen)",
         /** Input for the time based one time password (TOTP) */
         otp: "input[name='otc'], #idTxtBx_SAOTCC_OTC",
         /** Marker which is only present on the "Stay signed in?" prompt */
@@ -25,6 +25,11 @@ export const D365Selectors = {
         otherAccountTile: "#otherTile, #otherTileText",
         /** "Work or school account" tile, shown if the email belongs to a personal account as well */
         workAccountTile: "#aadTile",
+        /** Leaves the approval on the phone for the password: the link itself, or the list with all ways to sign in and its entry */
+        usePassword: "#idA_PWD_SwitchToPassword, [data-value='Password'], [data-test-cred-id='password' i], a:text-matches('(use|usar|utilizar).*(password|contraseña)', 'i'), [role='button']:text-matches('(use|usar|utilizar).*(password|contraseña)', 'i')",
+        otherWays: "#idA_PWD_SwitchToCredPicker",
+        /** Number which has to be entered on the phone */
+        approvalNumber: "#idRichContext_DisplaySign, #displaySign",
         /** Link for choosing a different MFA method when a push notification is the default */
         mfaOtherWay: "#signInAnotherWay",
         /** MFA method tile for entering a code of an authenticator app */
@@ -32,7 +37,15 @@ export const D365Selectors = {
         /** Error messages on the sign in page. If one of those is shown, logging in is aborted without retrying */
         error: "#usernameError, #passwordError, #idSpan_SAOTCC_Error_OTC, #errorText"
     },
+    /** Button of the banner "Some components of this app require you to sign in". The id has a guid in between, and other notifications with a button have it as well. */
+    SignInBanner: {
+        button: "button[id^='formnotification_'][id$='button0']"
+    },
     PopUp: {
+        /** Hints on new features which point to something. They may have a button with a text ("Got it") besides the icon for closing. */
+        bubble: ".ms-TeachingBubble-content, .fui-TeachingPopoverSurface",
+        /** Other messages of Microsoft. Their button has an icon only. */
+        hint: "[id^='dialogView']:not(:has([data-id*='errorDialog'], [id*='errorDialog']), [data-id*='errorDialog'] *)",
         cancel: "#cancelButton, button[data-id='cancelButton']",
         confirm: "#confirmButton, button[data-id='confirmButton']",
         ok: "#okButton, button[data-id='okButton'], button[data-id*='ok_id'], button[data-id='errorOkButton']",

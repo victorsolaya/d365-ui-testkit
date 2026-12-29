@@ -58,8 +58,7 @@ const TAB_STATES: Array<StateWords> = [
 
 const statePatterns = (subject: string, states: Array<StateWords>) => stateSentences(FR, subject, states);
 
-const countPatterns = (subject: string, emptySubject: string) => countSentences({
-    ...FR,
+const COUNT_WORDS = {
     min: "(au moins|au minimum|un minimum de|pas moins de)",
     max: "(au maximum|au plus|un maximum de|pas plus de|jusqu'à)",
     more: "plus de",
@@ -67,7 +66,9 @@ const countPatterns = (subject: string, emptySubject: string) => countSentences(
     exact: "[exactement ]",
     none: `(n'a|ne contient|n'affiche|ne montre|ne doit avoir|ne doit contenir|ne doit afficher) (aucun |aucune |pas d'|pas de )${FR.records}`,
     empty: "vide"
-}, subject, emptySubject);
+};
+
+const countPatterns = (subject: string, emptySubject: string) => countSentences({ ...FR, ...COUNT_WORDS }, subject, emptySubject);
 
 // Negative operators come first, as the positive ones are part of them
 const FILTER_OPERATORS: Array<[operator: string, words: string]> = [
@@ -603,6 +604,21 @@ export const fr: LanguagePack = {
         description: "Crée par l'API Web un enregistrement avec des enregistrements liés. Leur nom se compose de {{random}}, de leur table et d'un numéro : \"{{random}} account\", \"{{random}} contact 1\". Les colonnes du premier enregistrement peuvent être indiquées sous l'étape.",
         patterns: ["(préparer|prépare|préparez) ~{entity+} avec {related+} comme {name}", "(préparer|prépare|préparez) ~{entity+} avec {related+}"],
         examples: ["Préparer un compte avec 3 contacts et une opportunité comme client"]
+    },
+    "data.update": {
+        description: "Modifie par la Web API des colonnes d'un enregistrement mémorisé. Les colonnes sont des noms logiques. Un formulaire ouvert n'affiche la modification qu'après actualisation.",
+        patterns: [`(modifier|modifie|modifiez|mettre à jour|mets à jour|mettez à jour) ~[enregistrement ]{record!} ${FR.api}[ avec ~(valeurs|données)[ suivantes]]`],
+        examples: ["Modifier {{client}} via l'API"]
+    },
+    "data.check": {
+        description: "Vérifie par la Web API des colonnes d'un enregistrement mémorisé, même absentes des formulaires. Aucune valeur ou \"vide\" signifie que la colonne est vide.",
+        patterns: [`(vérifier|vérifie|vérifiez|contrôler|contrôle|contrôlez) ~[enregistrement ]{record!} ${FR.api}[ avec ~(valeurs|données)[ suivantes]]`],
+        examples: ["Vérifier {{client}} via l'API"]
+    },
+    "data.count": {
+        description: "Vérifie par la Web API combien d'enregistrements d'une table appartiennent à un enregistrement mémorisé.",
+        patterns: countSentences({ ...FR, ...COUNT_WORDS, none: `(n'a|n'ont|ne contient|ne doit avoir) (aucun|aucune) {entity+} ${FR.api}`, records: `{entity+} ${FR.api}` }, `${FR.check}{record!}`),
+        examples: ["{{client}} a 2 contacts via l'API", "{{client}} n'a aucune opportunité via l'API"]
     },
     "data.link": {
         description: "Lie par l'API Web deux enregistrements mémorisés d'une relation plusieurs à plusieurs, avec le nom de la relation.",

@@ -29,6 +29,7 @@
 - Block quotes below the heading of a scenario, where the AI says what it could not express, are shown in the steps, the results and the report.
 - The config key `timezone` (e.g. `America/Lima`) for test users whose time zone in Dynamics 365 differs from the one of the computer. Dates were off by a day.
 - "The page contains ..." finds a text anywhere on the screen, also without a form. "Page" was taken for the name of a field.
+- "Update {{customer}} via API", "Check {{customer}} via API" and "{{customer}} has 2 contacts via API" change, check and count records without a form.
 
 ### Changed
 

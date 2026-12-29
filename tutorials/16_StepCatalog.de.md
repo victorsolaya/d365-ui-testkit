@@ -445,6 +445,17 @@ Refreshes a subgrid.
 
 ## Checks / Prüfungen
 
+### data.count
+
+Checks via Web API how many records of a table belong to a remembered record, also if no subgrid shows them. They are found through the usual lookup, such as the customer.
+
+*Prüft über die Web API, wie viele Datensätze einer Tabelle zu einem gemerkten Datensatz gehören.*
+
+| English | Deutsch |
+| --- | --- |
+| `{{customer}} has 2 contacts via API` | `{{kunde}} hat 2 Kontakte über die API` |
+| `{{customer}} has no opportunities via API` | `{{kunde}} hat keine Verkaufschancen über die API` |
+
 ### checks.quickCreate
 
 Checks whether the quick create form of a table is open, and waits for it. Use it after a button which opens one, or the next steps change the form behind it.
@@ -733,6 +744,30 @@ Creates a record with related records via Web API. They are named after {{random
 | English | Deutsch |
 | --- | --- |
 | `Prepare an account with 3 contacts and an opportunity as customer` | `Bereite eine Firma mit 3 Kontakten und einer Verkaufschance als Kunde vor` |
+
+### data.update
+
+Changes columns of a remembered record via Web API, e.g. to do what another system or user would do. Columns are logical names. A form which is open does not show the change before it is refreshed.
+
+*Ändert Spalten eines gemerkten Datensatzes über die Web API. Die Spalten sind logische Namen. Ein offenes Formular zeigt die Änderung erst nach dem Aktualisieren.*
+
+| English | Deutsch |
+| --- | --- |
+| `Update {{customer}} via API` | `Aktualisiere {{kunde}} über die API` |
+
+Needs a table or a nested list below it.
+
+### data.check
+
+Checks columns of a remembered record via Web API, also those which are not on a form. Columns are logical names. Nothing or "empty" as value means that the column has none. Choices can be given by label or number.
+
+*Prüft Spalten eines gemerkten Datensatzes über die Web API, auch wenn sie auf keinem Formular sind. Kein Wert oder „leer“ bedeutet, dass die Spalte leer ist.*
+
+| English | Deutsch |
+| --- | --- |
+| `Check {{customer}} via API` | `Prüfe {{kunde}} über die API` |
+
+Needs a table or a nested list below it.
 
 ### data.link
 

@@ -65,12 +65,16 @@ const FIELD_STATES: Array<State> = [
     ["empty", "notEmpty", "leer", "(ausgefüllt|befüllt|gefüllt)"]
 ];
 
+const HAVE = "(hat|haben|enthält|enthalten|zeigt|zeigen)";
+
+const COUNT_WORDS = {
+    min: "(mindestens|wenigstens|minimal)", max: "(höchstens|maximal|bis zu|nicht mehr als)", more: "mehr als", less: "weniger als",
+    exact: "[genau ]", none: `${HAVE} (keine|keinen) ${DE.records}`, empty: "leer"
+};
+
 const counts = (subject: string, emptySubject: string): Array<StepPattern> => {
-    const have = "(hat|haben|enthält|enthalten|zeigt|zeigen)";
-    const words = {
-        min: "(mindestens|wenigstens|minimal)", max: "(höchstens|maximal|bis zu|nicht mehr als)", more: "mehr als", less: "weniger als",
-        exact: "[genau ]", none: `${have} (keine|keinen) ${DE.records}`, empty: "leer"
-    };
+    const have = HAVE;
+    const words = COUNT_WORDS;
     const final = `${DE.checkThat}${subject}`;
     const amounts: Array<[mode: string, words: string]> = [["min", words.min], ["max", words.max], ["more", words.more], ["less", words.less], ["exact", words.exact.trim()]];
 
@@ -806,6 +810,21 @@ export const de: LanguagePack = {
         description: "Legt über die Web-API einen Datensatz mit zugehörigen Datensätzen an. Sie heißen nach {{random}}, ihrer Tabelle und einer Nummer: \"{{random}} account\", \"{{random}} contact 1\". Spalten des ersten Datensatzes können unter dem Schritt stehen.",
         patterns: ["(bereite|bereiten) ~{entity+} mit {related+} als {name} vor", "(bereite|bereiten) ~{entity+} mit {related+} vor", "~{entity+} mit {related+} als {name} vorbereiten", "~{entity+} mit {related+} vorbereiten"],
         examples: ["Bereite eine Firma mit 3 Kontakten und einer Verkaufschance als Kunde vor"]
+    },
+    "data.update": {
+        description: "Ändert Spalten eines gemerkten Datensatzes über die Web API. Die Spalten sind logische Namen. Ein offenes Formular zeigt die Änderung erst nach dem Aktualisieren.",
+        patterns: [`(aktualisiere|aktualisieren|ändere|ändern)${YOU} ~[datensatz ]{record!} ${DE.api}[ mit ~folgenden (werten|daten)]`, `~[datensatz ]{record!} ${DE.api}[ mit ~folgenden (werten|daten)] (aktualisieren|ändern)`],
+        examples: ["Aktualisiere {{kunde}} über die API"]
+    },
+    "data.check": {
+        description: "Prüft Spalten eines gemerkten Datensatzes über die Web API, auch wenn sie auf keinem Formular sind. Kein Wert oder „leer“ bedeutet, dass die Spalte leer ist.",
+        patterns: [`${CHECK_VERBS}${YOU} ~[datensatz ]{record!} ${DE.api}[ mit ~folgenden (werten|daten)]`, `~[datensatz ]{record!} ${DE.api}[ mit ~folgenden (werten|daten)] (prüfen|überprüfen)`],
+        examples: ["Prüfe {{kunde}} über die API"]
+    },
+    "data.count": {
+        description: "Prüft über die Web API, wie viele Datensätze einer Tabelle zu einem gemerkten Datensatz gehören.",
+        patterns: countSentences({ ...COUNT_WORDS, be: DE.be, have: HAVE, none: `${HAVE} (keine|keinen) {entity+} ${DE.api}`, records: `{entity+} ${DE.api}` }, `${DE.check}{record!}`),
+        examples: ["{{kunde}} hat 2 Kontakte über die API", "{{kunde}} hat keine Verkaufschancen über die API"]
     },
     "data.link": {
         description: "Verknüpft zwei gemerkte Datensätze einer n:n-Beziehung über die Web API, mit dem Namen der Beziehung.",

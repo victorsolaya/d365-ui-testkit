@@ -445,6 +445,17 @@ Refreshes a subgrid.
 
 ## Checks / Comprobaciones
 
+### data.count
+
+Checks via Web API how many records of a table belong to a remembered record, also if no subgrid shows them. They are found through the usual lookup, such as the customer.
+
+*Comprueba por Web API cuántos registros de una tabla pertenecen a un registro recordado, aunque no los muestre ninguna subcuadrícula. Se encuentran por la búsqueda habitual, como el cliente.*
+
+| English | Español |
+| --- | --- |
+| `{{customer}} has 2 contacts via API` | `{{cliente}} tiene 2 contactos por API` |
+| `{{customer}} has no opportunities via API` | `{{cliente}} no tiene oportunidades por API` |
+
 ### checks.quickCreate
 
 Checks whether the quick create form of a table is open, and waits for it. Use it after a button which opens one, or the next steps change the form behind it.
@@ -733,6 +744,30 @@ Creates a record with related records via Web API. They are named after {{random
 | English | Español |
 | --- | --- |
 | `Prepare an account with 3 contacts and an opportunity as customer` | `Preparar una cuenta con 3 contactos y una oportunidad como cliente` |
+
+### data.update
+
+Changes columns of a remembered record via Web API, e.g. to do what another system or user would do. Columns are logical names. A form which is open does not show the change before it is refreshed.
+
+*Cambia por Web API columnas de un registro recordado, p. ej. para hacer lo que haría otro sistema u otro usuario. Las columnas son nombres lógicos. Un formulario abierto no muestra el cambio hasta que se actualiza.*
+
+| English | Español |
+| --- | --- |
+| `Update {{customer}} via API` | `Actualizar {{cliente}} por API` |
+
+Needs a table or a nested list below it.
+
+### data.check
+
+Checks columns of a remembered record via Web API, also those which are not on a form. Columns are logical names. Nothing or "empty" as value means that the column has none. Choices can be given by label or number.
+
+*Comprueba por Web API columnas de un registro recordado, también las que no están en un formulario. Las columnas son nombres lógicos. Nada o "vacío" como valor significa que la columna no tiene ninguno. Las opciones se pueden indicar por etiqueta o número.*
+
+| English | Español |
+| --- | --- |
+| `Check {{customer}} via API` | `Comprobar {{cliente}} por API` |
+
+Needs a table or a nested list below it.
 
 ### data.link
 

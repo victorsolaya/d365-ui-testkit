@@ -437,6 +437,61 @@ export const displayValue = (value: unknown, attribute: FormAttributeInfo): stri
 /**
  * Compares the value of an attribute with what a step expects
  */
+/** Nothing was written, or a word like "empty" without quotes */
+export const expectsEmpty = ({ text, quoted }: StepArg): boolean => text.trim() === "" || !quoted && EMPTY_WORDS.has(foldText(text));
+
+/**
+ * Compares a column of the Web API with what was written, where the type of the column is not known
+ *
+ * @param formatted The value as D365 shows it, e.g. the label of a choice
+ */
+export const apiValueMatches = (actual: unknown, formatted: string | undefined, expected: StepArg): boolean => {
+    const text = expected.text.trim();
+
+    if (isReference(expected.variable)) {
+        return typeof actual === "string" && normalizeGuid(actual) === normalizeGuid(expected.variable.id);
+    }
+
+    if (expectsEmpty(expected)) {
+        return isEmptyValue(actual);
+    }
+
+    if (isEmptyValue(actual)) {
+        return false;
+    }
+
+    if (`${actual as string}`.trim() === text || formatted?.trim() === text) {
+        return true;
+    }
+
+    if (typeof actual === "number") {
+        return /^-?\d+(\.\d+)?$/.test(text) && Math.abs(actual - Number(text)) < 1e-9;
+    }
+
+    if (typeof actual !== "string") {
+        return false;
+    }
+
+    if (isGuid(actual) && isGuid(text)) {
+        return normalizeGuid(actual) === normalizeGuid(text);
+    }
+
+    const parsed = /^\d{4}-\d{2}-\d{2}(T|$)/.test(actual) ? parseDate(text) : undefined;
+
+    if (!parsed) {
+        return false;
+    }
+
+    // A day without a time belongs to no time zone
+    if (!actual.includes("T")) {
+        return actual === toIsoDate(parsed.date);
+    }
+
+    const date = new Date(actual);
+
+    return parsed.hasTime ? Math.abs(date.getTime() - parsed.date.getTime()) < 60_000 : toIsoDate(date) === toIsoDate(parsed.date);
+};
+
 export const valueMatches = (actual: unknown, expected: StepArg, attribute: FormAttributeInfo): boolean => {
     if (!expected.quoted && EMPTY_WORDS.has(foldText(expected.text))) {
         return isEmptyValue(actual);

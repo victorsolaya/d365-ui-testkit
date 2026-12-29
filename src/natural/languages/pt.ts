@@ -609,6 +609,21 @@ export const pt: LanguagePack = {
         patterns: ["(preparar|prepara|prepare|preparo) ~{entity+} com {related+} como {name}", "(preparar|prepara|prepare|preparo) ~{entity+} com {related+}"],
         examples: ["Preparar uma conta com 3 contactos e uma oportunidade como cliente"]
     },
+    "data.update": {
+        description: "Altera via Web API colunas de um registo memorizado. As colunas são nomes lógicos. Um formulário aberto só mostra a alteração depois de atualizado.",
+        patterns: [`(atualizar|atualiza|atualize|atualizo|alterar|altera|altere|altero|modificar|modifica|modifique|modifico) ~[registo |registro ]{record!} ${PT.api}[ com ~seguintes (valores|dados)]`],
+        examples: ["Atualizar {{cliente}} por API"]
+    },
+    "data.check": {
+        description: "Verifica via Web API colunas de um registo memorizado, mesmo que não estejam num formulário. Nenhum valor ou \"vazio\" significa que a coluna está vazia.",
+        patterns: [`(verificar|verifica|verifique|verifico|validar|valida|valide|valido|comprovar|comprova|comprove|comprovo) ~[registo |registro ]{record!} ${PT.api}[ com ~seguintes (valores|dados)]`],
+        examples: ["Verificar {{cliente}} por API"]
+    },
+    "data.count": {
+        description: "Verifica via Web API quantos registos de uma tabela pertencem a um registo memorizado.",
+        patterns: countSentences({ ...PT, ...COUNT_WORDS, none: `não ${PT.have} [(nenhum|nenhuma) ]{entity+} ${PT.api}`, records: `{entity+} ${PT.api}` }, `${PT.check}{record!}`),
+        examples: ["{{cliente}} tem 2 contactos por API", "{{cliente}} não tem oportunidades por API"]
+    },
     "data.link": {
         description: "Associa pela Web API dois registos memorizados de uma relação de muitos para muitos, com o nome da relação.",
         patterns: ["(associar|associa|associe|associo|ligar|liga|ligue|ligo|vincular|vincula|vincule|vinculo) {record!} (com|e|a) {related!} (através de|através da|via|por|pela)[ ~(relação|relacionamento)] {relationship}"],

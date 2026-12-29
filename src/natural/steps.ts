@@ -14,7 +14,7 @@ import { FieldReference, parseCount, resolveField, resolveSection, resolveSubgri
 import { findParentLookup, parseRelated } from "./testData";
 import { StepArg, StepAssertionError, StepContext, StepDefinition } from "./types";
 import { clickOnPage, expectText, expectValue, openWebsite, setOnPage, signInToWebsite, uploadOnPage, waitForCustomPage, WebTarget } from "./webPages";
-import { argFromText, coerceValue, displayValue, explainNumber, isEmptyValue, lookupVariable, parseDate, parseNumber, valueMatches, variableToText } from "./values";
+import { apiValueMatches, argFromText, coerceValue, displayValue, expectsEmpty, explainNumber, isEmptyValue, lookupVariable, parseDate, parseNumber, valueMatches, variableToText } from "./values";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Vocabulary. Longer alternatives have to come first where a shorter one is their prefix, e.g. "fill in" before "fill".
@@ -92,6 +92,17 @@ const dataOfRows = async (context: StepContext, entityName: string): Promise<Rec
 };
 
 const NO_RECORD = { id: "", entityType: "", name: undefined };
+
+/** The remembered record which a sentence about the Web API is about */
+const referenceOf = ({ text, variable }: StepArg, sentence: string): RecordReference => {
+    const reference = asReference(variable);
+
+    if (!reference) {
+        throw new Error(`"${text}" is not a remembered record. Use for example "Remember the record as customer" followed by "${sentence}"`);
+    }
+
+    return reference;
+};
 
 /** Creates a record which "Delete all test data" removes again */
 const createTestRecord = async (context: StepContext, { logicalName, primaryNameAttribute }: EntityInfo, data: Record<string, unknown>): Promise<RecordReference> => {
@@ -725,6 +736,97 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
                     await createTestRecord(context, child, { ...named(child, ` ${i}`), ...binding });
                 }
             }
+        }
+    },
+    {
+        id: "data.update",
+        category: "data",
+        description: {
+            en: "Changes columns of a remembered record via Web API, e.g. to do what another system or user would do. Columns are logical names. A form which is open does not show the change before it is refreshed.",
+            es: "Cambia por Web API columnas de un registro recordado, p. ej. para hacer lo que haría otro sistema u otro usuario. Las columnas son nombres lógicos. Un formulario abierto no muestra el cambio hasta que se actualiza."
+        },
+        patterns: {
+            en: [`(update|updates|change|changes|modify|modifies) ~[record ]{record!} ${EN.api}[ with ~following (values|data)]`],
+            es: [`(actualizar|actualiza|actualizo|cambiar|cambia|cambio|modificar|modifica|modifico) ~[registro ]{record!} ${ES.api}[ con ~siguientes (valores|datos)]`]
+        },
+        examples: { en: ["Update {{customer}} via API"], es: ["Actualizar {{cliente}} por API"] },
+        needsTable: true,
+        run: async (context, { record }) => {
+            const { entityType, id } = referenceOf(record, "Update {{customer}} via API");
+
+            await context.xrm.WebApi.updateRecord(entityType, id, await dataOfRows(context, entityType));
+        }
+    },
+    {
+        id: "data.check",
+        category: "data",
+        description: {
+            en: "Checks columns of a remembered record via Web API, also those which are not on a form. Columns are logical names. Nothing or \"empty\" as value means that the column has none. Choices can be given by label or number.",
+            es: "Comprueba por Web API columnas de un registro recordado, también las que no están en un formulario. Las columnas son nombres lógicos. Nada o \"vacío\" como valor significa que la columna no tiene ninguno. Las opciones se pueden indicar por etiqueta o número."
+        },
+        patterns: {
+            en: [`(check|checks|verify|verifies|validate|validates) ~[record ]{record!} ${EN.api}[ with ~following (values|data)]`],
+            es: [`(comprobar|comprueba|compruebo|verificar|verifica|verifico|validar|valida|valido) ~[registro ]{record!} ${ES.api}[ con ~siguientes (valores|datos)]`]
+        },
+        examples: { en: ["Check {{customer}} via API"], es: ["Comprobar {{cliente}} por API"] },
+        needsTable: true,
+        run: async (context, { record }) => {
+            const { entityType, id } = referenceOf(record, "Check {{customer}} via API");
+            const rows = tableRows(context, "check via API");
+
+            await eventually(context, async () => {
+                const data = await context.xrm.WebApi.retrieveRecord(entityType, id) as Record<string, unknown>;
+                const wrong: Array<string> = [];
+
+                for (const [column, raw] of rows) {
+                    // Lookups are only returned as id
+                    const key = [`_${column}_value`, column].find(k => k in data);
+
+                    if (!key) {
+                        const hints = suggest(column, Object.keys(data).filter(k => !k.includes("@")).map(k => /^_(.+)_value$/.exec(k)?.[1] ?? k));
+
+                        throw new Error(`${entityType} has no column "${column}". Use logical names.${hints.length ? ` Did you mean: ${hints.map(h => `"${h}"`).join(", ")}?` : ""}`);
+                    }
+
+                    const expected = argFromText(raw, context.variables);
+                    const formatted = data[`${key}@OData.Community.Display.V1.FormattedValue`] as string | undefined;
+
+                    if (!apiValueMatches(data[key], formatted, expected)) {
+                        const actual = isEmptyValue(data[key]) ? "empty" : `"${data[key] as string}"${formatted && formatted !== `${data[key] as string}` ? ` (${formatted})` : ""}`;
+
+                        wrong.push(`Expected column "${column}" to be ${expectsEmpty(expected) ? "empty" : `"${expected.text.trim()}"`}, but it is ${actual}`);
+                    }
+                }
+
+                return wrong.length ? wrong.join("\n") : undefined;
+            });
+        }
+    },
+    {
+        id: "data.count",
+        // As a check, it can be waited for
+        category: "checks",
+        description: {
+            en: "Checks via Web API how many records of a table belong to a remembered record, also if no subgrid shows them. They are found through the usual lookup, such as the customer.",
+            es: "Comprueba por Web API cuántos registros de una tabla pertenecen a un registro recordado, aunque no los muestre ninguna subcuadrícula. Se encuentran por la búsqueda habitual, como el cliente."
+        },
+        patterns: {
+            en: countSentences({ ...EN, ...COUNT_MODES.en, none: `(has no|have no|should have no|must have no) {entity+} ${EN.api}`, records: `{entity+} ${EN.api}` }, `${EN.check}{record!}`),
+            es: countSentences({ ...ES, ...COUNT_MODES.es, none: `no ${ES.have} [ningún |ninguna ]{entity+} ${ES.api}`, records: `{entity+} ${ES.api}` }, `${ES.check}{record!}`)
+        },
+        examples: { en: ["{{customer}} has 2 contacts via API", "{{customer}} has no opportunities via API"], es: ["{{cliente}} tiene 2 contactos por API", "{{cliente}} no tiene oportunidades por API"] },
+        run: async (context, { record, entity, mode, count }) => {
+            const { entityType, id, name } = referenceOf(record, "{{customer}} has 2 contacts via API");
+            const { Metadata: metadata, WebApi } = context.xrm;
+            const child = await metadata.resolveEntity(entity.text);
+            const lookup = await findParentLookup(metadata, child.logicalName, entityType, "Count them in a list or a subgrid instead.");
+            const expected = parseCount(count.text);
+
+            await eventually(context, async () => {
+                const { entities } = await WebApi.retrieveMultipleRecords(child.logicalName, `?$select=${child.primaryIdAttribute ?? `${child.logicalName}id`}&$filter=_${lookup}_value eq ${normalizeGuid(id)}`);
+
+                return countFailure(`"${name ?? id}" (${child.logicalName})`, entities.length, mode.text, expected);
+            });
         }
     },
     {

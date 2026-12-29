@@ -9,7 +9,7 @@ import { Feature, ParsedStep, parseSteps, Scenario } from "./scenario";
 import type { RawArg } from "./sentence";
 import { PortalOptions, StepArg, StepContext, StepLanguage, StepTable, UnknownStepError } from "./types";
 import { normalizeGuid } from "../utils/Text";
-import { interpolate, lookupVariable, variableName, variableToText } from "./values";
+import { interpolate, lookupVariable, MissingVariableError, variableName, variableToText } from "./values";
 
 export type StepPhase = "background" | "scenario" | "cleanup";
 export type RunStatus = "passed" | "failed" | "skipped";
@@ -43,7 +43,18 @@ export interface ScenarioResult {
     screenshot?: string;
     /** Playwright trace of the scenario */
     trace?: string;
+    /** Film of the scenario */
+    video?: string;
+    /** Records which the scenario created and did not delete again */
+    left?: Array<StepContext["saved"][number]>;
+    /** Block quotes of the scenario, e.g. what the AI could not express */
+    notes?: Array<string>;
 }
+
+const NOT_FOUND = /does not exist|not found|0x80040217/i;
+
+/** Message of a scenario which somebody stopped, which is something else than a failure */
+export const STOPPED = "Stopped by the user";
 
 export interface FeatureResult {
     name: string;
@@ -79,6 +90,10 @@ export interface NaturalRunnerOptions {
     screenshotSteps?: boolean;
     /** Record a Playwright trace of each scenario. Needs artifactsDir. Traces contain the requests of the browser, including its session, so treat them like a password. */
     trace?: boolean;
+    /** Film each scenario. Needs artifactsDir and Playwright 1.59 or newer. */
+    video?: boolean;
+    /** Gets pictures (JPEG) of the page while scenarios run, for showing them somewhere else. Needs Playwright 1.59 or newer. */
+    onFrame?: (picture: Buffer) => void;
     /** [true] Take a screenshot when a scenario fails. Needs artifactsDir. */
     screenshotOnFailure?: boolean;
     /** Language which is tried first for steps without a scenario file, e.g. "de". Files name theirs in the front matter. */
@@ -91,6 +106,8 @@ export interface NaturalRunnerOptions {
     /** Continues as another test user, or as the original one if no name is passed. Used by the step "As Salesperson". */
     switchUser?: (name?: string) => Promise<void>;
     listener?: RunListener;
+    /** Called before each step. The run waits for it, and the step fails if it does, which is how a run is paused and stopped. */
+    beforeStep?: (phase: StepPhase, step: ParsedStep) => Promise<void>;
     /**
      * Wraps the execution of every step of a scenario, e.g. into test.step of Playwright Test, so that steps show up in its reports.
      * Has to call run and pass its failure on.
@@ -120,6 +137,15 @@ export class StepFailedError extends Error {
 }
 
 const normalizeTag = (tag: string) => (tag.startsWith("@") ? tag : `@${tag}`).toLowerCase();
+
+const tagsOf = (feature: Feature, scenario: Scenario) => [...feature.tags, ...scenario.tags];
+
+/** Whether the tags and the name of a scenario were asked for */
+export const isWanted = (feature: Feature, scenario: Scenario, { tags = [], excludeTags = [], name }: ScenarioFilter): boolean => {
+    const own = tagsOf(feature, scenario);
+
+    return (!tags.length || tags.some(tag => own.includes(normalizeTag(tag)))) && !excludeTags.some(tag => own.includes(normalizeTag(tag))) && (!name || scenario.name.toLowerCase().includes(name.toLowerCase()));
+};
 const fileSafe = (name: string) => name.replace(/[^\p{L}\p{N}._-]+/gu, "_").replace(/^_+|_+$/g, "").slice(0, 80) || "scenario";
 
 /**
@@ -135,6 +161,9 @@ export class NaturalRunner {
     private _language?: string;
     /** Records which the scenario created through the Web API */
     private _created: StepContext["created"] = [];
+    /** New records which the scenario saved in a form */
+    private _saved: StepContext["saved"] = [];
+    private _quickCreate: StepContext["quickCreate"] = {};
     /** The website which the scenario has open next to D365 */
     private _website?: playwright.Page;
     /** Whether the last step acted on it */
@@ -152,6 +181,8 @@ export class NaturalRunner {
     private resetVariables() {
         this.variables.clear();
         this._created = [];
+        this._saved = [];
+        this._quickCreate = {};
 
         for (const [name, value] of Object.entries(this._options.variables ?? {})) {
             this.variables.set(name, value);
@@ -210,7 +241,7 @@ export class NaturalRunner {
             return { text: raw.text, quoted: raw.quoted, items: raw.items };
         }
 
-        return { text: interpolate(raw.text, this.variables), quoted: raw.quoted, items: raw.items.map(item => interpolate(item, this.variables)) };
+        return { text: interpolate(raw.text, this.variables), quoted: raw.quoted, items: raw.items.map(item => interpolate(item, this.variables)), ...(raw.items.length > 1 ? { source: interpolate(raw.source, this.variables) } : {}) };
     }
 
     /**
@@ -232,7 +263,7 @@ export class NaturalRunner {
         const match = this.registry.match(text, this._language);
 
         if (!match) {
-            throw new UnknownStepError(text.trim(), this.registry.suggest(text));
+            throw new UnknownStepError(text.trim(), this.registry.suggest(text, this._language));
         }
 
         if (match.step.needsTable && !table?.rows.length) {
@@ -255,6 +286,8 @@ export class NaturalRunner {
             baselineDir: this._options.baselineDir ?? "__screenshots__",
             updateBaselines: this._options.updateBaselines,
             created: this._created,
+            saved: this._saved,
+            quickCreate: this._quickCreate,
             website: {
                 page: this._website,
                 portal: this._options.portal,
@@ -266,7 +299,7 @@ export class NaturalRunner {
             log: this._options.log ?? (() => undefined),
             runCheck: async check => {
                 if (!this.registry.matchCondition(check, this._language)) {
-                    throw new UnknownStepError(check, this.registry.suggest(check));
+                    throw new UnknownStepError(check, this.registry.suggest(check, this._language));
                 }
 
                 await this.execute(check, undefined, 0);
@@ -279,7 +312,12 @@ export class NaturalRunner {
             } : {})
         };
 
-        this._isWebsiteShown = match.step.category === "website" && args.target?.text !== "custom";
+        // These stay on the page which is behind the quick create form
+        if (match.step.category === "navigation" && !/^navigation\.(openTab|switchForm|quickCreate|cancelQuickCreate)$/.test(match.step.id)) {
+            context.quickCreate = this._quickCreate = {};
+        }
+
+        this._isWebsiteShown = match.step.category === "website" && (args.target?.text ?? "website") === "website";
         await match.step.run(context, args);
     }
 
@@ -300,7 +338,7 @@ export class NaturalRunner {
         }
     }
 
-    private async runPhase(steps: Array<ParsedStep>, phase: StepPhase, results: Array<StepResult>, skip: boolean, stopOnFailure: boolean): Promise<StepResult | undefined> {
+    private async runPhase(steps: Array<ParsedStep>, phase: StepPhase, results: Array<StepResult>, skip: boolean, stopOnFailure: boolean, hasFailed = false): Promise<StepResult | undefined> {
         let failed: StepResult | undefined;
 
         for (const step of steps) {
@@ -309,9 +347,10 @@ export class NaturalRunner {
             if (!skip && !(failed && stopOnFailure)) {
                 const start = Date.now();
 
-                this._options.listener?.onStepStart?.(step, phase);
-
                 try {
+                    await this._options.beforeStep?.(phase, step);
+                    this._options.listener?.onStepStart?.(step, phase);
+
                     const run = () => this.runStep(step.text, step.table);
 
                     if (this._options.wrapStep) {
@@ -324,9 +363,15 @@ export class NaturalRunner {
                     result.status = "passed";
                 }
                 catch (e) {
-                    result.status = "failed";
-                    result.error = e instanceof Error ? e : new Error(String(e));
-                    failed ??= result;
+                    // What a scenario did not get to remember, it did not get to create either
+                    if (phase === "cleanup" && hasFailed && e instanceof MissingVariableError) {
+                        result.status = "skipped";
+                    }
+                    else {
+                        result.status = "failed";
+                        result.error = e instanceof Error ? e : new Error(String(e));
+                        failed ??= result;
+                    }
                 }
 
                 result.durationMs = Date.now() - start;
@@ -381,6 +426,7 @@ export class NaturalRunner {
         let screenshot: string | undefined;
         let tracing: playwright.Tracing | undefined;
         let trace: string | undefined;
+        let film: Awaited<ReturnType<NaturalRunner["startFilm"]>>;
 
         try {
             await this.recover();
@@ -388,6 +434,10 @@ export class NaturalRunner {
             if (this._user) {
                 await this._options.switchUser?.();
                 this._user = undefined;
+            }
+
+            if (this._options.onFrame || (this._options.video && this._options.artifactsDir)) {
+                film = await this.startFilm(!this._options.video || !this._options.artifactsDir ? undefined : path.join(this._options.artifactsDir, "videos", `${fileSafe(owner.name)}--${fileSafe(scenario.name)}-${randomUUID().slice(0, 8)}.webm`));
             }
 
             if (this._options.trace && this._options.artifactsDir) {
@@ -433,9 +483,15 @@ export class NaturalRunner {
             await this.recover();
         }
 
-        const cleanupFailure = await this.runPhase([...scenario.cleanup, ...owner.cleanup], "cleanup", steps, false, false);
+        const cleanupFailure = await this.runPhase([...scenario.cleanup, ...owner.cleanup], "cleanup", steps, false, false, !!failed);
+
+        if (failed && scenario.cleanup.length + owner.cleanup.length) {
+            await this.deleteForgotten();
+        }
 
         failed ??= cleanupFailure;
+
+        const left = await this.findLeft();
 
         await this.closeWebsite();
 
@@ -444,6 +500,8 @@ export class NaturalRunner {
 
             trace = await tracing.stop({ path: file }).then(() => file, () => undefined);
         }
+
+        const video = await film?.();
 
         const result: ScenarioResult = {
             name: scenario.name,
@@ -457,7 +515,10 @@ export class NaturalRunner {
             error: failed?.error,
             failedStep: failed,
             screenshot,
-            ...(trace ? { trace } : {})
+            ...(left.length ? { left } : {}),
+            ...(scenario.notes ? { notes: scenario.notes } : {}),
+            ...(trace ? { trace } : {}),
+            ...(video ? { video } : {})
         };
 
         this._options.listener?.onScenarioEnd?.(result);
@@ -466,27 +527,84 @@ export class NaturalRunner {
     }
 
     /**
+     * A scenario which ends between saving and remembering leaves a record which its cleanup can't delete
+     */
+    private async deleteForgotten(): Promise<void> {
+        const remembered = [...this.variables.values()].map(value => (value as { id?: string } | undefined)?.id).filter(id => typeof id === "string").map(normalizeGuid);
+
+        for (const { entityType, id } of this._saved.filter(r => !remembered.includes(r.id)).reverse()) {
+            await this.xrm.WebApi.deleteRecord(entityType, id).then(
+                () => this._options.log?.(`Deleted ${entityType} ${id}, which the scenario created but could not remember`),
+                (e: Error) => NOT_FOUND.test(e.message) ? undefined : this._options.log?.(`The scenario created ${entityType} ${id}, which could not be deleted: ${e.message}`)
+            );
+        }
+    }
+
+    /** The new records which are still there after the cleanup, so that somebody can delete them */
+    private async findLeft(): Promise<NonNullable<ScenarioResult["left"]>> {
+        const found = await Promise.all([...this._created, ...this._saved].map(record => this.xrm.WebApi.retrieveRecord(record.entityType, record.id, "?$select=createdon").then(() => record, (e: Error) => NOT_FOUND.test(e.message) ? undefined : record)));
+
+        return found.flatMap(record => record ? { id: record.id, entityType: record.entityType, name: record.name } : []);
+    }
+
+    /**
+     * Films the page of the default user. A film is no reason for a scenario to fail, so problems are only told.
+     *
+     * @returns Stops filming and returns the file
+     */
+    private async startFilm(file?: string): Promise<(() => Promise<string | undefined>) | undefined> {
+        const { screencast } = this.xrm.page as playwright.Page & { screencast?: playwright.Page["screencast"] };
+        const { onFrame } = this._options;
+        const frames = onFrame ? { onFrame: ({ data }: { data: Buffer }) => onFrame(data) } : {};
+        const complain = (e: unknown) => file && this._options.log?.(`No video: ${/ffmpeg/.test((e as Error).message) ? "ffmpeg is missing, install it with: npx playwright install ffmpeg" : (e as Error).message.split("\n")[0]}`);
+
+        if (!screencast?.start) {
+            complain(new Error("it needs Playwright 1.59 or newer. Update with: npm install --save-dev playwright@latest"));
+            return undefined;
+        }
+
+        try {
+            if (file) {
+                await mkdir(path.dirname(file), { recursive: true });
+            }
+
+            await screencast.start({ ...(file ? { path: file } : {}), ...frames, size: this.xrm.page.viewportSize() ?? undefined })
+                // Without ffmpeg there is no file, but the pictures are still there
+                .catch(async (e: unknown) => {
+                    if (!file || !onFrame) {
+                        throw e;
+                    }
+
+                    complain(e);
+                    file = undefined;
+                    await screencast.start(frames);
+                });
+
+            return () => screencast.stop().then(() => file, e => {
+                complain(e);
+                return undefined;
+            });
+        }
+        catch (e) {
+            complain(e);
+            return undefined;
+        }
+    }
+
+    /**
      * Runs all scenarios of a feature, respecting the tags `@skip` and `@only`
      */
     async runFeature(feature: Feature, filter: ScenarioFilter = {}): Promise<FeatureResult> {
         const start = Date.now();
-        const include = (filter.tags ?? []).map(normalizeTag);
-        const exclude = (filter.excludeTags ?? []).map(normalizeTag);
-        const tagsOf = (scenario: Scenario) => [...feature.tags, ...scenario.tags];
         const hasOnly = feature.scenarios.some(s => s.tags.includes("@only"));
         const scenarios: Array<ScenarioResult> = [];
 
         this._options.listener?.onFeatureStart?.(feature);
 
         for (const scenario of feature.scenarios) {
-            const tags = tagsOf(scenario);
+            const tags = tagsOf(feature, scenario);
 
-            const selected = (!include.length || include.some(tag => tags.includes(tag)))
-                && !exclude.some(tag => tags.includes(tag))
-                && (!filter.name || scenario.name.toLowerCase().includes(filter.name.toLowerCase()))
-                && (!filter.select || filter.select(scenario, feature));
-
-            if (!selected) {
+            if (!isWanted(feature, scenario, filter) || filter.select?.(scenario, feature) === false) {
                 continue;
             }
 

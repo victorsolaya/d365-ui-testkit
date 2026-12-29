@@ -191,6 +191,7 @@ export const jsonReporter = ({ write = line => console.log(line) }: { write?: (l
             current = { file, line, name };
             send("scenarioStart", current);
         },
+        onStepStart: ({ text, line }, phase) => send("stepStart", { scenario: current, step: { text, line, phase } }),
         onStepEnd: step => send("step", { scenario: current, step: withMessage(step) }),
         // The steps were sent before
         onScenarioEnd: ({ failedStep, ...result }) => send("scenarioEnd", { ...withMessage(result), steps: undefined, failedLine: failedStep?.line })

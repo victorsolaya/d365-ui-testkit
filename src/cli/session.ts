@@ -5,6 +5,9 @@ import { isGuid, normalizeGuid } from "../utils/Text";
 import type { PortalOptions } from "../natural/types";
 import { createUserSwitch, portalOptions, ResolvedConfig } from "./config";
 
+/** Goes to the error output, as the standard output can be data */
+export const sayApproval = (number: string) => console.error(`Approve the sign in on your phone with the number ${number}.`);
+
 export interface CliSession {
     xrm: XrmUiTest;
     /** Set if the session runs against the simulated environment */
@@ -37,7 +40,7 @@ export const openSession = async (config: ResolvedConfig, options: SessionOption
         throw new Error("No environment configured. Set \"url\" in d365-test.config.json or the environment variable D365_UI_TEST_URL, or pass --url https://yourorg.crm4.dynamics.com. Use --fake for trying things out without an environment.");
     }
 
-    const xrm = new XrmUiTest({ timeout: config.timeout, settleTime: fake ? Math.min(config.settleTime, 300) : config.settleTime });
+    const xrm = new XrmUiTest({ timeout: config.timeout, closeHints: config.closeHints, settleTime: fake ? Math.min(config.settleTime, 300) : config.settleTime });
     const app = fake ? undefined : config.app;
     // With its id, the app is opened right away. A name can only be looked up once we are signed in.
     const appId = app && isGuid(app) ? normalizeGuid(app) : undefined;
@@ -54,7 +57,7 @@ export const openSession = async (config: ResolvedConfig, options: SessionOption
         });
 
         try {
-            await xrm.open(url, fake ? {} : { appId, userName: config.userName, password: config.password, mfaSecret: config.mfaSecret, trustedLoginHosts: config.trustedLoginHosts });
+            await xrm.open(url, fake ? {} : { appId, userName: config.userName, password: config.password, mfaSecret: config.mfaSecret, trustedLoginHosts: config.trustedLoginHosts, onApproval: sayApproval });
         }
         catch (e) {
             if (!fake && !config.userName) {
@@ -82,7 +85,8 @@ export const openSession = async (config: ResolvedConfig, options: SessionOption
         switchUser: fake ? () => xrm.open(url) : createUserSwitch(xrm, config),
         portal: fake ? { url: fake.portalUrl, credentials: () => fake.credentials } : portalOptions(config.portalUrl),
         close: async () => {
-            await xrm.close().catch(() => undefined);
+            // Chrome can take a long time to end. The results are complete, so nobody should wait for it. It is ended together with this process.
+            await Promise.race([xrm.close().catch(() => undefined), new Promise(resolve => { setTimeout(resolve, 3000).unref(); })]);
             await fake?.close();
         }
     };

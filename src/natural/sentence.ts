@@ -26,6 +26,8 @@ const LEADING_SUBJECT = /^(?:i|we|the user|the tester|user|yo|el usuario|la usua
 
 export interface SentenceValue {
     text: string;
+    /** As it was written, including quotes */
+    source: string;
     isVariable: boolean;
 }
 
@@ -63,7 +65,7 @@ export const parseSentence = (raw: string): Sentence => {
             const variable = match[6];
             const quoted = match.slice(1, 6).find(m => m !== undefined);
 
-            values.push(variable !== undefined ? { text: variable.replace(/\s+/g, ""), isVariable: true } : { text: quoted ?? "", isVariable: false });
+            values.push(variable !== undefined ? { text: variable.replace(/\s+/g, ""), source: variable, isVariable: true } : { text: quoted ?? "", source: match[0]!, isVariable: false });
 
             return `${OPEN}${values.length - 1}${CLOSE}`;
         })
@@ -150,6 +152,7 @@ export const matchSentence = (sentence: Sentence, pattern: RegExp): Record<strin
 
     const args: Record<string, RawArg> = {};
     const singleToken = new RegExp(`^${OPEN}(\\d+)${CLOSE}$`);
+    const list = new RegExp(`^${TOKEN_LIST}$`, "i");
     const anyToken = new RegExp(`${OPEN}(\\d+)${CLOSE}`, "g");
 
     for (const [name, range] of Object.entries(match.indices?.groups ?? {})) {
@@ -161,11 +164,7 @@ export const matchSentence = (sentence: Sentence, pattern: RegExp): Record<strin
         const slice = sentence.tokenized.slice(range[0], range[1]).trim();
         const single = singleToken.exec(slice);
 
-        const source = slice.replace(anyToken, (_, index: string) => {
-            const { text, isVariable } = sentence.values[Number(index)];
-
-            return isVariable ? text : text.includes("\"") ? `“${text}”` : `"${text}"`;
-        });
+        const source = slice.replace(anyToken, (_, index: string) => sentence.values[Number(index)].source);
 
         if (single) {
             const value = sentence.values[Number(single[1])];
@@ -173,13 +172,15 @@ export const matchSentence = (sentence: Sentence, pattern: RegExp): Record<strin
             args[name] = { text: value.text, source, quoted: !value.isVariable, items: [value.text], isVariable: value.isVariable };
         }
         else {
-            const items = Array.from(slice.matchAll(anyToken), m => sentence.values[Number(m[1])].text);
+            const isList = list.test(slice);
+            // Quotes inside of a text are a part of it, only the ones around it are not: "Pipe "XL" red"
+            const text = isList ? slice.replace(anyToken, (_, index: string) => sentence.values[Number(index)].text) : /^"(.*)"$/.exec(source)?.[1] ?? source;
 
             args[name] = {
-                text: slice.replace(anyToken, (_, index: string) => sentence.values[Number(index)].text),
+                text,
                 source,
                 quoted: false,
-                items,
+                items: isList ? Array.from(slice.matchAll(anyToken), m => sentence.values[Number(m[1])].text) : [],
                 isVariable: false
             };
         }

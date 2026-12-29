@@ -100,7 +100,8 @@ const OPTIONS = `${PT.check}${PT.field}{field+}`;
 const VALUE = `${PT.check}${PT.valueOf}${PT.field}{field+}`;
 
 const PT_WEB = webSentences({
-    on: { website: "(no|na|em) ~(site web|website|site|portal)", custom: "(no|na|em) ~(página personalizada|aplicação de tela|aplicativo de tela|app canvas)" },
+    on: { website: "(no|na|em) ~(site web|website|site|portal)", custom: "(no|na|em) ~(página personalizada|aplicação de tela|aplicativo de tela|app canvas)", dialog: `(no|na|em) ${PT.dialog}`, screen: "(no|na|em) ~(ecrã|tela)" },
+    upload: "(carregar|carrega|carregue|anexar|anexa|anexe|enviar|envia|envie) {file!} (com|em|no|na) ~[botão |campo ]{name*}",
     click: `${PT.click}[ em| no| na] ~[botão |ligação |link |separador ]`,
     set: ["(definir|define|defina|defino|preencher|preenche|preencha|preencho) ~[campo ]{field+} (como|para|com|a) {value*}", "(escrever|escreve|escreva|escrevo|introduzir|introduz|introduza|inserir|insere|insira|selecionar|seleciona|selecione) {value+} (em|no campo|para|como) {field*}"],
     shown: "(é mostrado|é mostrada|é exibido|é exibida|está visível|é visível|aparece)",
@@ -172,6 +173,16 @@ export const pt: LanguagePack = {
         ],
         examples: ["Como Comercial", "Continuar como \"Gestor de vendas\""]
     },
+    "dialog.closeHints": {
+        description: "Fecha as novidades e outros avisos da Microsoft que cobrem a aplicação. Espera alguns segundos por eles e não faz nada se não houver nenhum.",
+        patterns: ["(fechar|fecha|feche|fecho) ~(avisos|mensagens|sugestões|anúncios) da microsoft"],
+        examples: ["Fechar os avisos da Microsoft"]
+    },
+    "keys.press": {
+        description: "Prime uma tecla ou uma combinação como Ctrl+S, onde estiver o cursor.",
+        patterns: ["(premir|prime|prima|pressionar|pressiona|pressione) ~tecla {key*}"],
+        examples: ["Premir a tecla Enter"]
+    },
     "dialog.confirm": {
         description: "Confirma a caixa de diálogo que está aberta (OK / Sim).",
         patterns: [
@@ -192,6 +203,16 @@ export const pt: LanguagePack = {
         description: "Abre uma aplicação baseada em modelo pelo nome, nome único ou id.",
         patterns: [`${PT.open} ~(aplicação|aplicativo|app) {app+}`, `${PT.change} (para|de) ~(aplicação|aplicativo|app) {app+}`],
         examples: ["Abrir a aplicação \"Centro de Vendas\""]
+    },
+    "navigation.cancelQuickCreate": {
+        description: "Fecha a criação rápida sem guardar e descarta o que foi escrito.",
+        patterns: ["(cancelar|cancela|cancele|cancelo|fechar|fecha|feche|fecho|descartar|descarta|descarte|descarto) ~(formulário de criação rápida|criação rápida)"],
+        examples: ["Cancelar a criação rápida"]
+    },
+    "checks.quickCreate": {
+        description: "Verifica se a criação rápida de uma tabela está aberta, e espera por ela.",
+        patterns: [`${PT.check}~criação rápida (de|do|da|para) ~{entity+} (está|esteja|deve estar) aberta`],
+        examples: ["A criação rápida de contacto está aberta"]
     },
     "navigation.quickCreate": {
         description: "Abre o formulário de criação rápida de uma tabela.",
@@ -367,6 +388,16 @@ export const pt: LanguagePack = {
         description: "Ativa o registo aberto.",
         patterns: [`(ativar|ativa|ative|ativo|activar|activa|reativar|reativa|reative|reativo|reactivar) ~${PT.record}[ atual]`],
         examples: ["Ativar o registo"]
+    },
+    "process.moveTo": {
+        description: "Avança ou recua no fluxo do processo de negócio até uma fase estar ativa. O registo tem de estar guardado.",
+        patterns: ["(passar|passa|passe|avançar|avança|avance|mudar|mude|ir|vai|vá|voltar|volta|volte) (para|a) ~(fase|etapa) {stage*}"],
+        examples: ["Passar para a fase \"Propor\""]
+    },
+    "process.switch": {
+        description: "Muda para outro fluxo do processo de negócio.",
+        patterns: ["(mudar|muda|mude|trocar|troca|troque) (para|a) ~(fluxo do processo de negócio|processo de negócio|processo) {name*}"],
+        examples: ["Mudar para o processo \"Via rápida\""]
     },
     "process.move": {
         description: "Avança o fluxo do processo de negócio para a fase seguinte ou anterior, ou finaliza-o. O registo tem de estar guardado.",
@@ -583,7 +614,7 @@ export const pt: LanguagePack = {
         examples: ["Associar {{conta}} com {{lead}} através de accountleads_association"]
     },
     "data.cleanup": {
-        description: "Elimina todos os registos que o cenário criou pela API, começando pelo último. Ideal para a limpeza.",
+        description: "Elimina todos os registos que o cenário criou pela API ou num formulário, começando pelo último. Ideal para a limpeza.",
         patterns: [`${PT.remove} todos ~(dados de teste|registos criados|registros criados)`],
         examples: ["Eliminar todos os dados de teste"]
     },
@@ -620,17 +651,22 @@ export const pt: LanguagePack = {
     "website.shows": {
         description: "Verifica se o site ou a página personalizada mostra um texto.",
         patterns: PT_WEB.shows,
-        examples: ["No site, \"Obrigado\" é mostrado", "Na página personalizada, \"Erro\" não é mostrado"]
+        examples: ["No site, \"Obrigado\" é mostrado", "Na página personalizada, \"Erro\" não é mostrado", "\"Enviar\" é mostrado na caixa de diálogo"]
     },
     "website.click": {
         description: "Clica num botão, ligação ou texto do site ou da página personalizada.",
         patterns: PT_WEB.click,
-        examples: ["No site, clicar em \"Enviar\"", "Na página personalizada, clicar em \"IconButton_Accept1\""]
+        examples: ["No site, clicar em \"Enviar\"", "Na página personalizada, clicar em \"IconButton_Accept1\"", "Clicar em \"Enviar\" na caixa de diálogo", "No ecrã, clicar em \"Calcular\""]
     },
     "website.set": {
         description: "Preenche um campo do site ou da página personalizada: texto, lista ou caixa de verificação.",
         patterns: PT_WEB.set,
-        examples: ["No site, definir \"Email\" como \"ana@example.com\"", "Na página personalizada, escrever \"Contoso\" em \"Nome\""]
+        examples: ["No site, definir \"Email\" como \"ana@example.com\"", "Na página personalizada, escrever \"Contoso\" em \"Nome\"", "Na caixa de diálogo, definir \"Motivo\" como \"Demasiado caro\""]
+    },
+    "website.upload": {
+        description: "Carrega um ficheiro com um botão ou campo do site, da página personalizada, da caixa de diálogo ou do ecrã. O caminho do ficheiro começa na pasta dos testes.",
+        patterns: PT_WEB.upload,
+        examples: ["Na caixa de diálogo, carregar \"ficheiros/proposta.pdf\" com \"Escolher ficheiro\""]
     },
     "website.hasValue": {
         description: "Verifica o valor de um campo do site ou da página personalizada.",

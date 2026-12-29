@@ -4,376 +4,273 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>D365 UI Testkit</title>
-<style>
-:root { color-scheme: light dark; --bg: light-dark(#f5f6f8, #16181d); --card: light-dark(#fff, #1f2229); --line: light-dark(#dde1e7, #343945); --text: light-dark(#1b1f27, #e8eaee); --soft: light-dark(#5b6472, #a2a9b6); --accent: light-dark(#1f5fbf, #7db0ff); --on-accent: light-dark(#fff, #10151f); --good: light-dark(#1a7f45, #5fd08d); --bad: light-dark(#b3261e, #ff8f87); }
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
-header, main { max-width: 1240px; margin: 0 auto; padding: 16px; }
-header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; padding-bottom: 0; }
-h1 { font-size: 20px; margin: 0; }
-h2 { font-size: 16px; margin: 0 0 12px; }
-h3 { font-size: 15px; margin: 16px 0 4px; }
-main { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (max-width: 800px) { main { grid-template-columns: minmax(0, 1fr); } }
-section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
-section + section { margin-top: 16px; }
-.soft { color: var(--soft); font-size: 13px; overflow-wrap: anywhere; }
-.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-label { display: block; margin-bottom: 8px; }
-label.check { display: flex; gap: 8px; align-items: center; margin: 0; }
-input[type=text], select, textarea { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
-textarea { font: 14px/1.6 ui-monospace, Consolas, monospace; min-height: 420px; resize: vertical; }
-button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
-button:hover:not(:disabled) { border-color: var(--accent); }
-button:disabled { opacity: .5; cursor: default; }
-button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-button.link { border: 0; padding: 0; background: none; color: var(--accent); text-align: left; overflow-wrap: anywhere; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.good { color: var(--good); }
-.bad { color: var(--bad); }
-.file { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
-.scenario { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-top: 6px; }
-.scenario span { min-width: 0; overflow-wrap: anywhere; }
-#log div { white-space: pre-wrap; overflow-wrap: anywhere; }
-#log .error { margin-left: 20px; }
-#message { white-space: pre-wrap; }
-</style>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header><h1>D365 UI Testkit</h1><span class="soft" id="folder"></span></header>
+<!-- Heroicons, MIT License, Copyright (c) Tailwind Labs, Inc. https://heroicons.com -->
+<svg hidden>
+    <symbol id="i-home" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m2.25 12 8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25"/></symbol>
+    <symbol id="i-clipboard-document-check" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11.35 3.836c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 13.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m8.9-4.414c.376.023.75.05 1.124.08 1.131.094 1.976 1.057 1.976 2.192V16.5A2.25 2.25 0 0 1 18 18.75h-2.25m-7.5-10.5H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V18.75m-7.5-10.5h6.375c.621 0 1.125.504 1.125 1.125v9.375m-8.25-3 1.5 1.5 3-3.75"/></symbol>
+    <symbol id="i-plus-circle" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v6m3-3H9m12 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.347a1.125 1.125 0 0 1 0 1.972l-11.54 6.347a1.125 1.125 0 0 1-1.667-.986V5.653Z"/></symbol>
+    <symbol id="i-chart-bar" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z"/></symbol>
+    <symbol id="i-cog-6-tooth" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a7.723 7.723 0 0 1 0 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.991a6.932 6.932 0 0 1 0-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></symbol>
+    <symbol id="i-pencil-square" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125"/></symbol>
+    <symbol id="i-document-duplicate" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 0 1-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 0 1 1.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 0 0-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 0 1-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 0 0-3.375-3.375h-1.5a1.125 1.125 0 0 1-1.125-1.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H9.75"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 9.776c.112-.017.227-.026.344-.026h15.812c.117 0 .232.009.344.026m-16.5 0a2.25 2.25 0 0 0-1.883 2.542l.857 6a2.25 2.25 0 0 0 2.227 1.932H19.05a2.25 2.25 0 0 0 2.227-1.932l.857-6a2.25 2.25 0 0 0-1.883-2.542m-16.5 0V6A2.25 2.25 0 0 1 6 3.75h3.879a1.5 1.5 0 0 1 1.06.44l2.122 2.12a1.5 1.5 0 0 0 1.06.44H18A2.25 2.25 0 0 1 20.25 9v.776"/></symbol>
+    <symbol id="i-folder-plus" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10.5v6m3-3H9m4.06-7.19-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z"/></symbol>
+    <symbol id="i-arrow-path" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/></symbol>
+    <symbol id="i-code-bracket" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17.25 6.75 22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3-4.5 16.5"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456ZM16.894 20.567 16.5 21.75l-.394-1.183a2.25 2.25 0 0 0-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 0 0 1.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 0 0 1.423 1.423l1.183.394-1.183.394a2.25 2.25 0 0 0-1.423 1.423Z"/></symbol>
+    <symbol id="i-table-cells" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.375 19.5h17.25m-17.25 0a1.125 1.125 0 0 1-1.125-1.125M3.375 19.5h7.5c.621 0 1.125-.504 1.125-1.125m-9.75 0V5.625m0 12.75v-1.5c0-.621.504-1.125 1.125-1.125m18.375 2.625V5.625m0 12.75c0 .621-.504 1.125-1.125 1.125m1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125m0 3.75h-7.5A1.125 1.125 0 0 1 12 18.375m9.75-12.75c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125m19.5 0v1.5c0 .621-.504 1.125-1.125 1.125M2.25 5.625v1.5c0 .621.504 1.125 1.125 1.125m0 0h17.25m-17.25 0h7.5c.621 0 1.125.504 1.125 1.125M3.375 8.25c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125m17.25-3.75h-7.5c-.621 0-1.125.504-1.125 1.125m8.625-1.125c.621 0 1.125.504 1.125 1.125v1.5c0 .621-.504 1.125-1.125 1.125m-17.25 0h7.5m-7.5 0c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125M12 10.875v-1.5m0 1.5c0 .621-.504 1.125-1.125 1.125M12 10.875c0 .621.504 1.125 1.125 1.125m-2.25 0c.621 0 1.125.504 1.125 1.125M13.125 12h7.5m-7.5 0c-.621 0-1.125.504-1.125 1.125M20.625 12c.621 0 1.125.504 1.125 1.125v1.5c0 .621-.504 1.125-1.125 1.125m-17.25 0h7.5M12 14.625v-1.5m0 1.5c0 .621-.504 1.125-1.125 1.125M12 14.625c0 .621.504 1.125 1.125 1.125m-2.25 0c.621 0 1.125.504 1.125 1.125m0 1.5v-1.5m0 0c0-.621.504-1.125 1.125-1.125m0 0h7.5"/></symbol>
+    <symbol id="i-video-camera" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m15.75 10.5 4.72-4.72a.75.75 0 0 1 1.28.53v11.38a.75.75 0 0 1-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25h-9A2.25 2.25 0 0 0 2.25 7.5v9a2.25 2.25 0 0 0 2.25 2.25Z"/></symbol>
+    <symbol id="i-document-text" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></symbol>
+    <symbol id="i-document-plus" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m3.75 9v6m3-3H9m1.5-12H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5.25 7.5A2.25 2.25 0 0 1 7.5 5.25h9a2.25 2.25 0 0 1 2.25 2.25v9a2.25 2.25 0 0 1-2.25 2.25h-9a2.25 2.25 0 0 1-2.25-2.25v-9Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25v13.5m-7.5-13.5v13.5"/></symbol>
+    <symbol id="i-forward" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 8.689c0-.864.933-1.406 1.683-.977l7.108 4.061a1.125 1.125 0 0 1 0 1.954l-7.108 4.061A1.125 1.125 0 0 1 3 16.811V8.69ZM12.75 8.689c0-.864.933-1.406 1.683-.977l7.108 4.061a1.125 1.125 0 0 1 0 1.954l-7.108 4.061a1.125 1.125 0 0 1-1.683-.977V8.69Z"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 10.5 12 3m0 0 7.5 7.5M12 3v18"/></symbol>
+    <symbol id="i-arrow-down" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 13.5 12 21m0 0-7.5-7.5M12 21V3"/></symbol>
+    <symbol id="i-x-mark" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 0 1 3 3m3 0a6 6 0 0 1-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1 1 21.75 8.25Z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></symbol>
+    <symbol id="i-arrow-right-end-on-rectangle" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 9V5.25A2.25 2.25 0 0 1 10.5 3h6a2.25 2.25 0 0 1 2.25 2.25v13.5A2.25 2.25 0 0 1 16.5 21h-6a2.25 2.25 0 0 1-2.25-2.25V15M12 9l3 3m0 0-3 3m3-3H2.25"/></symbol>
+    <symbol id="i-arrow-uturn-left" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 0 12h-3"/></symbol>
+    <symbol id="i-chat-bubble-left-ellipsis" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.625 9.75a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H8.25m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H12m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0h-.375m-13.5 3.01c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.184-4.183a1.14 1.14 0 0 1 .778-.332 48.294 48.294 0 0 0 5.83-.498c1.585-.233 2.708-1.626 2.708-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z"/></symbol>
+    <symbol id="i-document-arrow-down" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m.75 12 3 3m0 0 3-3m-3 3v-6m-1.5-9H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></symbol>
+    <symbol id="i-beaker" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 3.104v5.714a2.25 2.25 0 0 1-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 0 1 4.5 0m0 0v5.714c0 .597.237 1.17.659 1.591L19.8 15.3M14.25 3.104c.251.023.501.05.75.082M19.8 15.3l-1.57.393A9.065 9.065 0 0 1 12 15a9.065 9.065 0 0 0-6.23-.693L5 14.5m14.8.8 1.402 1.402c1.232 1.232.65 3.318-1.067 3.611A48.309 48.309 0 0 1 12 21c-2.773 0-5.491-.235-8.135-.687-1.718-.293-2.3-2.379-1.067-3.61L5 14.5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></symbol>
+</svg>
+<nav>
+    <h1><span class="logo"><svg class="i" aria-hidden="true"><use href="#i-beaker"/></svg></span>D365 UI Testkit</h1>
+    <button data-view="home" data-t="home" data-i="home"></button>
+    <button data-view="tests" data-t="tests" data-i="clipboard-document-check"></button>
+    <button data-view="create" data-t="create" data-i="plus-circle"></button>
+    <button data-view="run" data-t="running" data-i="play" id="runTab" hidden></button>
+    <button data-view="results" data-t="results" data-i="chart-bar"></button>
+    <button data-view="settings" data-t="settings" data-i="cog-6-tooth"></button>
+    <div id="where"><span id="environmentName"></span><span class="soft" id="version"></span></div>
+</nav>
 <main>
-<div>
-    <section>
-        <h2 data-t="environment"></h2>
-        <form id="setup">
-            <label><span data-t="address"></span><input type="text" id="url" placeholder="https://yourorg.crm4.dynamics.com" autocomplete="off" spellcheck="false"></label>
-            <label id="languageLabel"><span data-t="language"></span><select id="language"><option value="es">Español</option><option value="en">English</option></select></label>
-            <div class="row"><button class="main" id="save"></button><button type="button" id="login"></button></div>
-        </form>
-        <p class="soft" id="session"></p>
-        <label class="check"><input type="checkbox" id="fake"> <span data-t="fake"></span></label>
-    </section>
-    <section id="scenarios">
-        <h2 data-t="scenarios"></h2>
-        <div class="row"><button class="main" id="runAll" data-t="runAll"></button><button id="record" data-t="record"></button></div>
-        <label class="check" style="margin-top: 12px"><input type="checkbox" id="watch" checked> <span data-t="watch"></span></label>
+    <p class="notice bad" id="message" role="alert" hidden></p>
+    <p class="notice" id="told" role="status" hidden></p>
+
+    <div id="home">
+        <section class="next"><div><h2 id="title"></h2><p id="hint"></p></div><ol id="progress"></ol></section>
+        <div class="columns"><div>
+        <section>
+            <h2 data-t="environment"></h2>
+            <form id="setup">
+                <label><span data-t="address"></span><input type="text" id="url" list="environments" placeholder="https://yourorg.crm4.dynamics.com" autocomplete="off" spellcheck="false"></label>
+                <datalist id="environments"></datalist>
+                <label class="short"><span data-t="language"></span><select id="language"><option value="es">Español</option><option value="en">English</option></select></label>
+                <div class="row"><button id="save"></button><button type="button" id="login" data-i="arrow-right-end-on-rectangle"></button></div>
+            </form>
+            <p class="soft bar" id="session"></p>
+            <label id="appLabel" class="short"><span data-t="app"></span><select id="app"></select></label>
+            <p class="bad" id="noApp" data-t="noApp"></p>
+            <label class="check"><input type="checkbox" id="fake"> <span data-t="fake"></span></label>
+        </section>
+        <section id="users">
+            <h2 data-t="users"></h2>
+            <p class="soft" data-t="usersAbout"></p>
+            <ul id="userList" class="bar"></ul>
+            <form id="addUser" class="row bar"><input type="text" id="userName" class="grow" maxlength="60" autocomplete="off" required><button data-t="addUser" data-i="plus"></button></form>
+        </section>
+        </div><div>
+        <section id="credentials">
+            <h2 data-t="credentials"></h2>
+            <p class="soft" data-t="credentialsAbout"></p>
+            <div class="bar"></div>
+            <p id="savedUser" class="good"></p>
+            <form id="keepCredentials" autocomplete="off">
+                <label class="short"><span data-t="user"></span><input type="text" id="login1" autocomplete="off" spellcheck="false" required></label>
+                <label class="short"><span data-t="password1"></span><input type="password" id="login2" autocomplete="new-password" required></label>
+                <label class="short"><span data-t="mfa"></span><input type="password" id="login3" autocomplete="off"></label>
+                <details class="plain"><summary data-t="mfaHow"></summary><p class="soft" data-t="mfaSteps"></p></details>
+                <div class="row bar"><button data-t="saveCredentials" data-i="key"></button><button type="button" class="danger" id="forget" data-t="forget"></button></div>
+            </form>
+        </section>
+        </div></div>
+    </div>
+
+    <div id="tests" hidden>
+        <header><h2 data-t="tests"></h2><button id="loadTests" data-t="loadTests" data-i="folder-plus"></button><button id="runFailed" data-t="runFailed" data-i="arrow-path"></button><button class="main" id="runAll" data-i="play"></button></header>
+        <p class="notice" id="needSession" data-t="needSession"></p>
+        <section>
+            <div class="row">
+                <input type="search" id="find" class="grow" autocomplete="off">
+                <select id="tag"></select>
+                <select id="status"><option value="" data-t="statusAll"></option><option value="failed" data-t="statusFailed"></option><option value="passed" data-t="statusPassed"></option><option value="none" data-t="statusNone"></option></select>
+            </div>
+            <div class="row options">
+                <label class="check"><input type="checkbox" id="watch"> <span data-t="watch"></span></label>
+                <label class="check"><input type="checkbox" id="video"> <span data-t="video"></span></label>
+                <label class="inline"><span data-t="speed"></span><select id="speed"><option value="0" data-t="speed0"></option><option value="250" data-t="speed1"></option><option value="1000" data-t="speed2"></option></select></label>
+            </div>
+            <div id="loaded"></div>
+        </section>
         <div id="files"></div>
-    </section>
-</div>
-<div>
-    <p class="bad" id="message" role="alert" hidden></p>
-    <section id="results">
-        <div class="row"><h2 id="title" style="margin: 0; flex: 1" aria-live="polite"></h2><button id="stop" data-t="stop" hidden></button><button id="report" data-t="report" hidden></button></div>
-        <p class="soft" id="hint"></p>
-        <div id="log"></div>
-    </section>
-    <section id="editor" hidden>
-        <h2 id="editing"></h2>
-        <textarea id="content" spellcheck="false" aria-labelledby="editing"></textarea>
-        <div class="row" style="margin-top: 8px"><button class="main" id="saveFile" data-t="saveFile"></button><button id="closeFile" data-t="close"></button></div>
-        <div id="problems"></div>
-    </section>
-</div>
+        <p class="soft" data-t="loadAbout"></p>
+    </div>
+
+    <div id="editor" hidden>
+        <header><h2 id="editing"></h2><span class="soft" id="saved" role="status"></span><button id="closeFile" data-t="close" data-i="x-mark"></button><button id="saveRun" data-t="saveRun" data-i="play"></button><button class="main" id="saveFile" data-t="saveFile" data-i="check"></button></header>
+        <section>
+            <div class="row"><button class="small" id="asSteps" data-t="asSteps" data-i="document-text"></button><button class="small" id="asText" data-t="asText" data-i="code-bracket"></button><button class="small" id="undo" data-t="undo" data-i="arrow-uturn-left"></button></div>
+            <div id="problems"></div>
+            <div id="hints"></div>
+            <div id="builder"></div>
+            <div id="text" hidden>
+                <textarea class="bar" id="content" spellcheck="false" aria-labelledby="editing"></textarea>
+                <p class="bar"><button id="insert" data-t="addStep" data-i="plus"></button></p>
+            </div>
+        </section>
+        <section id="changeTest">
+            <h2 data-t="changeTitle"></h2>
+            <form id="change">
+                <label><span class="soft" data-t="changeAbout"></span><textarea id="wish" maxlength="20000" required></textarea></label>
+                <button id="changeButton" data-t="changeButton" data-i="sparkles"></button>
+            </form>
+        </section>
+    </div>
+
+    <div id="create" hidden>
+        <header><h2 data-t="create"></h2></header>
+        <div id="new">
+            <p class="notice" id="guessed" data-t="guessed"></p>
+            <p class="notice" id="noAi" data-t="noAi"></p>
+            <div id="ways">
+                <div class="card">
+                    <div class="badge"><svg class="i" aria-hidden="true"><use href="#i-sparkles"/></svg></div>
+                    <h3 data-t="aiTitle"></h3>
+                    <form id="ask">
+                        <label><span class="soft" data-t="aiAbout"></span><textarea id="description" maxlength="20000" required></textarea></label>
+                        <label><span data-t="table"></span><input type="text" id="table" maxlength="100" autocomplete="off" spellcheck="false" placeholder="account"></label>
+                        <label class="check"><input type="checkbox" id="fromForm"> <span data-t="fromForm"></span></label>
+                        <button id="generate" data-t="generate" data-i="sparkles"></button>
+                    </form>
+                </div>
+                <div class="card">
+                    <div class="badge"><svg class="i" aria-hidden="true"><use href="#i-table-cells"/></svg></div>
+                    <h3 data-t="excelTitle"></h3>
+                    <label><span class="soft" data-t="excelAbout"></span><input type="file" id="excel" accept=".xlsx,.xlsm,.csv"></label>
+                </div>
+                <div class="card">
+                    <div class="badge"><svg class="i" aria-hidden="true"><use href="#i-video-camera"/></svg></div>
+                    <h3 data-t="recordTitle2"></h3>
+                    <p class="soft" data-t="recordAbout"></p>
+                    <p class="bar"><button id="record" data-t="record" data-i="video-camera"></button></p>
+                </div>
+                <div class="card">
+                    <div class="badge"><svg class="i" aria-hidden="true"><use href="#i-pencil-square"/></svg></div>
+                    <h3 data-t="writeTitle"></h3>
+                    <form id="write">
+                        <label><span data-t="newName"></span><input type="text" id="name" maxlength="100" autocomplete="off" required></label>
+                        <button id="createFile" data-t="createFile" data-i="document-plus"></button>
+                    </form>
+                </div>
+            </div>
+            <p class="soft" data-t="aiPrivacy"></p>
+        </div>
+        <section id="cases" hidden>
+            <h2 id="casesTitle"></h2>
+            <p class="soft" data-t="casesAbout"></p>
+            <div id="caseList"></div>
+            <div class="row bar"><button class="main" id="importCases" data-t="importCases" data-i="document-plus"></button><button id="closeCases" data-t="close"></button></div>
+        </section>
+    </div>
+
+    <div id="run" hidden>
+        <header><h2 id="runTitle" aria-live="polite"></h2><span class="spinner" aria-hidden="true"></span><button id="pause" data-t="pause" data-i="pause"></button><button id="next" data-t="next" data-i="forward"></button><button id="continue" data-t="continue" data-i="play"></button><button id="stop" class="danger" data-i="stop"></button></header>
+        <section>
+            <p class="soft" id="runHint"></p>
+            <div id="live">
+                <figure hidden><img id="frame" alt=""><figcaption id="now"></figcaption></figure>
+                <div id="log"></div>
+            </div>
+        </section>
+    </div>
+
+    <div id="results" hidden>
+        <header><h2 data-t="results"></h2><button class="small" id="toHistory" data-t="history"></button></header>
+        <p class="empty" id="noRuns" data-t="noRuns"></p>
+        <div id="result"></div>
+        <section id="history">
+            <h2 data-t="history"></h2>
+            <ul id="runs"></ul>
+        </section>
+    </div>
+
+    <div id="settings" hidden>
+        <header><h2 data-t="settings"></h2></header>
+        <section>
+            <form id="options">
+                <label><span data-t="folder"></span><input type="text" id="artifactsDir" autocomplete="off" spellcheck="false"></label>
+                <div class="row"><button type="button" class="small" id="pickFolder" data-t="pickFolder" data-i="folder-plus"></button><button type="button" class="small" id="openFolder" data-t="openFolder" data-i="folder-open"></button></div>
+                <div class="bar"></div>
+                <label class="short"><span data-t="timeout"></span><input type="number" id="timeout" min="5" max="600" required></label>
+                <label class="check"><input type="checkbox" id="closeHints"> <span data-t="closeHints"></span></label>
+                <label><span data-t="portalUrl"></span><input type="text" id="portalUrl" autocomplete="off" spellcheck="false" placeholder="https://yoursite.powerappsportals.com"></label>
+                <h3 data-t="variables"></h3>
+                <p class="soft" data-t="variablesAbout"></p>
+                <div id="variables"></div>
+                <p class="bar"><button type="button" class="small" id="addVariable" data-t="addVariable" data-i="plus"></button></p>
+                <div class="row end"><button class="main" data-t="saveFile" data-i="check"></button></div>
+            </form>
+        </section>
+        <section>
+            <h2 data-t="project"></h2>
+            <p class="soft" id="folder"></p>
+            <p class="bar"><button id="changeProject" data-t="changeProject" data-i="folder-open"></button></p>
+            <h3 data-t="ownSteps"></h3>
+            <p class="soft" id="ownSteps"></p>
+        </section>
+    </div>
 </main>
-<script>
-const TEXTS = {
-    en: {
-        environment: "1. Your environment", address: "Address of your Dynamics 365, copied from the browser", language: "Language of the example", start: "Start", update: "Save address", login: "2. Sign in", loginAgain: "Sign in again",
-        fake: "Try without an environment (simulated Dynamics)", scenarios: "3. Your tests", runAll: "Run all", run: "Run", record: "Record a new test", watch: "Show the browser while running",
-        stop: "Stop", report: "Open report", saveFile: "Save", close: "Close", noSession: "Not signed in yet.", session: "Signed in on {0}.", password: "Signs in with the user of the .env file.",
-        welcome: "Ready", welcomeHint: "Paste the address and sign in, or try the simulated environment. Then run a test, or record one by using the app.",
-        running: "Running…", runHint: "Running against {0}. Stopping skips the cleanup, so test records can stay behind.", loginTitle: "Signing in", loginHint: "Sign in in the browser window which opens. It closes by itself once Dynamics 365 has loaded.",
-        recordTitle: "Recording", recordHint: "Use the app in the browser window which opens. Close that window when you are done.", simulated: "the simulated environment",
-        passed: "All passed: {0}", failed: "{0} of {1} failed", done: "Done", error: "It did not work", stopped: "Stopped", saved: "Saved, every sentence is understood.", line: "Line {0}: ", mean: "Did you mean: ", unsaved: "Save or close the file which is open first.", empty: "No tests yet. Record one."
-    },
-    es: {
-        environment: "1. Tu entorno", address: "Dirección de tu Dynamics 365, copiada del navegador", language: "Idioma del ejemplo", start: "Empezar", update: "Guardar dirección", login: "2. Iniciar sesión", loginAgain: "Iniciar sesión otra vez",
-        fake: "Probar sin entorno (Dynamics simulado)", scenarios: "3. Tus pruebas", runAll: "Ejecutar todas", run: "Ejecutar", record: "Grabar una prueba nueva", watch: "Ver el navegador mientras se ejecuta",
-        stop: "Detener", report: "Abrir informe", saveFile: "Guardar", close: "Cerrar", noSession: "Aún no has iniciado sesión.", session: "Sesión iniciada el {0}.", password: "Inicia sesión con el usuario del archivo .env.",
-        welcome: "Todo listo", welcomeHint: "Pega la dirección e inicia sesión, o prueba el entorno simulado. Después ejecuta una prueba, o graba una usando la aplicación.",
-        running: "Ejecutando…", runHint: "Se ejecuta contra {0}. Si lo detienes, se salta la limpieza y pueden quedar registros de prueba.", loginTitle: "Iniciando sesión", loginHint: "Inicia sesión en la ventana del navegador que se abre. Se cierra sola cuando Dynamics 365 ha cargado.",
-        recordTitle: "Grabando", recordHint: "Usa la aplicación en la ventana del navegador que se abre. Cierra esa ventana cuando termines.", simulated: "el entorno simulado",
-        passed: "Todas correctas: {0}", failed: "Han fallado {0} de {1}", done: "Hecho", error: "No ha funcionado", stopped: "Detenido", saved: "Guardado, se entienden todas las frases.", line: "Línea {0}: ", mean: "Quizá querías decir: ", unsaved: "Antes guarda o cierra el archivo abierto.", empty: "Aún no hay pruebas. Graba una."
-    }
-};
-const $ = id => document.getElementById(id);
-const token = location.hash.slice(1);
-let state, job, open, texts;
-const outcomes = new Map();
 
-const t = (key, ...values) => values.reduce((text, value, i) => text.replace(`{${i}}`, () => value), texts[key]);
+<dialog id="ask1" aria-labelledby="askTitle">
+    <form method="dialog">
+        <h2 id="askTitle"></h2>
+        <p id="askText"></p>
+        <label id="askLabel"><input type="text" id="askValue" maxlength="100" autocomplete="off"></label>
+        <div class="row end"><button type="submit" value="ok" class="main" id="askOk"></button><button type="submit" value="other" formnovalidate id="askOther"></button><button type="submit" value="" formnovalidate data-t="cancel"></button></div>
+    </form>
+</dialog>
 
-// Names and messages come from files and from Dynamics 365, so they are only ever set as text
-const element = (tag, text = "", className = "") => Object.assign(document.createElement(tag), { textContent: text, className });
+<dialog id="picker" aria-labelledby="pickerTitle">
+    <div class="row"><h2 id="pickerTitle" class="grow"></h2><button class="small" id="closePicker" data-t="close" data-i="x-mark"></button></div>
+    <div id="choose">
+        <input type="search" id="search" autocomplete="off">
+        <div id="steps"></div>
+    </div>
+    <form id="fill" hidden>
+        <p class="soft" id="fillAbout"></p>
+        <div class="row options">
+            <label class="inline"><span data-t="namesOf"></span><select id="formTable"></select></label>
+            <button type="button" id="readForm" data-t="readForm"></button><span class="soft" id="reading" role="status"></span>
+        </div>
+        <div id="slots"></div>
+        <div id="rows"></div>
+        <label><span data-t="sentence"></span><input type="text" id="sentence" autocomplete="off" spellcheck="false"></label>
+        <p class="bad" id="notUnderstood" data-t="notUnderstood" hidden></p>
+        <div class="row end"><button class="main" id="keepStep"></button><button type="button" id="otherStep" data-t="otherStep"></button></div>
+        <datalist id="names"></datalist>
+    </form>
+</dialog>
 
-const call = async (path, options = {}) => {
-    const response = await fetch(path, { ...options, headers: { "x-token": token } });
-
-    if (!response.ok) {
-        throw new Error((await response.json()).error);
-    }
-
-    return response;
-};
-
-const send = (method, path, body) => call(path, { method, body: JSON.stringify(body) }).then(r => r.json());
-
-/** Shows what went wrong instead of failing silently */
-const guarded = action => async event => {
-    event?.preventDefault?.();
-    $("message").hidden = true;
-
-    try {
-        await action(event);
-    }
-    catch (e) {
-        $("message").textContent = e.message;
-        $("message").hidden = false;
-    }
-};
-
-const showProblems = (target, problems) => target.replaceChildren(...problems.map(p => element("div", `${t("line", p.line)}${p.message}${p.step ? `: ${p.step}` : ""}${p.suggestions.length ? `\n${t("mean")}${p.suggestions.join(" / ")}` : ""}`, "bad")));
-
-const render = () => {
-    const language = state.language ?? $("language").value;
-
-    texts = TEXTS[language] ?? TEXTS.en;
-    document.documentElement.lang = texts === TEXTS.es ? "es" : "en";
-    document.querySelectorAll("[data-t]").forEach(e => { e.textContent = t(e.dataset.t); });
-
-    const fake = $("fake").checked;
-    const ready = state.initialized && (fake || !!state.url && (!!state.signedIn || state.hasPassword));
-
-    $("folder").textContent = state.folder;
-    $("languageLabel").hidden = state.initialized;
-    $("save").textContent = t(state.initialized ? "update" : "start");
-    $("save").disabled = !!job;
-    $("login").textContent = t(state.signedIn ? "loginAgain" : "login");
-    $("login").hidden = !state.url;
-    $("login").disabled = !!job;
-    $("session").textContent = !state.url ? "" : state.signedIn ? t("session", new Date(state.signedIn).toLocaleString(document.documentElement.lang)) : t(state.hasPassword ? "password" : "noSession");
-    $("scenarios").hidden = !state.initialized;
-    $("runAll").disabled = !ready || !!job || !state.files.length;
-    $("record").disabled = !ready || !!job;
-    $("stop").hidden = !job;
-    $("results").hidden = !!open;
-    $("editor").hidden = !open;
-
-    if (!$("title").textContent) {
-        $("title").textContent = t("welcome");
-        $("hint").textContent = t("welcomeHint");
-    }
-
-    $("files").replaceChildren(...state.files.map(({ file, name, scenarios, problems }) => {
-        const box = element("div", "", "file");
-        const link = element("button", name || file, "link");
-
-        link.onclick = guarded(() => openFile(file));
-        box.append(link, element("div", file, "soft"));
-
-        for (const scenario of scenarios) {
-            const row = element("div", "", "scenario");
-            const outcome = outcomes.get(`${file}:${scenario.line}`);
-            const button = element("button", t("run"));
-
-            button.disabled = !ready || !!job || !!problems.length;
-            button.setAttribute("aria-label", `${t("run")}: ${scenario.name}`);
-            button.onclick = guarded(() => run({ file, line: scenario.line }));
-            row.append(element("span", `${outcome === "passed" ? "✓ " : outcome === "failed" ? "✗ " : ""}${scenario.name}`, outcome === "passed" ? "good" : outcome === "failed" ? "bad" : ""), button);
-            box.append(row);
-        }
-
-        const list = element("div", "", "soft");
-
-        showProblems(list, problems);
-        box.append(list);
-        return box;
-    }));
-
-    if (!state.files.length) {
-        $("files").append(element("p", t("empty"), "soft"));
-    }
-};
-
-const refresh = async () => {
-    state = await (await call("/api/state")).json();
-    render();
-};
-
-const openFile = async file => {
-    if (open && $("content").value !== open.content) {
-        throw new Error(t("unsaved"));
-    }
-
-    const { content } = await (await call(`/api/file?file=${encodeURIComponent(file)}`)).json();
-
-    $("editing").textContent = file;
-    $("content").value = content;
-    // Reading it back gives the line endings of the page, for noticing changes
-    open = { file, content: $("content").value };
-    $("problems").replaceChildren();
-    render();
-};
-
-const closeFile = () => {
-    open = undefined;
-    render();
-};
-
-/** Runs a job and follows its output line by line */
-const start = async (body, title, hint, onEvent) => {
-    if (open && $("content").value !== open.content) {
-        throw new Error(t("unsaved"));
-    }
-
-    const controller = job = new AbortController();
-    let code = 1;
-
-    open = undefined;
-    $("title").textContent = title;
-    $("hint").textContent = hint;
-    $("log").replaceChildren();
-    $("report").hidden = true;
-    render();
-
-    try {
-        const response = await call("/api/job", { method: "POST", body: JSON.stringify({ ...body, fake: $("fake").checked }), signal: controller.signal });
-        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-        let rest = "";
-
-        for (let part = await reader.read(); !part.done; part = await reader.read()) {
-            const lines = (rest + part.value).split("\n");
-
-            rest = lines.pop();
-
-            for (const event of lines.map(line => JSON.parse(line))) {
-                if (event.event === "end") {
-                    code = event.code;
-                }
-                else if (event.event === "log") {
-                    $("log").append(element("div", event.text));
-                }
-                else {
-                    onEvent?.(event);
-                }
-            }
-        }
-
-        $("title").textContent = t(code ? "error" : "done");
-    }
-    catch (e) {
-        $("title").textContent = t(controller.signal.aborted ? "stopped" : "error");
-
-        if (!controller.signal.aborted) {
-            throw e;
-        }
-    }
-    finally {
-        job = undefined;
-        $("hint").textContent = "";
-        await refresh();
-    }
-
-    return !controller.signal.aborted;
-};
-
-const run = async target => {
-    let total = 0;
-    let failed = 0;
-    const seen = new Set();
-
-    const finished = await start({ kind: "run", watch: $("watch").checked, ...target }, t("running"), t("runHint", $("fake").checked ? t("simulated") : state.url), ({ event, step, name, file, line, status, error }) => {
-        if (event === "scenarioStart") {
-            $("log").append(element("h3", name));
-        }
-        else if (event === "step") {
-            const mark = { passed: "✓", failed: "✗" }[step.status] ?? "–";
-
-            $("log").append(element("div", `${mark} ${step.text}`, step.status === "passed" ? "good" : step.status === "failed" ? "bad" : "soft"));
-
-            if (step.error) {
-                $("log").append(element("div", step.error, "error"));
-            }
-        }
-        else if (event === "scenarioEnd" && status !== "skipped") {
-            const key = `${file}:${line}`;
-
-            total++;
-            failed += status === "failed" ? 1 : 0;
-            // The rows of an outline share a line, one which fails is enough
-            outcomes.set(key, seen.has(key) && outcomes.get(key) === "failed" ? "failed" : status);
-            seen.add(key);
-
-            if (error && !$("log").textContent.includes(error)) {
-                $("log").append(element("div", error, "error"));
-            }
-        }
-
-        $("log").lastElementChild?.scrollIntoView({ block: "nearest" });
-    });
-
-    if (finished && total) {
-        $("title").textContent = failed ? t("failed", failed, total) : t("passed", total);
-        $("report").hidden = false;
-    }
-
-    render();
-};
-
-$("setup").onsubmit = guarded(async () => {
-    state = await send("POST", "/api/setup", { url: $("url").value, language: $("language").value });
-    $("url").value = state.url ?? "";
-    $("fake").checked = !state.url;
-    render();
-});
-$("login").onclick = guarded(async () => {
-    if (await start({ kind: "login" }, t("loginTitle"), t("loginHint")) && state.signedIn) {
-        $("fake").checked = false;
-        render();
-    }
-});
-$("record").onclick = guarded(async () => {
-    const before = new Set(state.files.map(f => f.file));
-
-    await start({ kind: "record" }, t("recordTitle"), t("recordHint"));
-
-    const recorded = state.files.find(f => !before.has(f.file));
-
-    if (recorded) {
-        await openFile(recorded.file);
-    }
-});
-$("runAll").onclick = guarded(() => run({}));
-$("stop").onclick = () => job?.abort();
-$("report").onclick = guarded(async () => window.open(URL.createObjectURL(await (await call("/api/report")).blob())));
-$("saveFile").onclick = guarded(async () => {
-    const content = $("content").value;
-
-    state = await send("PUT", "/api/file", { file: open.file, content });
-    open.content = content;
-    render();
-
-    const { problems } = state.files.find(f => f.file === open.file);
-
-    showProblems($("problems"), problems);
-
-    if (!problems.length) {
-        $("problems").append(element("div", t("saved"), "good"));
-    }
-});
-$("closeFile").onclick = closeFile;
-$("fake").onchange = render;
-$("language").onchange = render;
-$("language").value = navigator.language.startsWith("es") ? "es" : "en";
-
-texts = TEXTS[$("language").value];
-void guarded(async () => {
-    await refresh();
-    $("url").value = state.url ?? "";
-    $("fake").checked = !state.url;
-    render();
-})();
-</script>
+<dialog id="proposal" aria-labelledby="proposalTitle">
+    <h2 id="proposalTitle" data-t="proposal"></h2>
+    <p class="soft" data-t="proposalAbout"></p>
+    <pre id="difference" class="difference"></pre>
+    <div class="row end"><button class="main" id="accept" data-t="accept"></button><button id="discard" data-t="discard"></button></div>
+</dialog>
+<script src="texts.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

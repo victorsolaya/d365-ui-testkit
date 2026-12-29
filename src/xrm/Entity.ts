@@ -109,22 +109,26 @@ export class Entity extends XrmModule {
     };
 
     /**
-     * Saves the record and returns the ID (both for quick create and "normal" create)
+     * Saves the record
      *
      * @param ignoreDuplicateCheck [false] Whether to automatically ignore duplicate check warnings
-     * @returns The id of the record
+     * @returns The record which D365 confirmed as saved. Nothing if it did not tell, as the form which is open now can show another one.
      */
-    save = async (ignoreDuplicateCheck = false): Promise<string> => {
+    saveAndConfirm = async (ignoreDuplicateCheck = false): Promise<{ id: string; name?: string } | undefined> => {
         try {
             await EnsureXrmGetter(this._page);
 
-            let savedId: string | undefined;
+            let saved: { id: string; name?: string } | undefined;
 
             const saveResult = this._page.evaluate((timeout) => {
                 const page = window.oss_FindXrm().Page;
 
                 const save = window.oss_Await<any>(page.data.save()).then(
-                    result => result?.savedEntityReference?.id as string | undefined,
+                    result => {
+                        const reference = [result?.savedEntityReference].flat()[0];
+
+                        return reference?.id ? { id: String(reference.id), name: reference.name as string | undefined } : undefined;
+                    },
                     (e: Error) => {
                         // D365 only says that field requirements are not met, but not of which fields
                         const missing = page.getAttribute()
@@ -135,20 +139,31 @@ export class Entity extends XrmModule {
                     });
 
                 return Promise.race([save, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Timed out after ${timeout}ms while waiting for the record to be saved`)), timeout))]);
-            }, this.xrmUiTest.settings.timeout).then(id => { savedId = id; });
+            }, this.xrmUiTest.settings.timeout).then(reference => { saved = reference; });
 
             await this.handleDuplicateCheck([saveResult], ignoreDuplicateCheck);
             // Normal page should switch to idle again
             await this.xrmUiTest.waitForIdleness();
 
-            // A quick create form is closed by now, so the current form is the one behind it, or there is none
-            const currentId = await this.getId().catch(() => "");
-
-            return savedId && normalizeGuid(savedId) !== normalizeGuid(currentId) ? savedId : currentId;
+            return saved;
         }
         catch (e) {
             throw new RethrownError("Error while saving", e);
         }
+    };
+
+    /**
+     * Saves the record and returns the ID (both for quick create and "normal" create)
+     *
+     * @param ignoreDuplicateCheck [false] Whether to automatically ignore duplicate check warnings
+     * @returns The id of the record
+     */
+    save = async (ignoreDuplicateCheck = false): Promise<string> => {
+        const saved = await this.saveAndConfirm(ignoreDuplicateCheck);
+        // A quick create form is closed by now, so the current form is the one behind it, or there is none
+        const currentId = await this.getId().catch(() => "");
+
+        return saved && normalizeGuid(saved.id) !== normalizeGuid(currentId) ? saved.id : currentId;
     };
 
     /**

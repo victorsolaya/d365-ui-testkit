@@ -40,6 +40,16 @@ Opens the quick create form of a table.
 | --- | --- |
 | `Open the quick create for contact` | `Ouvrir la création rapide de contact` |
 
+### navigation.cancelQuickCreate
+
+Closes the quick create form without saving it, and discards what was entered.
+
+*Ferme la création rapide sans enregistrer et abandonne la saisie.*
+
+| English | Français |
+| --- | --- |
+| `Cancel the quick create` | `Annuler la création rapide` |
+
 ### navigation.openRememberedRecord
 
 Opens a record which was remembered or created before.
@@ -251,6 +261,38 @@ Sets a field, found by its label or logical name. Works like a user: hidden or l
 
 ## Record / Enregistrement
 
+### process.move
+
+Moves the business process flow to the next or previous stage, or finishes it. The record has to be saved.
+
+*Fait passer le flux de processus d'entreprise à l'étape suivante ou précédente, ou le termine. L'enregistrement doit être enregistré.*
+
+| English | Français |
+| --- | --- |
+| `Move to the next stage` | `Passer à l'étape suivante` |
+| `Go back to the previous stage` | `Revenir à l'étape précédente` |
+| `Finish the process` | `Terminer le processus` |
+
+### process.moveTo
+
+Moves the business process flow forward or back until a stage is active. The record has to be saved, and the required steps in between need values.
+
+*Avance ou recule dans le flux de processus d'entreprise jusqu'à ce qu'une étape soit active. L'enregistrement doit être enregistré.*
+
+| English | Français |
+| --- | --- |
+| `Move to the stage "Propose"` | `Passer à l'étape "Proposer"` |
+
+### process.switch
+
+Switches the record to another business process flow.
+
+*Change de flux de processus d'entreprise.*
+
+| English | Français |
+| --- | --- |
+| `Switch to the process "Fast Track"` | `Passer au processus "Voie rapide"` |
+
 ### record.save
 
 Saves the record. Duplicate warnings make it fail, unless you ask to ignore them.
@@ -293,18 +335,6 @@ Activates the record which is open.
 | --- | --- |
 | `Activate the record` | `Activer l'enregistrement` |
 
-### process.move
-
-Moves the business process flow to the next or previous stage, or finishes it. The record has to be saved.
-
-*Fait passer le flux de processus d'entreprise à l'étape suivante ou précédente, ou le termine. L'enregistrement doit être enregistré.*
-
-| English | Français |
-| --- | --- |
-| `Move to the next stage` | `Passer à l'étape suivante` |
-| `Go back to the previous stage` | `Revenir à l'étape précédente` |
-| `Finish the process` | `Terminer le processus` |
-
 ### timeline.add
 
 Adds a note, a task or a phone call to the timeline of the record. It is created through the Web API. The record has to be saved.
@@ -328,6 +358,26 @@ Reloads the data of the form without saving.
 | `Refresh the form` | `Actualiser le formulaire` |
 
 ## Buttons and dialogs / Boutons et boîtes de dialogue
+
+### dialog.closeHints
+
+Closes hints on new features and other messages of Microsoft which cover the app. Waits some seconds for them, and does nothing if there are none.
+
+*Ferme les nouveautés et autres messages de Microsoft qui couvrent l'application. Les attend quelques secondes et ne fait rien s'il n'y en a pas.*
+
+| English | Français |
+| --- | --- |
+| `Close the messages of Microsoft` | `Fermer les messages de Microsoft` |
+
+### keys.press
+
+Presses a key or a combination such as Control+S, wherever the cursor is.
+
+*Appuie sur une touche ou une combinaison comme Ctrl+S, là où se trouve le curseur.*
+
+| English | Français |
+| --- | --- |
+| `Press the key Enter` | `Appuyer sur la touche Entrée` |
 
 ### dialog.confirm
 
@@ -394,6 +444,16 @@ Refreshes a subgrid.
 | `Refresh the subgrid Contacts` | `Actualiser la sous-grille Contacts` |
 
 ## Checks / Vérifications
+
+### checks.quickCreate
+
+Checks whether the quick create form of a table is open, and waits for it. Use it after a button which opens one, or the next steps change the form behind it.
+
+*Vérifie que la création rapide d'une table est ouverte, et l'attend.*
+
+| English | Français |
+| --- | --- |
+| `The quick create for contact is open` | `La création rapide de contact est ouverte` |
 
 ### record.saveFails
 
@@ -686,9 +746,9 @@ Links two remembered records of a many-to-many relationship via Web API, by the 
 
 ### data.cleanup
 
-Deletes all records which the scenario created via API, the last one first. Ideal as cleanup.
+Deletes all records which the scenario created, via API or by saving a form, the last one first. Ideal as cleanup.
 
-*Supprime tous les enregistrements créés par l'API pendant le scénario, le dernier en premier. Idéal pour le nettoyage.*
+*Supprime tous les enregistrements créés par l'API ou dans un formulaire pendant le scénario, le dernier en premier. Idéal pour le nettoyage.*
 
 | English | Français |
 | --- | --- |
@@ -704,7 +764,7 @@ Deletes a remembered record via Web API. Ideal for cleaning up. Does not fail if
 | --- | --- |
 | `Delete {{customer}} via API` | `Supprimer {{client}} via l'API` |
 
-## Websites and custom pages / Sites web et pages personnalisées
+## Dialogs, screen, websites and custom pages / Boîtes de dialogue, écran, sites web et pages personnalisées
 
 ### website.openPage
 
@@ -740,7 +800,7 @@ Opens the Power Pages site of the configuration, one of its pages by path, or an
 
 ### website.shows
 
-Checks whether the website or custom page shows a text.
+Checks whether the website, custom page, dialog or anything else on the screen shows a text.
 
 *Vérifie si le site web ou la page personnalisée affiche un texte.*
 
@@ -748,10 +808,21 @@ Checks whether the website or custom page shows a text.
 | --- | --- |
 | `On the website, "Thank you" is shown` | `Sur le site web, "Merci" est affiché` |
 | `On the custom page, "Error" is not shown` | `Sur la page personnalisée, "Erreur" n'est pas affiché` |
+| `"Send" is shown in the dialog` | `"Envoyer" est affiché dans la boîte de dialogue` |
+
+### website.upload
+
+Uploads a file with a button or field of the website, custom page, dialog or screen. The path of the file starts at the folder of the tests.
+
+*Téléverse un fichier avec un bouton ou un champ du site web, de la page personnalisée, de la boîte de dialogue ou de l'écran. Le chemin du fichier part du dossier des tests.*
+
+| English | Français |
+| --- | --- |
+| `In the dialog, upload "files/offer.pdf" with "Choose file"` | `Dans la boîte de dialogue, téléverser "fichiers/offre.pdf" avec "Choisir un fichier"` |
 
 ### website.click
 
-Clicks a button, link or text on the website or custom page. Controls of custom pages are also found by their name in Power Apps Studio.
+Clicks a button, link or text on the website or custom page, in the dialog or anywhere on the screen, also inside of web resources. Controls of custom pages are also found by their name in Power Apps Studio.
 
 *Clique sur un bouton, un lien ou un texte du site web ou de la page personnalisée.*
 
@@ -759,10 +830,12 @@ Clicks a button, link or text on the website or custom page. Controls of custom 
 | --- | --- |
 | `On the website, click "Submit"` | `Sur le site web, cliquer sur "Envoyer"` |
 | `On the custom page, click "IconButton_Accept1"` | `Sur la page personnalisée, cliquer sur "IconButton_Accept1"` |
+| `Click "Send" in the dialog` | `Cliquer sur "Envoyer" dans la boîte de dialogue` |
+| `On the screen, click "Calculate"` | `Sur l'écran, cliquer sur "Calculer"` |
 
 ### website.set
 
-Fills in a field of the website or custom page: text, list or check box.
+Fills in a field of the website, custom page, dialog or screen: text, list or check box.
 
 *Remplit un champ du site web ou de la page personnalisée : texte, liste ou case à cocher.*
 
@@ -770,10 +843,11 @@ Fills in a field of the website or custom page: text, list or check box.
 | --- | --- |
 | `On the website, set "Email" to "jane@example.com"` | `Sur le site web, définir "E-mail" à "anne@example.com"` |
 | `On the custom page, enter "Contoso" in "Account Name"` | `Sur la page personnalisée, saisir "Contoso" dans "Nom"` |
+| `In the dialog, set "Reason" to "Too expensive"` | `Dans la boîte de dialogue, définir "Motif" à "Trop cher"` |
 
 ### website.hasValue
 
-Checks the value of a field of the website or custom page.
+Checks the value of a field of the website, custom page, dialog or screen.
 
 *Vérifie la valeur d'un champ du site web ou de la page personnalisée.*
 
@@ -795,7 +869,7 @@ Defines a variable which can be used in later steps as {{name}}.
 
 ### variables.rememberRecord
 
-Remembers the record which is currently open, for opening it again, using it in lookups or deleting it during cleanup.
+Remembers the record which is currently open, or which a quick create form just saved, for opening it again, using it in lookups or deleting it during cleanup.
 
 *Mémorise l'enregistrement actuellement ouvert, pour le rouvrir, l'utiliser dans des recherches ou le supprimer lors du nettoyage.*
 

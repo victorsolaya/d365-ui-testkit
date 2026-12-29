@@ -6,6 +6,9 @@ import type { BrowserName, XrmUiTest } from "../xrm/XrmUITest";
 
 export const CONFIG_FILE = "d365-test.config.json";
 
+/** The address of the example which `d365-test init` writes */
+export const isPlaceholder = (url?: string) => !url || new URL(url).hostname === "yourorg.crm4.dynamics.com";
+
 /**
  * Settings of the d365-test command line. They are read from d365-test.config.json, from environment variables (also from a .env file)
  * and from command line flags, the later ones winning.
@@ -33,6 +36,8 @@ export interface D365TestConfig {
     slowMo?: number;
     /** [scenarios] Files or folders with scenarios (*.d365.md) */
     scenarios?: Array<string>;
+    /** ["."] Folders in which the window looks for tests written in code for Playwright Test (*.spec.ts, *.test.ts) */
+    codeTests?: Array<string>;
     /** [reports] Folder for screenshots and reports */
     artifactsDir?: string;
     /** [reports/junit_d365.xml] JUnit report file. Set to false for writing none. */
@@ -65,6 +70,10 @@ export interface D365TestConfig {
     viewport?: { width: number; height: number };
     /** Variables which are available in every scenario as {{name}} */
     variables?: Record<string, unknown>;
+    /** JavaScript files with sentences of your own. Each one exports a step like those for defineStep, or an array of them. */
+    steps?: Array<string>;
+    /** Close hints on new features and other messages of Microsoft whenever they show up. Dialogs of your own which only have an icon for closing are closed as well. */
+    closeHints?: boolean;
 }
 
 type Defaulted = "browser" | "headless" | "scenarios" | "artifactsDir" | "session" | "timeout" | "settleTime" | "assertTimeout" | "language" | "viewport";
@@ -90,7 +99,13 @@ export const DEFAULT_CONFIG: Required<Pick<D365TestConfig, Defaulted>> = {
 export const sessionFileOf = (user: string, { users, session = DEFAULT_CONFIG.session }: Pick<D365TestConfig, "users" | "session"> = {}): string => {
     const configured = Object.entries(users ?? {}).find(([name]) => foldText(name) === foldText(user))?.[1];
 
-    return configured ?? path.join(path.dirname(session), `${foldText(user).replace(/[^\p{L}\p{N}_-]+/gu, "-")}.json`);
+    const file = configured ?? path.join(path.dirname(session), `${foldText(user).replace(/[^\p{L}\p{N}_-]+/gu, "-")}.json`);
+
+    if (path.resolve(file).toLowerCase() === path.resolve(session).toLowerCase()) {
+        throw new Error(`The test user can't be called "${user}", as the main session is kept under this name. Choose another name.`);
+    }
+
+    return file;
 };
 
 /**

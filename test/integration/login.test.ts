@@ -4,7 +4,8 @@ import * as path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { LoginError, PortalUiTest, XrmUiTest } from "../../src";
 import { FakeUci, FakeUciOptions, startFakeUci } from "../../src/testing/FakeUci";
-import { isTrustedLoginPage } from "../../src/xrm/Login";
+import { credentialsAsEnv, deleteCredentials, hasCredentials, refuseCredentials, savedUser, saveCredentials } from "../../src/cli/credentials";
+import { isTrustedLoginPage, PASSWORD_REFUSED, performLogin } from "../../src/xrm/Login";
 import { fastSettings, headless } from "../helpers";
 
 const credentials = { userName: "user@example.com", password: "Pass@word1" };
@@ -57,6 +58,79 @@ describe("Login", () => {
         await xrmTest.open(fake.url, { ...credentials, mfaSecret });
 
         expect(fake.loginCount()).toBe(1);
+    });
+
+    test.each([["the link", "<a id='idA_PWD_SwitchToPassword' href='#' onclick='ask()'>x</a>"], ["the list of ways", "<a id='idA_PWD_SwitchToCredPicker' href='#' onclick='this.outerHTML = `<div role=button onclick=ask()>Usar mi contraseña</div>`'>x</a>"]])("prefers the password to an approval on the phone, through %s, and tells the number of a second one", async (_, way) => {
+        const { fake, xrmTest } = await start({});
+        const { page } = xrmTest;
+        const numbers: Array<string> = [];
+
+        await page.route(`${fake.url}/**`, route => route.fulfill({ contentType: "text/html; charset=utf-8", body: `<div id="idRichContext_DisplaySign">11</div>${way}<script>const ask = () => { document.body.innerHTML = "<input type=password name=passwd id=i0118>"; document.querySelector("input").onkeydown = e => { if (e.key === "Enter") { document.body.innerHTML = "<div id=idRichContext_DisplaySign>" + (e.target.value === "Pass@word1" ? 42 : 0) + "</div>"; } }; };</script>` }));
+        await page.goto(fake.url);
+        await performLogin({ page, crmUrl: fake.url, timeout: 10000, log: () => undefined, isAppReady: () => Promise.resolve(numbers.length > 0), properties: { ...credentials, onApproval: number => { numbers.push(number); } } });
+        expect(numbers).toEqual(["42"]);
+    });
+
+    test("never tells the password, and sends it only once", async () => {
+        const { fake, xrmTest } = await start({});
+        const { page } = xrmTest;
+        const login = (timeout: number) => performLogin({ page, crmUrl: fake.url, timeout, log: () => undefined, isAppReady: () => Promise.resolve(false), properties: credentials }).then(() => undefined, (e: Error) => e);
+
+        // A field which can't be filled in makes Playwright say what was to be typed
+        page.setDefaultTimeout(1000);
+        await page.route(`${fake.url}/**`, route => route.fulfill({ contentType: "text/html", body: "<input type=password name=passwd readonly>" }));
+        await page.goto(fake.url);
+
+        const error = await login(8000);
+
+        expect(error).toBeInstanceOf(LoginError);
+        expect(`${error?.message} ${error?.stack} ${String(error?.cause)}`).not.toContain(credentials.password);
+
+        // The field cuts what is typed
+        await page.setContent("<input type=password name=passwd maxlength=3 onkeydown='document.title = event.key' oninput='this.value = this.value.slice(0, 3)'>");
+        expect((await login(8000))?.message).toContain("did not keep what was typed");
+        expect(await page.title()).not.toBe("Enter");
+
+        // A field which is shown again means that the password was refused, whatever the page says about it
+        await page.setContent("<input type=password name=passwd onkeydown='if (event.key === `Enter`) { this.value = ``; document.title += `.`; }'><b>Nope</b><script>document.title = ``</script>");
+        expect((await login(15_000))?.message).toContain(PASSWORD_REFUSED);
+        expect(await page.title()).toBe(".");
+
+        // A page which does not go on after the password is not tried again
+        await page.route("https://login.microsoftonline.com/**", route => route.fulfill({ contentType: "text/html", body: "<input type=password name=passwd onkeydown='if (event.key === `Enter`) document.body.textContent = `...`'>" }));
+        await page.goto("https://login.microsoftonline.com/");
+        expect(await login(3000)).toBeInstanceOf(LoginError);
+    });
+
+    test("ignores the password field outside of the screen, and types the user name again if the page lost it", async () => {
+        const { fake, xrmTest } = await start({});
+        const { page } = xrmTest;
+
+        await page.route(`${fake.url}/**`, route => route.fulfill({ contentType: "text/html", body: "<input name=\"passwd\" type=\"password\" aria-hidden=\"true\" tabindex=\"-1\" style=\"position: absolute; left: -999px\"><input name=\"loginfmt\"><div id=\"usernameError\"></div><script>let tries = 0; const input = document.querySelector(\"[name=loginfmt]\"); input.onkeydown = e => { if (e.key === \"Enter\") { if (tries++) { document.body.innerHTML = \"<p>\" + input.value + \"</p>\"; } else { input.value = \"\"; document.querySelector(\"div\").textContent = \"Enter a valid email address\"; } } };</script>" }));
+        await page.goto(fake.url);
+        await performLogin({ page, crmUrl: fake.url, timeout: 15000, log: () => undefined, isAppReady: () => page.locator("p").isVisible(), properties: credentials });
+        expect(await page.locator("p").textContent()).toBe(credentials.userName);
+    });
+
+    test.runIf(process.platform === "win32")("keeps credentials encrypted, for the environment they were entered for", async () => {
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), "d365-credentials-"));
+        const config = { session: path.join(folder, ".auth", "contoso.crm4.dynamics.com.json"), url: "https://contoso.crm4.dynamics.com" };
+
+        try {
+            await saveCredentials(config, { ...credentials, password: "Contraseña \"ñ€\"", mfaSecret });
+            expect(fs.readFileSync(path.join(folder, ".auth", "contoso.crm4.dynamics.com.credentials"), "utf8")).not.toMatch(/Contrase|JBSW/);
+            expect(await savedUser(config)).toBe(credentials.userName);
+            expect(await credentialsAsEnv(config)).toEqual({ D365_UI_TEST_USERNAME: credentials.userName, D365_UI_TEST_PASSWORD: "Contraseña \"ñ€\"", D365_UI_TEST_MFA_SECRET: mfaSecret });
+            // Whatever a changed configuration says about the session, another address does not get them
+            expect(await credentialsAsEnv({ ...config, url: "https://evil.example" })).toEqual({});
+            await refuseCredentials(config);
+            expect([await credentialsAsEnv(config), await hasCredentials(config), await savedUser(config)]).toEqual([{}, false, credentials.userName]);
+            await deleteCredentials(config);
+            expect(await credentialsAsEnv(config)).toEqual({});
+        }
+        finally {
+            fs.rmSync(folder, { recursive: true, force: true });
+        }
     });
 
     test("handles the account picker and stays signed in on request", async () => {
@@ -118,7 +192,7 @@ describe("Login", () => {
         const attempt = xrmTest.open(fake.url, { userName: credentials.userName, password: "wrong" });
 
         await expect(attempt).rejects.toThrow(LoginError);
-        await expect(attempt).rejects.toThrow(/Sign in failed: Your account or password is incorrect/);
+        await expect(attempt).rejects.toThrow(/Sign in failed after entering the password: Your account or password is incorrect/);
 
         // One try only, retrying wrong credentials locks accounts
         expect(fake.failedLoginCount()).toBe(1);

@@ -87,7 +87,8 @@ const FILTER_OPERATORS: Array<[operator: string, words: string]> = [
 ];
 
 const FR_WEB = webSentences({
-    on: { website: "(sur|dans) ~(site web|site|portail)", custom: "(sur|dans) ~(page personnalisée|application canevas|application canvas)" },
+    on: { website: "(sur|dans) ~(site web|site|portail)", custom: "(sur|dans) ~(page personnalisée|application canevas|application canvas)", dialog: `(dans|sur) ${FR.dialog}`, screen: "(à|sur) ~écran" },
+    upload: "(téléverser|téléverse|téléversez|charger|charge|chargez|joindre|joins|joignez) {file!} (avec|dans|via) ~[bouton |champ ]{name*}",
     click: "(cliquer|clique|cliquez|appuyer|appuie|appuyez|ouvrir|ouvre|ouvrez)[ sur] ~[bouton |lien |onglet ]",
     set: ["(définir|définis|définissez|mettre|mets|mettez|remplir|remplis|remplissez) ~[champ ]{field+} (à|sur|avec|comme) {value*}", "(saisir|saisis|saisissez|entrer|entre|entrez|sélectionner|sélectionne|sélectionnez) {value+} (dans|pour|comme) ~[champ ]{field*}"],
     shown: "(s'affiche|est affiché|est affichée|est visible|apparaît)",
@@ -160,6 +161,16 @@ export const fr: LanguagePack = {
         ],
         examples: ["En tant que Vendeur", "Continuer en tant que \"Directeur commercial\""]
     },
+    "dialog.closeHints": {
+        description: "Ferme les nouveautés et autres messages de Microsoft qui couvrent l'application. Les attend quelques secondes et ne fait rien s'il n'y en a pas.",
+        patterns: ["(fermer|ferme|fermez) ~(messages|annonces|conseils) de microsoft"],
+        examples: ["Fermer les messages de Microsoft"]
+    },
+    "keys.press": {
+        description: "Appuie sur une touche ou une combinaison comme Ctrl+S, là où se trouve le curseur.",
+        patterns: ["(appuyer|appuie|appuyez) sur ~touche {key*}"],
+        examples: ["Appuyer sur la touche Entrée"]
+    },
     "dialog.confirm": {
         description: "Confirme la boîte de dialogue ouverte (OK / Oui).",
         patterns: [
@@ -183,6 +194,16 @@ export const fr: LanguagePack = {
             `(${FR.switch}|changer|change|changez) (à |sur |vers |pour )~(application|app) {app+}`
         ],
         examples: ["Ouvrir l'application \"Centre des ventes\""]
+    },
+    "navigation.cancelQuickCreate": {
+        description: "Ferme la création rapide sans enregistrer et abandonne la saisie.",
+        patterns: ["(annuler|annule|annulez|fermer|ferme|fermez|abandonner|abandonne|abandonnez) ~(formulaire de création rapide|création rapide)"],
+        examples: ["Annuler la création rapide"]
+    },
+    "checks.quickCreate": {
+        description: "Vérifie que la création rapide d'une table est ouverte, et l'attend.",
+        patterns: [`${FR.check}~création rapide (de |d'|pour )~{entity+} (est|soit|doit être) ouverte`],
+        examples: ["La création rapide de contact est ouverte"]
     },
     "navigation.quickCreate": {
         description: "Ouvre le formulaire de création rapide d'une table.",
@@ -361,6 +382,16 @@ export const fr: LanguagePack = {
         description: "Active l'enregistrement ouvert.",
         patterns: ["(activer|active|activez|réactiver|réactive|réactivez) ~enregistrement[ actuel| en cours]"],
         examples: ["Activer l'enregistrement"]
+    },
+    "process.moveTo": {
+        description: "Avance ou recule dans le flux de processus d'entreprise jusqu'à ce qu'une étape soit active. L'enregistrement doit être enregistré.",
+        patterns: [`(${FR.switch}|aller|va|allez|revenir|reviens|revenez) (à |vers )~(étape|phase) {stage*}`],
+        examples: ["Passer à l'étape \"Proposer\""]
+    },
+    "process.switch": {
+        description: "Change de flux de processus d'entreprise.",
+        patterns: [`(${FR.switch}) (au|vers le) (flux de processus d'entreprise|processus d'entreprise|flux de processus|processus) {name*}`],
+        examples: ["Passer au processus \"Voie rapide\""]
     },
     "process.move": {
         description: "Fait passer le flux de processus d'entreprise à l'étape suivante ou précédente, ou le termine. L'enregistrement doit être enregistré.",
@@ -578,7 +609,7 @@ export const fr: LanguagePack = {
         examples: ["Lier {{compte}} à {{prospect}} via accountleads_association"]
     },
     "data.cleanup": {
-        description: "Supprime tous les enregistrements créés par l'API pendant le scénario, le dernier en premier. Idéal pour le nettoyage.",
+        description: "Supprime tous les enregistrements créés par l'API ou dans un formulaire pendant le scénario, le dernier en premier. Idéal pour le nettoyage.",
         patterns: [`${FR.remove} (toutes les données de test|tous les enregistrements créés)`],
         examples: ["Supprimer toutes les données de test"]
     },
@@ -615,17 +646,22 @@ export const fr: LanguagePack = {
     "website.shows": {
         description: "Vérifie si le site web ou la page personnalisée affiche un texte.",
         patterns: FR_WEB.shows,
-        examples: ["Sur le site web, \"Merci\" est affiché", "Sur la page personnalisée, \"Erreur\" n'est pas affiché"]
+        examples: ["Sur le site web, \"Merci\" est affiché", "Sur la page personnalisée, \"Erreur\" n'est pas affiché", "\"Envoyer\" est affiché dans la boîte de dialogue"]
     },
     "website.click": {
         description: "Clique sur un bouton, un lien ou un texte du site web ou de la page personnalisée.",
         patterns: FR_WEB.click,
-        examples: ["Sur le site web, cliquer sur \"Envoyer\"", "Sur la page personnalisée, cliquer sur \"IconButton_Accept1\""]
+        examples: ["Sur le site web, cliquer sur \"Envoyer\"", "Sur la page personnalisée, cliquer sur \"IconButton_Accept1\"", "Cliquer sur \"Envoyer\" dans la boîte de dialogue", "Sur l'écran, cliquer sur \"Calculer\""]
     },
     "website.set": {
         description: "Remplit un champ du site web ou de la page personnalisée : texte, liste ou case à cocher.",
         patterns: FR_WEB.set,
-        examples: ["Sur le site web, définir \"E-mail\" à \"anne@example.com\"", "Sur la page personnalisée, saisir \"Contoso\" dans \"Nom\""]
+        examples: ["Sur le site web, définir \"E-mail\" à \"anne@example.com\"", "Sur la page personnalisée, saisir \"Contoso\" dans \"Nom\"", "Dans la boîte de dialogue, définir \"Motif\" à \"Trop cher\""]
+    },
+    "website.upload": {
+        description: "Téléverse un fichier avec un bouton ou un champ du site web, de la page personnalisée, de la boîte de dialogue ou de l'écran. Le chemin du fichier part du dossier des tests.",
+        patterns: FR_WEB.upload,
+        examples: ["Dans la boîte de dialogue, téléverser \"fichiers/offre.pdf\" avec \"Choisir un fichier\""]
     },
     "website.hasValue": {
         description: "Vérifie la valeur d'un champ du site web ou de la page personnalisée.",

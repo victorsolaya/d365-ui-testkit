@@ -76,6 +76,8 @@ export interface D365Fixtures {
  * });
  */
 export const test = base.extend<D365Fixtures>({
+    // The window hands over its own session, so that nobody has to sign in again
+    storageState: async ({ storageState }, use) => { await use(storageState ?? process.env.D365_UI_TEST_SESSION); },
     d365: [{}, { option: true }],
     d365App: [undefined, { option: true }],
 

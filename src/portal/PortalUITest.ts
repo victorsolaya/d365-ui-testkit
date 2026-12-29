@@ -107,7 +107,8 @@ export class PortalUiTest {
         await this.page.locator(PortalSelectors.userName).first().fill(userName);
 
         const passwordField = this.page.locator(PortalSelectors.password).first();
-        await passwordField.fill(password);
+        // Messages of Playwright contain what was to be typed
+        await passwordField.fill(password).catch(() => { throw new Error("The password field of the sign in page could not be filled in"); });
 
         await passwordField.press("Enter");
 

@@ -113,6 +113,122 @@ export interface FormDescription {
 }
 
 /**
+ * Reads the form which is open. It runs in the browser and is synchronous, so what it returns belongs to one moment.
+ */
+export const readForm = (quickView?: string): FormDescription => {
+    const xrm = window.oss_FindXrm();
+    const main = xrm.Page as any;
+    let page = main;
+
+    if (quickView !== undefined) {
+        const quickViews = (main.ui.quickForms?.get() ?? []) as Array<any>;
+        const fold = (text: string) => `${text ?? ""}`.trim().toLowerCase();
+        const found = quickViews.find(q => [q.getName(), q.getLabel?.()].some(n => fold(n) === fold(quickView)));
+
+        if (!found) {
+            throw new Error(`The form has no quick view '${quickView}'. Available: ${quickViews.map(q => `'${q.getLabel?.() || q.getName()}' (${q.getName()})`).join(", ") || "none"}`);
+        }
+
+        if (!found.isLoaded()) {
+            throw new Error(`The quick view '${quickView}' shows no record. Its lookup may be empty, or its tab was not opened yet.`);
+        }
+
+        page = { getControl: () => found.getControl(), getAttribute: () => found.getAttribute(), data: main.data, ui: { getFormType: () => 3 } };
+    }
+
+    const safe = <T>(func: () => T, fallback: T): T => {
+        try {
+            const value = func();
+
+            return value === undefined ? fallback : value;
+        }
+        catch {
+            return fallback;
+        }
+    };
+
+    const serialize = (value: unknown): unknown => {
+        if (value instanceof Date) {
+            return value.toISOString();
+        }
+
+        if (Array.isArray(value)) {
+            return value.map(v => (v && typeof v === "object" && "entityType" in v)
+                ? { id: (v as any).id, name: (v as any).name, entityType: (v as any).entityType }
+                : v);
+        }
+
+        return value ?? null;
+    };
+
+    const controls: Array<any> = safe(() => page.getControl() as Array<any>, []);
+    const attributes: Array<any> = safe(() => page.getAttribute() as Array<any>, []);
+    const tabs: Array<any> = safe(() => page.ui.tabs.get() as Array<any>, []);
+
+    const controlInfos = controls.map(control => {
+        const section = safe(() => control.getParent(), undefined);
+        const tab = section ? safe(() => section.getParent(), undefined) : undefined;
+
+        return {
+            name: safe(() => control.getName() as string, ""),
+            label: safe(() => control.getLabel() as string, ""),
+            type: safe(() => control.getControlType() as string, "standard"),
+            attribute: safe(() => control.getAttribute().getName() as string | undefined, undefined),
+            visible: safe(() => !!control.getVisible(), true) && (!section || safe(() => !!section.getVisible(), true)) && (!tab || safe(() => !!tab.getVisible(), true)),
+            disabled: safe(() => !!control.getDisabled(), false),
+            tab: tab ? safe(() => tab.getName() as string, undefined) : undefined,
+            tabLabel: tab ? safe(() => tab.getLabel() as string, undefined) : undefined,
+            section: section ? safe(() => section.getName() as string, undefined) : undefined,
+            sectionLabel: section ? safe(() => section.getLabel() as string, undefined) : undefined,
+            entityName: safe(() => (typeof control.getEntityName === "function" ? control.getEntityName() as string : undefined), undefined)
+        };
+    });
+
+    const attributeInfos = attributes.map(attribute => {
+        const type = safe(() => attribute.getAttributeType() as string, "string");
+        const hasOptions = typeof attribute.getOptions === "function";
+
+        return {
+            name: attribute.getName() as string,
+            type,
+            format: safe(() => attribute.getFormat() as string | undefined, undefined),
+            requiredLevel: safe(() => attribute.getRequiredLevel() as string, "none"),
+            value: serialize(safe(() => attribute.getValue(), undefined)),
+            isDirty: safe(() => !!attribute.getIsDirty(), false),
+            options: hasOptions ? safe(() => (attribute.getOptions() as Array<any>).map(o => ({ text: `${o.text}`, value: o.value })), undefined) : undefined,
+            lookupTypes: type === "lookup"
+                ? safe(() => (attribute.controls.get() as Array<any>).map(c => (typeof c.getEntityTypes === "function" ? c.getEntityTypes() : undefined)).find(t => t?.length) as Array<string> | undefined, undefined)
+                : undefined,
+            controls: safe(() => (attribute.controls.get() as Array<any>).map(c => c.getName() as string), [])
+        };
+    });
+
+    const currentForm = safe(() => page.ui.formSelector.getCurrentItem(), undefined);
+
+    return {
+        entityName: safe(() => page.data.entity.getEntityName() as string, ""),
+        id: safe(() => page.data.entity.getId() as string, ""),
+        formType: safe(() => page.ui.getFormType() as number, 0),
+        formId: currentForm ? safe(() => currentForm.getId() as string, undefined) : undefined,
+        formLabel: currentForm ? safe(() => currentForm.getLabel() as string, undefined) : undefined,
+        isDirty: safe(() => !!page.data.getIsDirty(), false),
+        attributes: attributeInfos,
+        controls: controlInfos,
+        tabs: tabs.map(tab => ({
+            name: safe(() => tab.getName() as string, ""),
+            label: safe(() => tab.getLabel() as string, ""),
+            visible: safe(() => !!tab.getVisible(), true),
+            expanded: safe(() => tab.getDisplayState() === "expanded", true),
+            sections: safe(() => (tab.sections.get() as Array<any>).map(section => ({
+                name: safe(() => section.getName() as string, ""),
+                label: safe(() => section.getLabel() as string, ""),
+                visible: safe(() => !!section.getVisible(), true)
+            })), [])
+        }))
+    };
+};
+
+/**
  * Module for interacting with D365 Forms
  */
 export class Form extends XrmModule {
@@ -295,122 +411,17 @@ export class Form extends XrmModule {
         }
 
         if (!formOpen) {
+            const dialog = await this.xrmUiTest.Dialog.get();
+
+            if (dialog.isOpen) {
+                throw new Error(`The form can't be read, because Dynamics 365 shows a dialog: ${[dialog.title, dialog.text].filter(Boolean).join(" - ")}`);
+            }
+
             throw new Error("No form is open. Open a record or the form for a new one first, e.g. with the step \"Create a new account\" or Navigation.openCreateForm(\"account\").");
         }
 
         try {
-            return await this._page.evaluate((quickView) => {
-                const xrm = window.oss_FindXrm();
-                const main = xrm.Page as any;
-                let page = main;
-
-                if (quickView !== undefined) {
-                    const quickViews = (main.ui.quickForms?.get() ?? []) as Array<any>;
-                    const fold = (text: string) => `${text ?? ""}`.trim().toLowerCase();
-                    const found = quickViews.find(q => [q.getName(), q.getLabel?.()].some(n => fold(n) === fold(quickView)));
-
-                    if (!found) {
-                        throw new Error(`The form has no quick view '${quickView}'. Available: ${quickViews.map(q => `'${q.getLabel?.() || q.getName()}' (${q.getName()})`).join(", ") || "none"}`);
-                    }
-
-                    if (!found.isLoaded()) {
-                        throw new Error(`The quick view '${quickView}' shows no record. Its lookup may be empty, or its tab was not opened yet.`);
-                    }
-
-                    page = { getControl: () => found.getControl(), getAttribute: () => found.getAttribute(), data: main.data, ui: { getFormType: () => 3 } };
-                }
-
-                const safe = <T>(func: () => T, fallback: T): T => {
-                    try {
-                        const value = func();
-
-                        return value === undefined ? fallback : value;
-                    }
-                    catch {
-                        return fallback;
-                    }
-                };
-
-                const serialize = (value: unknown): unknown => {
-                    if (value instanceof Date) {
-                        return value.toISOString();
-                    }
-
-                    if (Array.isArray(value)) {
-                        return value.map(v => (v && typeof v === "object" && "entityType" in v)
-                            ? { id: (v as any).id, name: (v as any).name, entityType: (v as any).entityType }
-                            : v);
-                    }
-
-                    return value ?? null;
-                };
-
-                const controls: Array<any> = safe(() => page.getControl() as Array<any>, []);
-                const attributes: Array<any> = safe(() => page.getAttribute() as Array<any>, []);
-                const tabs: Array<any> = safe(() => page.ui.tabs.get() as Array<any>, []);
-
-                const controlInfos = controls.map(control => {
-                    const section = safe(() => control.getParent(), undefined);
-                    const tab = section ? safe(() => section.getParent(), undefined) : undefined;
-
-                    return {
-                        name: safe(() => control.getName() as string, ""),
-                        label: safe(() => control.getLabel() as string, ""),
-                        type: safe(() => control.getControlType() as string, "standard"),
-                        attribute: safe(() => control.getAttribute().getName() as string | undefined, undefined),
-                        visible: safe(() => !!control.getVisible(), true) && (!section || safe(() => !!section.getVisible(), true)) && (!tab || safe(() => !!tab.getVisible(), true)),
-                        disabled: safe(() => !!control.getDisabled(), false),
-                        tab: tab ? safe(() => tab.getName() as string, undefined) : undefined,
-                        tabLabel: tab ? safe(() => tab.getLabel() as string, undefined) : undefined,
-                        section: section ? safe(() => section.getName() as string, undefined) : undefined,
-                        sectionLabel: section ? safe(() => section.getLabel() as string, undefined) : undefined,
-                        entityName: safe(() => (typeof control.getEntityName === "function" ? control.getEntityName() as string : undefined), undefined)
-                    };
-                });
-
-                const attributeInfos = attributes.map(attribute => {
-                    const type = safe(() => attribute.getAttributeType() as string, "string");
-                    const hasOptions = typeof attribute.getOptions === "function";
-
-                    return {
-                        name: attribute.getName() as string,
-                        type,
-                        format: safe(() => attribute.getFormat() as string | undefined, undefined),
-                        requiredLevel: safe(() => attribute.getRequiredLevel() as string, "none"),
-                        value: serialize(safe(() => attribute.getValue(), undefined)),
-                        isDirty: safe(() => !!attribute.getIsDirty(), false),
-                        options: hasOptions ? safe(() => (attribute.getOptions() as Array<any>).map(o => ({ text: `${o.text}`, value: o.value })), undefined) : undefined,
-                        lookupTypes: type === "lookup"
-                            ? safe(() => (attribute.controls.get() as Array<any>).map(c => (typeof c.getEntityTypes === "function" ? c.getEntityTypes() : undefined)).find(t => t?.length) as Array<string> | undefined, undefined)
-                            : undefined,
-                        controls: safe(() => (attribute.controls.get() as Array<any>).map(c => c.getName() as string), [])
-                    };
-                });
-
-                const currentForm = safe(() => page.ui.formSelector.getCurrentItem(), undefined);
-
-                return {
-                    entityName: safe(() => page.data.entity.getEntityName() as string, ""),
-                    id: safe(() => page.data.entity.getId() as string, ""),
-                    formType: safe(() => page.ui.getFormType() as number, 0),
-                    formId: currentForm ? safe(() => currentForm.getId() as string, undefined) : undefined,
-                    formLabel: currentForm ? safe(() => currentForm.getLabel() as string, undefined) : undefined,
-                    isDirty: safe(() => !!page.data.getIsDirty(), false),
-                    attributes: attributeInfos,
-                    controls: controlInfos,
-                    tabs: tabs.map(tab => ({
-                        name: safe(() => tab.getName() as string, ""),
-                        label: safe(() => tab.getLabel() as string, ""),
-                        visible: safe(() => !!tab.getVisible(), true),
-                        expanded: safe(() => tab.getDisplayState() === "expanded", true),
-                        sections: safe(() => (tab.sections.get() as Array<any>).map(section => ({
-                            name: safe(() => section.getName() as string, ""),
-                            label: safe(() => section.getLabel() as string, ""),
-                            visible: safe(() => !!section.getVisible(), true)
-                        })), [])
-                    }))
-                };
-            }, quickView);
+            return await this._page.evaluate(readForm, quickView);
         }
         catch (e) {
             throw new RethrownError("Error when describing the current form. Is a form open?", e);

@@ -356,8 +356,15 @@ export class XrmUiTest {
     waitForIdleness = async (timeout = this.settings.timeout): Promise<void> => {
         const deadline = Date.now() + timeout;
         let idleSince: number | undefined;
+        let hints = 0;
 
         for (;;) {
+            // The limit is for dialogs which stay open
+            if (this.settings.closeHints && hints < 5 && await this.Dialog.closeHint()) {
+                hints++;
+                idleSince = undefined;
+            }
+
             const isIdle = await this.isIdle();
             const now = Date.now();
 

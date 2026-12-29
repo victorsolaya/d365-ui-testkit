@@ -1,0 +1,37 @@
+{
+  "name": "d365-ui-testkit-desktop",
+  "version": "2.0.0-beta.2",
+  "private": true,
+  "description": "Create and run end-to-end tests for Dynamics 365 in a window",
+  "author": "Victor Sanchez Olaya",
+  "main": "main.js",
+  "scripts": {
+    "kit": "node kit.js",
+    "start": "electron .",
+    "dist": "npm run kit && electron-builder --win",
+    "dir": "npm run kit && electron-builder --win dir --x64",
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
+    "@playwright/test": "1.66.0",
+    "axe-core": "4.14.1",
+    "d365-ui-testkit": "file:kit.tgz",
+    "playwright": "1.66.0"
+  },
+  "devDependencies": {
+    "electron": "~44.9.0",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "io.github.victorsolaya.d365uitestkit",
+    "productName": "D365 UI Testkit",
+    "asar": false,
+    "npmRebuild": false,
+    "electronLanguages": ["en-US", "es"],
+    "files": ["main.js", "package.json", "node_modules/**/*"],
+    "directories": { "output": "dist" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "shortcutName": "D365 UI Testkit" }
+  }
+}

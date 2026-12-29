@@ -91,17 +91,31 @@ npm install --save-dev @anthropic-ai/sdk
 npx d365-test generate "An account on credit hold can't get a credit limit" --table account --out scenarios/credit.d365.md
 ```
 
-`generate` asks Claude to write a scenario file for the description. The Claude SDK is an optional package: the command tells you to install it if it is missing.
+`generate` asks Claude to write a scenario file for the description. If the Claude SDK (an optional package) is not installed, or has no credentials, the installed [Claude Code](https://claude.com/claude-code) answers with the account which is signed in there. It gets no tools and none of your settings, it only writes the text.
 
 | Part | How |
 | --- | --- |
-| Credentials | Sign in once with `ant auth login`, or set the environment variable `ANTHROPIC_API_KEY`. |
+| Credentials | Sign in once with `ant auth login`, or set the environment variable `ANTHROPIC_API_KEY`. Without either, Claude Code is used if it is installed. |
 | Model | `claude-opus-5-5` unless you pass `--model <name>`. |
 | Language | `--lang es` writes the scenario in Spanish. |
-| The form | With `--table account` the create form is opened first and described, so that the real labels are used. This needs your environment (or `--fake`). Without `--table`, standard labels are used. |
+| The form | With `--table account` the create form is opened first and described, so that the real labels are used. This needs your environment (or `--fake`). With `--with-form` instead, Claude finds out the table from the description. Without either, standard labels are used. |
 | Output | `--out <file>` writes the file, otherwise it is printed. |
 
 The result is checked against the step catalog. If a sentence is not understood, Claude gets the list of problems and corrects the file. This happens once. If problems remain, the file is still written, the problems are printed, and the command ends with exit code 1. Review the file in any case: it is a draft which you check with `npx d365-test check` and run with `npx d365-test run`.
+
+### Use cases from Excel
+
+```bash
+npx d365-test import use-cases.xlsx --list          # only show what was found
+npx d365-test import use-cases.xlsx                 # write a scenario for each
+npx d365-test import use-cases.xlsx --only TC-1,TC-2
+```
+
+The file (`.xlsx` or `.csv`) needs no special layout: one row per use case, one row per step, titles above the table, several sheets. Claude tells which rows belong to which use case, their text is taken over as it is. Hidden sheets are left out. The form of each table is opened once, for its real labels.
+
+Each use case becomes a file of its own with its id as a tag, so `npx d365-test run --tags @TC-1` runs it. If the file has no ids, they are called `CASE-1`, `CASE-2` and so on. Existing files are never overwritten. Nothing is run: read the scenarios first, they create and change records.
+
+The text of the visible sheets and the names on the forms are sent to Claude. Check that you may do that with the data of your customer.
 
 What is sent to the Claude API: your description, the list of sentences, and with `--table` the description of the form (what `npx d365-test describe` prints). Your credentials for Dynamics 365 are not part of it.
 

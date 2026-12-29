@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { foldText } from "../utils/Text";
 import type { StepRegistry } from "./registry";
 import { isStepLanguage, STEP_LANGUAGES, StepTable } from "./types";
-import { BUILT_IN_VARIABLES } from "./values";
+import { BUILT_IN_VARIABLES, VARIABLE } from "./values";
 
 export interface ParsedStep {
     text: string;
@@ -15,6 +15,8 @@ export interface ParsedStep {
 
 export interface Scenario {
     name: string;
+    /** Name in the file, if there is one scenario for each row of its examples */
+    outline?: string;
     tags: Array<string>;
     line: number;
     steps: Array<ParsedStep>;
@@ -22,6 +24,8 @@ export interface Scenario {
     cleanup: Array<ParsedStep>;
     /** For scenario outlines: the row of the examples this scenario was made from, by column. Empty if there are no examples. */
     example?: Record<string, string>;
+    /** Block quotes below its heading, e.g. what the AI could not express */
+    notes?: Array<string>;
 }
 
 export interface Feature {
@@ -52,14 +56,17 @@ export const SCENARIO_EXTENSION = ".d365.md";
 
 const BACKGROUND_TITLES = new Set(["background", "antecedentes", "contexto", "preparacion", "setup", "set up", "before each", "before each scenario", "antes de cada escenario", "precondiciones", "preconditions", "grundlage", "hintergrund", "voraussetzungen", "vor jedem szenario", "contexte", "prerequis", "avant chaque scenario", "pre-condicoes", "antes de cada cenario"]);
 const CLEANUP_TITLES = new Set(["cleanup", "clean up", "limpieza", "teardown", "tear down", "after each", "after each scenario", "despues de cada escenario", "aufraumen", "nach jedem szenario", "nettoyage", "apres chaque scenario", "limpeza", "depois de cada cenario"]);
-const EXAMPLES_TITLES = new Set(["examples", "example", "ejemplos", "ejemplo", "beispiele", "beispiel", "exemples", "exemple", "exemplos", "exemplo"]);
+export const EXAMPLES_TITLES = new Set(["examples", "example", "ejemplos", "ejemplo", "beispiele", "beispiel", "exemples", "exemple", "exemplos", "exemplo"]);
 const OUTLINE_PREFIX = /^(?:scenario outline|scenario template|esquema del escenario|esquema de escenario|szenariogrundriss|plan du scénario|plan de scénario|esquema do cenário|esquema de cenário)\s*[:\-–—]/i;
 const PLACEHOLDER = /<([\p{L}\p{N}_][\p{L}\p{N}_ .-]*)>/gu;
 const SCENARIO_PREFIX = /^(?:scenario outline|scenario template|esquema del escenario|esquema de escenario|szenariogrundriss|plan du scénario|plan de scénario|esquema do cenário|esquema de cenário|scenario|escenario|szenario|scénario|cenário|test case|testfall|cas de test|caso de teste|test|caso de prueba|caso|prueba|example|ejemplo|beispiel|exemple|exemplo)\s*[:\-–—]\s*/i;
 const GHERKIN_LINE = /^\s*(?:given|when|then|and|but|dado|dada|cuando|entonces|y|pero|angenommen|wenn|dann|und|aber|étant donné|quand|lorsque|alors|et|mais|quando|então|e|mas)\s+\S/i;
 const LIST_ITEM = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/;
 const TAG = /(^|\s)(@[\p{L}\p{N}_-]+)/gu;
-const KEY_VALUE = /^([^:=|]+?)\s*[:=]\s*(.*)$/;
+const KEY_VALUE = /^("[^"]*"|“[^”]*”|[^:=|]+?)\s*[:=]\s*(.*)$/;
+
+/** Names and values may be quoted as in sentences, the quotes are no part of them */
+const unquote = (cell: string) => /^(?:"([^"]*)"|“([^”]*)”|«([^»]*)»)$/.exec(cell)?.slice(1).find(text => text !== undefined) ?? cell;
 
 const splitTableRow = (line: string): Array<string> => {
     const cells = line.trim().replace(/^\|/, "").replace(/\|\s*$/, "").split(/(?<!\\)\|/);
@@ -81,13 +88,21 @@ const addTableRow = (step: ParsedStep, cells: Array<string>) => {
         return;
     }
 
-    step.table.rows.push(cells);
+    // The values of steps keep their quotes, as "123" is a text and 123 a number. Whoever uses them removes the quotes.
+    step.table.rows.push(cells.map((cell, i) => i && !EXAMPLES_TITLES.has(foldText(step.text).replace(/[:.]$/, "")) ? cell : unquote(cell)));
 };
 
 const extractTags = (title: string): { title: string; tags: Array<string> } => {
     const tags = Array.from(title.matchAll(TAG), match => match[2].toLowerCase());
 
     return { title: title.replace(TAG, "").replace(/\s+/g, " ").trim(), tags };
+};
+
+/** Puts a text in quotes which it does not contain itself */
+export const quoteText = (text: string): string => {
+    const [open, close] = ["\"\"", "“”", "«»"].find(([a, b]) => !text.includes(a) && !text.includes(b)) ?? "“”";
+
+    return `${open}${text}${close}`;
 };
 
 const indentOf = (whitespace: string) => whitespace.replace(/\t/g, "    ").length;
@@ -110,10 +125,18 @@ const expandOutline = (outline: Scenario, examples: Array<ParsedStep>): Array<Sc
     return rows.map(example => {
         const values = new Map(Object.entries(example).map(([column, value]) => [foldText(column), value]));
         const fill = (text: string) => text.replace(PLACEHOLDER, (placeholder, column: string) => values.get(foldText(column)) ?? placeholder);
+        // Quotes in a value must not end the quotes around it
+        const fillSentence = (text: string) => fill(text.replace(/"([^"]*)"/g, (quoted, inner: string) => inner.includes("<") && fill(inner).includes("\"") ? quoteText(fill(inner)) : quoted));
+        // A value which has quotes of its own around it needs others outside, as the ones of a cell are no part of it
+        const fillCell = (cell: string) => {
+            const filled = fillSentence(cell);
+
+            return filled !== cell && !/^["“«]/.test(cell) && unquote(filled) !== filled ? quoteText(filled) : filled;
+        };
         const fillSteps = (steps: Array<ParsedStep>) => steps.map(step => ({
             ...step,
-            text: fill(step.text),
-            ...(step.table ? { table: { ...step.table, rows: step.table.rows.map(row => row.map(fill)) } } : {})
+            text: fillSentence(step.text),
+            ...(step.table ? { table: { ...step.table, rows: step.table.rows.map(row => row.map(fillCell)) } } : {})
         }));
 
         const filled = fill(outline.name);
@@ -127,7 +150,7 @@ const expandOutline = (outline: Scenario, examples: Array<ParsedStep>): Array<Sc
 
         names.add(name);
 
-        return { ...outline, name, example, steps: fillSteps(outline.steps), cleanup: fillSteps(outline.cleanup) };
+        return { ...outline, name, outline: outline.name, example, steps: fillSteps(outline.steps), cleanup: fillSteps(outline.cleanup) };
     });
 };
 
@@ -233,6 +256,7 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
     let inComment = false;
     let hasTitle = false;
     const description: Array<string> = [];
+    const notes: Array<string> = [];
 
     for (; index < lines.length; index++) {
         const raw = lines[index];
@@ -260,6 +284,10 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
         }
 
         if (!trimmed || trimmed.startsWith(">")) {
+            if (trimmed) {
+                (scenario ? scenario.notes ??= [] : notes).push(trimmed.replace(/^>\s*/, ""));
+            }
+
             continue;
         }
 
@@ -363,6 +391,11 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
 
     const clean = (steps: Array<ParsedStep>) => steps.forEach(step => delete (step as { indent?: number }).indent);
 
+    // What is written above the first scenario is about all of them
+    if (notes.length) {
+        feature.scenarios.forEach(s => { s.notes = [...notes, ...s.notes ?? []]; });
+    }
+
     clean(feature.background);
     clean(feature.cleanup);
     feature.scenarios.forEach(s => { clean(s.steps); clean(s.cleanup); });
@@ -371,7 +404,6 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
     return feature;
 };
 
-const VARIABLE_USE = /\{\{\s*([\p{L}\p{N}_.]+)\s*\}\}/gu;
 const builtIn = new Set(BUILT_IN_VARIABLES.map(v => foldText(v)));
 
 /**
@@ -405,7 +437,7 @@ export const validateFeature = (feature: Feature, registry: StepRegistry, knownV
             const match = registry.match(step.text, feature.meta.language);
 
             if (!match) {
-                problem("Step is not understood", registry.suggest(step.text));
+                problem("Step is not understood", registry.suggest(step.text, feature.meta.language));
                 continue;
             }
 
@@ -419,7 +451,7 @@ export const validateFeature = (feature: Feature, registry: StepRegistry, knownV
                 const condition = match.args[match.step.conditionArg].source;
 
                 if (!registry.matchCondition(condition, feature.meta.language)) {
-                    problem(`"${condition}" is not a check which can be waited for`, registry.suggest(condition));
+                    problem(`"${condition}" is not a check which can be waited for`, registry.suggest(condition, feature.meta.language));
                 }
             }
 
@@ -434,8 +466,12 @@ export const validateFeature = (feature: Feature, registry: StepRegistry, knownV
             ];
 
             for (const text of texts) {
-                for (const use of text.matchAll(VARIABLE_USE)) {
-                    const name = use[1];
+                for (const [, name] of text.matchAll(VARIABLE)) {
+                    // A normal text
+                    if (!name) {
+                        continue;
+                    }
+
                     const root = name.split(".")[0];
 
                     if (!defined.has(name) && !defined.has(root) && !builtIn.has(foldText(name)) && root !== "env") {

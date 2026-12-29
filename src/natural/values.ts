@@ -28,13 +28,21 @@ export const builtInVariable = (name: string): unknown => {
     }
 
     if (key.startsWith("env.")) {
-        return process.env[name.trim().slice(4)];
+        // They would end up in reports and records. Signing in reads them by itself.
+        const variable = name.trim().slice(4);
+
+        if (/^(d365_ui_test_.*(password|secret)|anthropic_|azure_devops_)/i.test(variable)) {
+            throw new Error(`{{env.${variable}}} can't be used in a step, as it is a secret of the testkit. Signing in uses it by itself`);
+        }
+
+        return process.env[variable];
     }
 
     return undefined;
 };
 
-const VARIABLE = /\{\{\s*([\p{L}\p{N}_.]+)\s*\}\}/gu;
+/** A backslash in front of {{ makes it a normal text, whatever follows: \{{name}} */
+export const VARIABLE = /\\\{\{|\{\{\s*([\p{L}\p{N}_.]+)\s*\}\}/gu;
 
 export const variableName = (text: string): string | undefined => {
     const match = /^\{\{\s*([\p{L}\p{N}_.]+)\s*\}\}$/u.exec((text ?? "").trim());
@@ -46,6 +54,9 @@ export const variableName = (text: string): string | undefined => {
 const STICKY = new Set(["aleatorio", "random", "timestamp", "guid", "uuid"]);
 
 export const BUILT_IN_VARIABLES = ["today", "tomorrow", "yesterday", "now", "random", "timestamp", "guid", "env.NAME", "hoy", "mañana", "ayer", "ahora", "aleatorio"];
+
+/** A step uses a variable which nothing was remembered as */
+export class MissingVariableError extends Error { }
 
 export const lookupVariable = (name: string, variables: Map<string, unknown>): unknown => {
     // Both names stand for the same value, as steps use it as well
@@ -84,7 +95,7 @@ export const lookupVariable = (name: string, variables: Map<string, unknown>): u
 
     const known = [...variables.keys()];
 
-    throw new Error(`The variable {{${name}}} has no value. ${known.length ? `Known variables: ${known.map(k => `{{${k}}}`).join(", ")}.` : "No variable was remembered yet."} Built in: ${BUILT_IN_VARIABLES.slice(0, 8).map(v => `{{${v}}}`).join(", ")}`);
+    throw new MissingVariableError(`The variable {{${name}}} has no value. ${known.length ? `Known variables: ${known.map(k => `{{${k}}}`).join(", ")}.` : "No variable was remembered yet."} Built in: ${BUILT_IN_VARIABLES.slice(0, 8).map(v => `{{${v}}}`).join(", ")}`);
 };
 
 export const variableToText = (value: unknown): string => {
@@ -109,7 +120,7 @@ export const variableToText = (value: unknown): string => {
  * Replaces all {{variables}} inside a text
  */
 export const interpolate = (text: string, variables: Map<string, unknown>): string => {
-    return (text ?? "").replace(VARIABLE, (_, name: string) => variableToText(lookupVariable(name, variables)));
+    return (text ?? "").replace(VARIABLE, (_, name?: string) => name === undefined ? "{{" : variableToText(lookupVariable(name, variables)));
 };
 
 /**
@@ -117,7 +128,7 @@ export const interpolate = (text: string, variables: Map<string, unknown>): stri
  */
 export const argFromText = (raw: string, variables: Map<string, unknown>): StepArg => {
     const trimmed = (raw ?? "").trim();
-    const name = variableName(trimmed);
+    const name = variableName(/^(?:"([^"]*)"|“([^”]*)”|«([^»]*)»)$/.exec(trimmed)?.slice(1).find(text => text !== undefined) ?? trimmed);
 
     if (name) {
         const value = lookupVariable(name, variables);
@@ -134,14 +145,40 @@ export const argFromText = (raw: string, variables: Map<string, unknown>): StepA
         return { text, quoted: true, items: [text] };
     }
 
-    const items = Array.from(trimmed.matchAll(/"([^"]*)"|“([^”]*)”|«([^»]*)»/g), m => interpolate(m[1] ?? m[2] ?? m[3], variables));
-    const text = interpolate(trimmed, variables);
+    const tokens = /"([^"]*)"|“([^”]*)”|«([^»]*)»/g;
+    // Quotes can also be a part of the text, as in: Pipe 5" x 3"
+    const isList = /^(?:and|or|y|e|o|und|oder|et|ou|[\s,;])*$/i.test(trimmed.replace(tokens, " "));
+    const items = isList ? Array.from(trimmed.matchAll(tokens), m => interpolate(m[1] ?? m[2] ?? m[3], variables)) : [];
+    // Only the ones around it are no part of it, as in: "Pipe 5" x 3""
+    const inner = /^"(.*)"$/s.exec(trimmed) ?? /^“(.*)”$/s.exec(trimmed) ?? /^«(.*)»$/s.exec(trimmed);
+    const text = interpolate(items.length > 1 ? trimmed : inner?.[1] ?? trimmed, variables);
 
-    return items.length > 1 ? { text: items.join(", "), quoted: false, items } : { text, quoted: false, items: [text] };
+    return items.length > 1 ? { text: items.join(", "), quoted: false, items, source: text } : { text, quoted: !!inner, items: [text] };
+};
+
+const cleanNumber = (text: string) => text.replace(/[\s€$£%]/g, "").replace(/^\+/, "");
+
+/** Whether nobody can tell if the separator is one for thousands or for decimals, as in 1.500 */
+const isAmbiguous = (text: string) => /^-?[1-9]\d{0,2}[.,]\d{3}$/.test(cleanNumber(text));
+
+/** Says why a text is no number */
+export const explainNumber = (text: string): string | undefined => {
+    const [whole, decimals] = cleanNumber(text).split(/[.,]/);
+
+    return isAmbiguous(text) ? `"${text}" can be read in two ways. Write ${whole}${decimals} or ${whole}.${decimals}0, depending on which one you mean` : undefined;
 };
 
 export const parseNumber = (text: string): number | undefined => {
-    const clean = text.replace(/[\s€$£%]/g, "").replace(/^\+/, "");
+    const clean = cleanNumber(text);
+
+    if (isAmbiguous(text)) {
+        return undefined;
+    }
+
+    // Several separators of the same kind are for thousands
+    if (/^-?\d{1,3}(?:(?:\.\d{3}){2,}|(?:,\d{3}){2,})$/.test(clean)) {
+        return Number(clean.replace(/[.,]/g, ""));
+    }
 
     if (/^-?\d+(\.\d+)?$/.test(clean)) {
         return Number(clean);
@@ -152,7 +189,6 @@ export const parseNumber = (text: string): number | undefined => {
         return Number(clean.replace(",", "."));
     }
 
-    // Thousands separators are only recognized together with a decimal separator, as 1.000 would be ambiguous otherwise
     if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(clean)) {
         return Number(clean.replace(/\./g, "").replace(",", "."));
     }
@@ -168,6 +204,13 @@ export const parseBoolean = (text: string): boolean | undefined => {
     const key = foldText(text);
 
     return TRUE_WORDS.has(key) ? true : FALSE_WORDS.has(key) ? false : undefined;
+};
+
+/** Nothing for dates which do not exist, as 30/02 would silently become a day in March */
+const dateOf = (year: string, month: string, day: string, hours = "0", minutes = "0"): Date | undefined => {
+    const date = new Date(Number(year), Number(month) - 1, Number(day), Number(hours), Number(minutes));
+
+    return date.getMonth() === Number(month) - 1 && date.getDate() === Number(day) && Number(hours) < 24 && Number(minutes) < 60 ? date : undefined;
 };
 
 export interface ParsedDate {
@@ -197,22 +240,26 @@ export const parseDate = (text: string): ParsedDate | undefined => {
     const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(key);
 
     if (iso) {
-        return { date: new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])), hasTime: false };
+        const date = dateOf(iso[1], iso[2], iso[3]);
+
+        return date && { date, hasTime: false };
     }
 
     // Day first, as common in Europe: 31/12/2026, 31.12.2026 or 31-12-2026, optionally followed by a time
     const dayFirst = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?:[\st]+(\d{1,2}):(\d{2}))?$/.exec(key);
 
     if (dayFirst) {
-        const hasTime = dayFirst[4] !== undefined;
+        const date = dateOf(dayFirst[3], dayFirst[2], dayFirst[1], dayFirst[4], dayFirst[5]);
 
-        return { date: new Date(Number(dayFirst[3]), Number(dayFirst[2]) - 1, Number(dayFirst[1]), hasTime ? Number(dayFirst[4]) : 0, hasTime ? Number(dayFirst[5]) : 0), hasTime };
+        return date && { date, hasTime: dayFirst[4] !== undefined };
     }
 
-    if (/^\d{4}-\d{2}-\d{2}[t\s]\d{2}:\d{2}/.test(key)) {
+    const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})[t\s]\d{2}:\d{2}/.exec(key) ?? [];
+
+    if (year) {
         const date = new Date(text.trim().replace(" ", "T"));
 
-        return Number.isNaN(date.getTime()) ? undefined : { date, hasTime: true };
+        return Number.isNaN(date.getTime()) || !dateOf(year, month, day) ? undefined : { date, hasTime: true };
     }
 
     return undefined;
@@ -274,6 +321,9 @@ const isReference = (value: unknown): value is { id: string; entityType: string;
     return !!value && typeof value === "object" && "id" in value && "entityType" in value;
 };
 
+/** A text field has one value, so quotes between several words are a part of it */
+const asOneText = (arg: StepArg): string => arg.items.length > 1 ? arg.source ?? arg.text : arg.text;
+
 /**
  * Converts what was written in a step into the value which the attribute expects, depending on the type of the attribute
  */
@@ -295,10 +345,10 @@ export const coerceValue = (arg: StepArg, attribute: FormAttributeInfo): Coerced
         case "decimal":
         case "double":
         case "money": {
-            const number = parseNumber(text);
+            const number = typeof arg.variable === "number" ? arg.variable : parseNumber(text);
 
             if (number === undefined) {
-                throw new Error(`"${text}" is not a number, but '${attribute.name}' is a ${attribute.type} field. Write numbers like 1500 or 1500.75`);
+                throw new Error(explainNumber(text) ?? `"${text}" is not a number, but '${attribute.name}' is a ${attribute.type} field. Write numbers like 1500 or 1500.75`);
             }
 
             if (attribute.type === "integer" && !Number.isInteger(number)) {
@@ -341,7 +391,7 @@ export const coerceValue = (arg: StepArg, attribute: FormAttributeInfo): Coerced
             return { kind: "lookupByName", name: text };
         }
         default:
-            return value(text);
+            return value(asOneText(arg).trim());
     }
 };
 
@@ -435,7 +485,7 @@ export const valueMatches = (actual: unknown, expected: StepArg, attribute: Form
         }
         case "string":
         case "memo":
-            return `${actual as string}` === expected.text || `${actual as string}`.trim() === expected.text.trim();
+            return `${actual as string}` === asOneText(expected) || `${actual as string}`.trim() === asOneText(expected).trim();
         default:
             return actual === wanted;
     }

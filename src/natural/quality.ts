@@ -136,5 +136,5 @@ export const compareWithBaseline = async (page: playwright.Page, scope: "form" |
         details = ` See ${base}-diff.png.`;
     }
 
-    return `Expected the ${scope} to look like ${file}, but ${(difference * 100).toFixed(2)}% of it differ.${details} If the change is intended, run with --update-screenshots`;
+    return `Expected the ${scope} to look like ${file}, but ${(difference * 100).toFixed(2)}% of it differ.${details} If the change is intended, accept the new look: run with --update-screenshots`;
 };

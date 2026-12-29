@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import * as path from "node:path";
+import { D365Selectors } from "../domain/D365Selectors";
 import { sleep } from "../domain/SharedLogic";
 import { foldLabel, foldText, isGuid, normalizeGuid, suggest } from "../utils/Text";
 import type { EntityInfo } from "../xrm/Metadata";
@@ -12,8 +13,8 @@ import { CountWords, countSentences, filterSentences, stateSentences, StateWords
 import { FieldReference, parseCount, resolveField, resolveSection, resolveSubgrid, resolveTab } from "./resolver";
 import { findParentLookup, parseRelated } from "./testData";
 import { StepArg, StepAssertionError, StepContext, StepDefinition } from "./types";
-import { clickOnPage, expectText, expectValue, openWebsite, setOnPage, signInToWebsite, waitForCustomPage, WebTarget } from "./webPages";
-import { argFromText, coerceValue, displayValue, isEmptyValue, lookupVariable, parseDate, parseNumber, valueMatches, variableToText } from "./values";
+import { clickOnPage, expectText, expectValue, openWebsite, setOnPage, signInToWebsite, uploadOnPage, waitForCustomPage, WebTarget } from "./webPages";
+import { argFromText, coerceValue, displayValue, explainNumber, isEmptyValue, lookupVariable, parseDate, parseNumber, valueMatches, variableToText } from "./values";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Vocabulary. Longer alternatives have to come first where a shorter one is their prefix, e.g. "fill in" before "fill".
@@ -86,6 +87,8 @@ const dataOfRows = async (context: StepContext, entityName: string): Promise<Rec
 
     return data;
 };
+
+const NO_RECORD = { id: "", entityType: "", name: undefined };
 
 /** Creates a record which "Delete all test data" removes again */
 const createTestRecord = async (context: StepContext, { logicalName, primaryNameAttribute }: EntityInfo, data: Record<string, unknown>): Promise<RecordReference> => {
@@ -327,7 +330,7 @@ const plainText = (value: unknown, attribute: FormAttributeInfo): string => {
     }
 };
 
-const quote = (arg: StepArg) => arg.text === "" ? "empty" : `"${arg.text}"`;
+const quote = (arg: StepArg) => arg.text === "" ? "empty" : arg.items.length > 1 && arg.source ? arg.source : `"${arg.text}"`;
 
 const FIELD_STATE_TEXT: Record<string, string> = {
     visible: "visible", hidden: "hidden", editable: "editable", locked: "locked", required: "required", notRequired: "not required",
@@ -483,7 +486,7 @@ const compareFailure = ({ attribute, label }: FieldReference, expected: StepArg,
         const number = parseNumber(expected.text);
 
         if (number === undefined || typeof actual !== "number") {
-            throw new Error(`"${label}" can't be compared with "${expected.text}", only numbers and dates can be greater or less than a value`);
+            throw new Error(explainNumber(expected.text) ?? `"${label}" can't be compared with "${expected.text}", only numbers and dates can be greater or less than a value`);
         }
 
         left = actual;
@@ -499,8 +502,19 @@ const compareFailure = ({ attribute, label }: FieldReference, expected: StepArg,
 // The steps. The first step which matches wins, so specific steps come before generic ones.
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** Names of keys which differ from those of Playwright, in all languages and without accents */
+const KEYS: Record<string, string> = {
+    intro: "Enter", entrar: "Enter", eingabe: "Enter", eingabetaste: "Enter", entree: "Enter", return: "Enter", esc: "Escape", echap: "Escape", tabulador: "Tab", tabulator: "Tab",
+    espacio: "Space", leertaste: "Space", espace: "Space", espaco: "Space", supr: "Delete", suprimir: "Delete", entf: "Delete", suppr: "Delete", eliminar: "Delete",
+    up: "ArrowUp", "flecha arriba": "ArrowUp", arriba: "ArrowUp", down: "ArrowDown", "flecha abajo": "ArrowDown", abajo: "ArrowDown", left: "ArrowLeft", "flecha izquierda": "ArrowLeft", right: "ArrowRight", "flecha derecha": "ArrowRight",
+    ctrl: "Control", strg: "Control", mayus: "Shift", umschalt: "Shift", maj: "Shift", inicio: "Home", fin: "End"
+};
+
+const toKeys = (text: string) => text.split("+").map(part => KEYS[foldText(part)] ?? (part.trim().length > 1 ? part.trim()[0].toUpperCase() + part.trim().slice(1) : part.trim().toLowerCase())).join("+");
+
 const EN_WEB = webSentences({
-    on: { website: "(on|in) ~(website|web site|portal)", custom: "(on|in) ~(custom page|canvas app|canvas page)" },
+    on: { website: "(on|in) ~(website|web site|portal)", custom: "(on|in) ~(custom page|canvas app|canvas page)", dialog: `(on|in) ${EN.dialog}`, screen: "on ~screen" },
+    upload: "(upload|uploads|attach|attaches) {file!} (with|to|in|into|using) ~[button |field ]{name*}",
     click: "(click|clicks|press|presses|choose|chooses|open|opens)[ on] ~[button |link |tab ]",
     set: ["(set|sets|fill in|fill|fills) ~[field ]{field+} (to|with|as) {value*}", "(enter|enters|type|types|select|selects) {value+} (in|into|for|as) ~[field ]{field*}"],
     shown: "(is shown|is visible|is displayed|appears|see|sees|shows)",
@@ -509,7 +523,8 @@ const EN_WEB = webSentences({
 });
 
 const ES_WEB = webSentences({
-    on: { website: "en ~(sitio web|página web|web|portal)", custom: "en ~(página personalizada|aplicación de lienzo|app de lienzo|aplicación canvas|app canvas)" },
+    on: { website: "en ~(sitio web|página web|web|portal)", custom: "en ~(página personalizada|aplicación de lienzo|app de lienzo|aplicación canvas|app canvas)", dialog: `en ${ES.dialog}`, screen: "en ~pantalla" },
+    upload: "(subir|sube|subo|adjuntar|adjunta|adjunto) {file!} (con|en|a) ~[botón |campo ]{name*}",
     click: "(hacer clic en|hace clic en|hago clic en|haz clic en|pulsar en|pulsar|pulsa|pulso|abrir|abre|abro|elegir|elige|elijo) ~[botón |enlace |pestaña ]",
     set: ["(establecer|establece|establezco|poner|pone|pongo|rellenar|rellena|relleno) ~[campo ]{field+} (en|a|con|como) {value*}", "(escribir|escribe|escribo|introducir|introduce|introduzco|seleccionar|selecciona|selecciono) {value+} (en|como) ~[campo ]{field*}"],
     shown: "(se muestra|se ve|es visible|está visible|aparece|veo|ver)",
@@ -559,19 +574,29 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
     {
         id: "website.shows",
         category: "website",
-        description: { en: "Checks whether the website or custom page shows a text.", es: "Comprueba si el sitio web o la página personalizada muestra un texto." },
+        description: { en: "Checks whether the website, custom page, dialog or anything else on the screen shows a text.", es: "Comprueba si el sitio web, la página personalizada, el diálogo o cualquier parte de la pantalla muestra un texto." },
         patterns: { en: EN_WEB.shows, es: ES_WEB.shows },
-        examples: { en: ["On the website, \"Thank you\" is shown", "On the custom page, \"Error\" is not shown"], es: ["En el sitio web, \"Gracias\" se muestra", "En la página personalizada, \"Error\" no se muestra"] },
+        examples: { en: ["On the website, \"Thank you\" is shown", "On the custom page, \"Error\" is not shown", "\"Send\" is shown in the dialog"], es: ["En el sitio web, \"Gracias\" se muestra", "En la página personalizada, \"Error\" no se muestra", "\"Enviar\" se muestra en el diálogo"] },
         run: async (context, { target, text, negate }) => {
             await expectText(context, target.text as WebTarget, text.text, !negate.text);
         }
     },
     {
+        id: "website.upload",
+        category: "website",
+        description: { en: "Uploads a file with a button or field of the website, custom page, dialog or screen. The path of the file starts at the folder of the tests.", es: "Sube un archivo con un botón o campo del sitio web, de la página personalizada, del diálogo o de la pantalla. La ruta del archivo empieza en la carpeta de las pruebas." },
+        patterns: { en: EN_WEB.upload, es: ES_WEB.upload },
+        examples: { en: ["In the dialog, upload \"files/offer.pdf\" with \"Choose file\""], es: ["En el diálogo, subir \"archivos/oferta.pdf\" con \"Elegir archivo\""] },
+        run: async (context, { target, file, name }) => {
+            await uploadOnPage(context, target.text as WebTarget, name.text, file.text);
+        }
+    },
+    {
         id: "website.click",
         category: "website",
-        description: { en: "Clicks a button, link or text on the website or custom page. Controls of custom pages are also found by their name in Power Apps Studio.", es: "Hace clic en un botón, enlace o texto del sitio web o de la página personalizada. Los controles de páginas personalizadas también se encuentran por su nombre en Power Apps Studio." },
+        description: { en: "Clicks a button, link or text on the website or custom page, in the dialog or anywhere on the screen, also inside of web resources. Controls of custom pages are also found by their name in Power Apps Studio.", es: "Hace clic en un botón, enlace o texto del sitio web o de la página personalizada, del diálogo o de cualquier parte de la pantalla, también dentro de recursos web. Los controles de páginas personalizadas también se encuentran por su nombre en Power Apps Studio." },
         patterns: { en: EN_WEB.click, es: ES_WEB.click },
-        examples: { en: ["On the website, click \"Submit\"", "On the custom page, click \"IconButton_Accept1\""], es: ["En el sitio web, hacer clic en \"Enviar\"", "En la página personalizada, hacer clic en \"IconButton_Accept1\""] },
+        examples: { en: ["On the website, click \"Submit\"", "On the custom page, click \"IconButton_Accept1\"", "Click \"Send\" in the dialog", "On the screen, click \"Calculate\""], es: ["En el sitio web, hacer clic en \"Enviar\"", "En la página personalizada, hacer clic en \"IconButton_Accept1\"", "Pulsar \"Enviar\" en el diálogo", "En la pantalla, pulsar \"Calcular\""] },
         run: async (context, { target, name }) => {
             await clickOnPage(context, target.text as WebTarget, name.text);
         }
@@ -579,9 +604,9 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
     {
         id: "website.set",
         category: "website",
-        description: { en: "Fills in a field of the website or custom page: text, list or check box.", es: "Rellena un campo del sitio web o de la página personalizada: texto, lista o casilla." },
+        description: { en: "Fills in a field of the website, custom page, dialog or screen: text, list or check box.", es: "Rellena un campo del sitio web, de la página personalizada, del diálogo o de la pantalla: texto, lista o casilla." },
         patterns: { en: EN_WEB.set, es: ES_WEB.set },
-        examples: { en: ["On the website, set \"Email\" to \"jane@example.com\"", "On the custom page, enter \"Contoso\" in \"Account Name\""], es: ["En el sitio web, establecer \"Correo\" en \"ana@example.com\"", "En la página personalizada, escribir \"Contoso\" en \"Nombre\""] },
+        examples: { en: ["On the website, set \"Email\" to \"jane@example.com\"", "On the custom page, enter \"Contoso\" in \"Account Name\"", "In the dialog, set \"Reason\" to \"Too expensive\""], es: ["En el sitio web, establecer \"Correo\" en \"ana@example.com\"", "En la página personalizada, escribir \"Contoso\" en \"Nombre\"", "En el diálogo, establecer \"Motivo\" en \"Demasiado caro\""] },
         run: async (context, { target, field, value }) => {
             await setOnPage(context, target.text as WebTarget, field.text, value.text);
         }
@@ -589,7 +614,7 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
     {
         id: "website.hasValue",
         category: "website",
-        description: { en: "Checks the value of a field of the website or custom page.", es: "Comprueba el valor de un campo del sitio web o de la página personalizada." },
+        description: { en: "Checks the value of a field of the website, custom page, dialog or screen.", es: "Comprueba el valor de un campo del sitio web, de la página personalizada, del diálogo o de la pantalla." },
         patterns: { en: EN_WEB.hasValue, es: ES_WEB.hasValue },
         examples: { en: ["On the website, \"Country\" is \"Spain\""], es: ["En el sitio web, \"País\" es \"España\""] },
         run: async (context, { target, field, value }) => {
@@ -692,7 +717,7 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
     {
         id: "data.cleanup",
         category: "data",
-        description: { en: "Deletes all records which the scenario created via API, the last one first. Ideal as cleanup.", es: "Elimina todos los registros que el escenario creó por API, empezando por el último. Ideal para la limpieza." },
+        description: { en: "Deletes all records which the scenario created, via API or by saving a form, the last one first. Ideal as cleanup.", es: "Elimina todos los registros que el escenario creó, por API o al guardar un formulario, empezando por el último. Ideal para la limpieza." },
         patterns: {
             en: ["(delete|deletes|remove|removes) all ~(test data|created records|records created via api)"],
             es: ["(eliminar|elimina|elimino|borrar|borra|borro) todos ~(datos de prueba|registros creados|registros creados por api)"]
@@ -702,7 +727,7 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
             const errors: Array<string> = [];
 
             // One record which can't be deleted must not keep the others from being removed
-            for (const { entityType, id } of context.created.splice(0).reverse()) {
+            for (const { entityType, id } of [...context.created, ...context.saved].reverse()) {
                 await context.xrm.WebApi.deleteRecord(entityType, id).catch((e: Error) => {
                     if (!/does not exist|not found|0x80040217/i.test(e.message)) {
                         errors.push(e.message);
@@ -767,8 +792,8 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
         id: "variables.rememberRecord",
         category: "other",
         description: {
-            en: "Remembers the record which is currently open, for opening it again, using it in lookups or deleting it during cleanup.",
-            es: "Recuerda el registro abierto actualmente, para volver a abrirlo, usarlo en lookups o eliminarlo en la limpieza."
+            en: "Remembers the record which is currently open, or which a quick create form just saved, for opening it again, using it in lookups or deleting it during cleanup.",
+            es: "Recuerda el registro abierto actualmente, o el que se acaba de guardar en una creación rápida, para volver a abrirlo, usarlo en lookups o eliminarlo en la limpieza."
         },
         patterns: {
             en: ["(remember|remembers|store|stores|keep|keeps|save|saves) ~[current ][record ](record|id) as {name}"],
@@ -777,7 +802,22 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
         examples: { en: ["Remember the record as customer"], es: ["Recordar el registro como cliente"] },
         rawArgs: ["name"],
         run: async (context, { name }) => {
-            const reference = await context.xrm.Entity.getEntityReference();
+            const { behind, record } = context.quickCreate;
+            const shown = await context.xrm.Entity.getEntityReference().catch((e: Error) => {
+                if (behind === undefined) {
+                    throw e;
+                }
+
+                return NO_RECORD;
+            });
+            // Right after a quick create, its record is meant and not the one behind it
+            const isQuickCreate = behind !== undefined && behind === (shown.id && normalizeGuid(shown.id));
+
+            if (isQuickCreate && !record) {
+                throw new Error("Dynamics 365 did not tell which record the quick create form created, so it can't be remembered. Open it first, e.g. from its list");
+            }
+
+            const reference = isQuickCreate ? record! : shown;
 
             if (!reference.id) {
                 throw new Error("The record has no id yet, save it before remembering it");
@@ -946,6 +986,42 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
 
     // --------------------------------------------------------------------------------------------------------- dialogs
     {
+        id: "dialog.closeHints",
+        category: "buttons",
+        description: { en: "Closes hints on new features and other messages of Microsoft which cover the app. Waits some seconds for them, and does nothing if there are none.", es: "Cierra las novedades y otros avisos de Microsoft que tapan la aplicación. Los espera unos segundos y no hace nada si no hay ninguno." },
+        patterns: {
+            en: ["(close|closes|dismiss|dismisses) ~(hints|messages|tips|announcements) (of|from|by) microsoft"],
+            es: ["(cerrar|cierra|cierro|descartar|descarta|descarto) ~(avisos|mensajes|sugerencias|anuncios|novedades) de microsoft"]
+        },
+        examples: { en: ["Close the messages of Microsoft"], es: ["Cerrar los avisos de Microsoft"] },
+        run: async (context) => {
+            // After one, there is often another one
+            for (let end = Date.now() + context.assertTimeout * 2; Date.now() < end;) {
+                if (await context.xrm.Dialog.closeHint()) {
+                    end = Math.min(end, Date.now() + 3000);
+                }
+
+                await sleep(200);
+            }
+
+            await context.xrm.waitForIdleness();
+        }
+    },
+    {
+        id: "keys.press",
+        category: "buttons",
+        description: { en: "Presses a key or a combination such as Control+S, wherever the cursor is.", es: "Pulsa una tecla o una combinación como Control+S, donde esté el cursor." },
+        patterns: {
+            en: ["(press|presses|hit|hits) ~key {key*}"],
+            es: ["(pulsar|pulsa|pulso|presionar|presiona|presiono) ~tecla {key*}"]
+        },
+        examples: { en: ["Press the key Enter"], es: ["Pulsar la tecla Intro"] },
+        run: async (context, { key }) => {
+            await context.xrm.page.keyboard.press(toKeys(key.text));
+            await context.xrm.waitForIdleness();
+        }
+    },
+    {
         id: "dialog.confirm",
         category: "buttons",
         description: { en: "Confirms the dialog which is currently open (OK / Yes).", es: "Confirma el diálogo que está abierto (Aceptar / Sí)." },
@@ -969,6 +1045,57 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
         examples: { en: ["Cancel the dialog"], es: ["Cancelar el diálogo"] },
         run: async (context) => {
             await context.xrm.Dialog.cancel();
+        }
+    },
+
+    // ------------------------------------------------------------------------------- processes, before records which are called like a stage
+    {
+        id: "process.move",
+        category: "record",
+        description: { en: "Moves the business process flow to the next or previous stage, or finishes it. The record has to be saved.", es: "Pasa el flujo de proceso de negocio a la fase siguiente o anterior, o lo finaliza. El registro tiene que estar guardado." },
+        patterns: {
+            en: [
+                ...withConstants({ action: "next" }, "(move|moves|go|goes|advance|advances|continue|continues|proceed|proceeds) to ~next (stage|phase)"),
+                ...withConstants({ action: "previous" }, "(move|moves|go|goes|return|returns)[ back] to ~previous (stage|phase)"),
+                ...withConstants({ action: "finish" }, "(finish|finishes|complete|completes) ~(business process flow|business process|process)")
+            ],
+            es: [
+                ...withConstants({ action: "next" }, "(pasar|pasa|paso|avanzar|avanza|avanzo|ir|ve|voy|continuar|continúa|continúo) a ~(siguiente (fase|etapa)|(fase|etapa) siguiente)"),
+                ...withConstants({ action: "previous" }, "(volver|vuelve|vuelvo|retroceder|retrocede|retrocedo|ir|ve|voy) a ~(anterior (fase|etapa)|(fase|etapa) anterior)"),
+                ...withConstants({ action: "finish" }, "(finalizar|finaliza|finalizo|terminar|termina|termino|completar|completa|completo) ~(flujo de proceso de negocio|proceso de negocio|proceso)")
+            ]
+        },
+        examples: { en: ["Move to the next stage", "Go back to the previous stage", "Finish the process"], es: ["Pasar a la siguiente fase", "Volver a la fase anterior", "Finalizar el proceso"] },
+        run: async (context, { action }) => {
+            const { Process } = context.xrm;
+
+            await (action.text === "next" ? Process.moveNext() : action.text === "previous" ? Process.movePrevious() : Process.finish());
+        }
+    },
+    {
+        id: "process.moveTo",
+        category: "record",
+        description: { en: "Moves the business process flow forward or back until a stage is active. The record has to be saved, and the required steps in between need values.", es: "Avanza o retrocede el flujo de proceso de negocio hasta que una fase esté activa. El registro tiene que estar guardado y los pasos obligatorios intermedios, rellenos." },
+        patterns: {
+            en: ["(move|moves|go|goes|advance|advances|return|returns)[ back] to ~(stage|phase) {stage*}"],
+            es: ["(pasar|pasa|paso|avanzar|avanza|avanzo|ir|ve|voy|volver|vuelve|vuelvo) a ~(fase|etapa) {stage*}"]
+        },
+        examples: { en: ["Move to the stage \"Propose\""], es: ["Pasar a la fase \"Proponer\""] },
+        run: async (context, { stage }) => {
+            await context.xrm.Process.moveTo(stage.text);
+        }
+    },
+    {
+        id: "process.switch",
+        category: "record",
+        description: { en: "Switches the record to another business process flow.", es: "Cambia el registro a otro flujo de proceso de negocio." },
+        patterns: {
+            en: ["(switch|switches|change|changes) to ~(business process flow|business process|process) {name*}", "(switch|switches|change|changes) ~(business process flow|business process|process) to {name*}"],
+            es: ["(cambiar|cambia|cambio) (al|a) ~(flujo de proceso de negocio|proceso de negocio|proceso) {name*}", "(cambiar|cambia|cambio) ~(flujo de proceso de negocio|proceso de negocio|proceso) (a|por) {name*}"]
+        },
+        examples: { en: ["Switch to the process \"Fast Track\""], es: ["Cambiar al proceso \"Vía rápida\""] },
+        run: async (context, { name }) => {
+            await context.xrm.Process.switchTo(name.text);
         }
     },
 
@@ -999,6 +1126,42 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
             const info = await context.xrm.Metadata.resolveEntity(entity.text);
 
             await context.xrm.Navigation.openQuickCreate(info.logicalName);
+        }
+    },
+    {
+        id: "navigation.cancelQuickCreate",
+        category: "navigation",
+        description: { en: "Closes the quick create form without saving it, and discards what was entered.", es: "Cierra la creación rápida sin guardarla y descarta lo escrito." },
+        patterns: {
+            en: ["(cancel|cancels|close|closes|discard|discards) ~quick create[ form]"],
+            es: ["(cancelar|cancela|cancelo|cerrar|cierra|cierro|descartar|descarta|descarto) ~[formulario de ]creación rápida"]
+        },
+        examples: { en: ["Cancel the quick create"], es: ["Cancelar la creación rápida"] },
+        run: async context => {
+            if (!await context.xrm.Navigation.closeQuickCreate()) {
+                throw new Error("There is no quick create form which could be cancelled");
+            }
+        }
+    },
+    {
+        id: "checks.quickCreate",
+        category: "checks",
+        description: { en: "Checks whether the quick create form of a table is open, and waits for it. Use it after a button which opens one, or the next steps change the form behind it.", es: "Comprueba si está abierta la creación rápida de una tabla, y la espera. Úsala después de un botón que la abre, o los pasos siguientes cambiarán el formulario de detrás." },
+        patterns: {
+            en: [`${EN.check}~quick create[ form] (for|of) ~{entity+} ${EN.be} (open|opened|shown)`],
+            es: [`${ES.check}~creación rápida (de|para) ~{entity+} (está|esté|queda|quede|debe estar) abierta`]
+        },
+        examples: { en: ["The quick create for contact is open"], es: ["La creación rápida de contacto está abierta"] },
+        run: async (context, { entity }) => {
+            const { logicalName } = await context.xrm.Metadata.resolveEntity(entity.text);
+
+            await eventually(context, async () => {
+                const isOpen = await context.xrm.page.locator(D365Selectors.QuickCreate.root).filter({ visible: true }).count() > 0;
+                const shown = isOpen ? await context.xrm.Entity.getEntityReference().catch(() => NO_RECORD) : undefined;
+
+                return !shown ? `Expected the quick create form of ${logicalName} to be open, but there is none`
+                    : shown.id || shown.entityType !== logicalName ? `Expected the quick create form of ${logicalName} to be open, but it is another form` : undefined;
+            });
         }
     },
     {
@@ -1415,7 +1578,32 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
         },
         examples: { en: ["Save", "Save the record", "Save the record ignoring duplicates"], es: ["Guardar", "Guardar el registro", "Guardar el registro ignorando duplicados"] },
         run: async (context, { duplicates }) => {
-            await context.xrm.Entity.save(!!duplicates);
+            const { Entity: entity, page } = context.xrm;
+            const entityType = await entity.getEntityName().catch(() => "");
+            const wasNew = !!entityType && !await entity.getId();
+            const isQuickCreate = await page.locator(D365Selectors.QuickCreate.root).filter({ visible: true }).count() > 0;
+            const start = Date.now();
+            let confirmed: { id: string; name?: string } | undefined;
+
+            try {
+                confirmed = await entity.saveAndConfirm(!!duplicates);
+            }
+            finally {
+                const shown = await entity.getEntityReference().catch(() => NO_RECORD);
+                // Also if saving failed late, e.g. while the form was loading again. But a script can have opened a record which existed before, e.g. a duplicate,
+                // and what is open after a quick create is another record too. Neither of them must ever be taken for the new one.
+                const isNew = async () => wasNew && !isQuickCreate && !!shown.id && shown.entityType === entityType
+                    && await context.xrm.WebApi.retrieveRecord(entityType, normalizeGuid(shown.id), "?$select=createdon").then(({ createdon }) => new Date(createdon as string).getTime() >= start - 2000, () => false);
+                const record = confirmed ?? (await isNew() ? shown : undefined);
+
+                const saved = wasNew && record ? { id: normalizeGuid(record.id), entityType, name: record.name ?? (shown.id && normalizeGuid(shown.id) === normalizeGuid(record.id) ? shown.name : undefined) } : undefined;
+
+                if (saved) {
+                    context.saved.push(saved);
+                }
+
+                Object.assign(context.quickCreate, { behind: isQuickCreate ? shown.id && normalizeGuid(shown.id) : undefined, record: saved });
+            }
         }
     },
     {
@@ -1446,29 +1634,6 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
         examples: { en: ["Activate the record"], es: ["Activar el registro"] },
         run: async (context) => {
             await context.xrm.Entity.activate();
-        }
-    },
-    {
-        id: "process.move",
-        category: "record",
-        description: { en: "Moves the business process flow to the next or previous stage, or finishes it. The record has to be saved.", es: "Pasa el flujo de proceso de negocio a la fase siguiente o anterior, o lo finaliza. El registro tiene que estar guardado." },
-        patterns: {
-            en: [
-                ...withConstants({ action: "next" }, "(move|moves|go|goes|advance|advances|continue|continues|proceed|proceeds) to ~next (stage|phase)"),
-                ...withConstants({ action: "previous" }, "(move|moves|go|goes|return|returns)[ back] to ~previous (stage|phase)"),
-                ...withConstants({ action: "finish" }, "(finish|finishes|complete|completes) ~(business process flow|business process|process)")
-            ],
-            es: [
-                ...withConstants({ action: "next" }, "(pasar|pasa|paso|avanzar|avanza|avanzo|ir|ve|voy|continuar|continúa|continúo) a ~(siguiente (fase|etapa)|(fase|etapa) siguiente)"),
-                ...withConstants({ action: "previous" }, "(volver|vuelve|vuelvo|retroceder|retrocede|retrocedo|ir|ve|voy) a ~(anterior (fase|etapa)|(fase|etapa) anterior)"),
-                ...withConstants({ action: "finish" }, "(finalizar|finaliza|finalizo|terminar|termina|termino|completar|completa|completo) ~(flujo de proceso de negocio|proceso de negocio|proceso)")
-            ]
-        },
-        examples: { en: ["Move to the next stage", "Go back to the previous stage", "Finish the process"], es: ["Pasar a la siguiente fase", "Volver a la fase anterior", "Finalizar el proceso"] },
-        run: async (context, { action }) => {
-            const { Process } = context.xrm;
-
-            await (action.text === "next" ? Process.moveNext() : action.text === "previous" ? Process.movePrevious() : Process.finish());
         }
     },
     {
@@ -1626,8 +1791,9 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
             ],
             es: [
                 ...withConstants({ negate: "true" }, `${ES.check}no (aparece|se muestra|hay|aparezca|se muestre|haya) [~|ningún |ninguna ]${ES.notification}[ con ~texto| que dice]( {text!}|)`, `${ES.check}~${ES.notification}[ con ~texto] {text!} no (aparece|se muestra|está visible)`),
-                `${ES.check}${ES.field}{field+} (muestra|tiene|debe mostrar|muestre) ~${ES.notification} {text!}`,
+                // Comes first, as "se" would be taken for a field otherwise
                 `${ES.check}(aparece|se muestra|hay|aparezca|se muestre|haya) ~${ES.notification}[ con ~texto| que dice]( {text!}|)`,
+                `${ES.check}${ES.field}{field+} (muestra|tiene|debe mostrar|muestre) ~${ES.notification} {text!}`,
                 `${ES.check}~${ES.notification}[ con ~texto] {text!} (aparece|se muestra|está visible)`,
                 `${ES.check}~${ES.notification} (dice|contiene|indica|debe decir|debe contener) {text*}`
             ]

@@ -93,7 +93,8 @@ If the background fails, the steps of the scenario are skipped and the cleanup s
 - List items with `-`, `*`, `+`, or numbered (`1.`, `1)`). A leading check box (`[ ]`, `[x]`) is ignored.
 - Lines in the style of Gherkin, even without a list marker: lines which start with `Given`, `When`, `Then`, `And`, `But` (Spanish: `Dado`, `Dada`, `Cuando`, `Entonces`, `Y`, `Pero`).
 - Those keywords are also dropped from the start of a sentence. So are `I`, `we`, `the user` (Spanish: `yo`, `el usuario`). Trailing dots and semicolons are dropped too.
-- Everything else is a note and ignored: plain paragraphs, block quotes (`>`), HTML comments (`<!-- -->`) and fenced code blocks.
+- Block quotes (`>`) in a scenario do nothing either, but are shown with its result. The AI writes there what it could not express.
+- Everything else is a note and ignored: plain paragraphs, HTML comments (`<!-- -->`) and fenced code blocks.
 
 ```markdown
 ## Gherkin style
@@ -190,9 +191,11 @@ Write names and values in double quotes when they have several words next to wor
 
 All these quotes work: `"..."`, `“...”`, `«...»` and `` `...` ``. Single quotes count only when they enclose whole words, so apostrophes (`can't`) are safe.
 
+In tables and lists of values, quotes around the whole value are no part of it. For a value which has quotes of its own around it, use others outside: `«"All"»`.
+
 A quoted value is always taken literally. An unquoted `empty` clears a field, but `"empty"` writes the word.
 
-Several values in a row are a list: `"DHL", "FedEx"`.
+Several values in a row are a list: `"DHL", "FedEx"`. A text field has only one value, so there they are written and compared as they are, with their quotes. Steps "via API" always join them: `DHL, FedEx`.
 
 ## How things are found
 
@@ -222,7 +225,7 @@ The value in the sentence is converted to what the field expects, depending on t
 | Field type | What you can write | Notes |
 | --- | --- | --- |
 | Text, multiple lines | Any text | |
-| Whole number, decimal, currency | `50000`, `1500.75`, `1500,75`, `1.234,56`, `1,234.56` | Currency signs, spaces and `%` are ignored. A whole number field refuses decimals. |
+| Whole number, decimal, currency | `50000`, `1500.75`, `1500,75`, `1.234,56`, `1,234.56` | Currency signs, spaces and `%` are ignored. A whole number field refuses decimals. `1.500` and `1,500` are refused, as they can mean 1500 or 1.5. |
 | Two options (yes/no) | `Yes`, `No`, `true`, `false`, `on`, `off`, `1`, `0`; in Spanish `Sí`, `No`, `verdadero`, `falso` | The labels of the two options work too. |
 | Choice | The label of the option, or its number | An unknown option lists the available ones. If two options have the same label, use the number. |
 | Choices (multi-select) | `"Retail", "Finance"`, or `Retail, Finance`, or `Retail and Finance` (Spanish `y`) | Order does not matter when checking. |
@@ -293,7 +296,9 @@ A variable is written `{{name}}` and can be used inside any sentence, quoted or 
 | `{{random}}` | `{{aleatorio}}` | Six random letters and digits |
 | `{{timestamp}}` | | Milliseconds since 1970 |
 | `{{guid}}` | | A new GUID. `{{uuid}}` is the same |
-| `{{env.NAME}}` | | The environment variable `NAME` (case-sensitive) |
+| `{{env.NAME}}` | | The environment variable `NAME` (case-sensitive). The passwords, secrets and keys of the testkit are refused, as they would end up in reports |
+
+A backslash in front makes it a normal text: `Set Website to "\{{name}}"` enters `{{name}}`.
 
 `{{random}}`, `{{timestamp}}` and `{{guid}}` are sticky: they have one value for the whole scenario. That is why this works, the name is written and later checked with the same value:
 

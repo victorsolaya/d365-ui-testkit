@@ -17,14 +17,15 @@ import type { StepLanguage } from "../natural/types";
 import { translateMessage } from "../utils/Messages";
 import type { FormDescription } from "../xrm/Form";
 import type { UseCase } from "../ai/cases";
-import { CONFIG_FILE, readConfigFile, D365TestConfig, resolveConfig, ResolvedConfig } from "./config";
+import { isPlaceholder, CONFIG_FILE, readConfigFile, D365TestConfig, resolveConfig, ResolvedConfig } from "./config";
 import { canSaveCredentials, credentialsAsEnv, deleteCredentials, hasCredentials, isRefused, refuseCredentials, savedUser, saveCredentials } from "./credentials";
 import { loadCustomSteps } from "./customSteps";
-import { changeTitle, completeGitignore, newScenarioFile, scenarioFolder } from "./files";
+import { CODE_FILE, findCodeTests, SAVED_CREDENTIALS } from "./codeTests";
+import { endTree } from "./control";
+import { changeTitle, completeGitignore, newScenarioFile, packageRoot, scenarioFolder } from "./files";
 import { collectRun, isGreen, listRuns, readRun, renameInRuns, StoredRun } from "./results";
 import { PASSWORD_REFUSED } from "../xrm/Login";
 
-const packageRoot = path.resolve(__dirname, "..", "..");
 
 /**
  * Runs d365-test with these arguments in the working directory and resolves with its exit code
@@ -70,7 +71,7 @@ const chromePath = () => process.platform === "win32"
     : undefined;
 
 const spawnNode = (args: Array<string>, env: NodeJS.ProcessEnv, onLine: (line: string) => void, signal: AbortSignal, onStart?: (send: (command: string) => void) => void) => new Promise<number>((resolve, reject) => {
-    const child = spawn(process.execPath, args, { env, signal, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(process.execPath, args, { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
 
     // The command can be over before it reads anything
     child.stdin.on("error", () => undefined);
@@ -78,8 +79,19 @@ const spawnNode = (args: Array<string>, env: NodeJS.ProcessEnv, onLine: (line: s
 
     createInterface({ input: child.stdout }).on("line", onLine);
     createInterface({ input: child.stderr }).on("line", onLine);
-    child.once("error", e => signal.aborted ? resolve(1) : reject(e));
-    child.once("close", code => resolve(code ?? 1));
+    const end = () => endTree(child);
+
+    signal.addEventListener("abort", end);
+
+    if (signal.aborted) {
+        end();
+    }
+
+    child.once("error", reject);
+    child.once("close", code => {
+        signal.removeEventListener("abort", end);
+        resolve(code ?? 1);
+    });
 });
 
 /** @param env Without the variables of the .env file, as each command reads the current file itself */
@@ -111,7 +123,7 @@ const executeInProcess = (env: NodeJS.ProcessEnv): Execute => async (args, onLin
     }
 
     // What is set by the .env file or the system comes first
-    const secrets = COMMANDS_WITH_BROWSER.includes(args[0]) && !args.includes("--fake") && !process.env.D365_UI_TEST_PASSWORD ? await credentialsAsEnv(resolveConfig()) : {};
+    const secrets = COMMANDS_WITH_BROWSER.includes(args[0]) && !args.includes("--fake") && !process.env.D365_UI_TEST_PASSWORD ? { ...await credentialsAsEnv(resolveConfig()), [SAVED_CREDENTIALS]: "1" } : {};
 
     return spawnNode([path.join(packageRoot, "dist", "cli", "index.js"), ...args], { ...env, ...secrets, ...(own ? { D365_UI_TEST_BROWSER_CHANNEL: own } : {}) }, onLine, signal, onStart);
 };
@@ -135,7 +147,8 @@ export const parseEnvironmentUrl = (text: string): { url: string; app?: string }
     return { url: url.origin, app: url.searchParams.get("appid") ?? undefined };
 };
 
-const isPlaceholder = (url?: string) => !url || new URL(url).hostname === "yourorg.crm4.dynamics.com";
+/** The report of Playwright Test for tests in code */
+const CODE_REPORT = path.join("playwright-report", "index.html");
 
 const listFiles = (config: ResolvedConfig) => findScenarioFiles(config.scenarios.filter(p => existsSync(p)));
 
@@ -154,6 +167,47 @@ const describeFile = async (file: string, config: ResolvedConfig) => {
     catch (e) {
         return { file, name: file, scenarios: [], problems: [{ line: 1, step: "", message: (e as Error).message, suggestions: [] }] };
     }
+};
+
+const codeFolders = ({ codeTests }: ResolvedConfig) => codeTests ?? ["."];
+
+const listCode = async (config: ResolvedConfig) => (await findCodeTests(codeFolders(config))).map(({ file, tests }) => ({
+    file, name: path.basename(file), isCode: true, problems: [], scenarios: tests.map(({ line, name, tags }) => ({ line, name, names: [name], tags }))
+}));
+
+/** Folders of other projects whose tests are shown as well */
+const loadedFolders = (config: ResolvedConfig) => [...new Set([...config.scenarios, ...codeFolders(config)].filter(f => path.isAbsolute(f)))];
+
+/** Shows the tests of another folder, which stay where they are */
+const loadFolder = async (wanted: unknown) => {
+    const text = typeof wanted === "string" ? wanted.trim().replace(/^"(.*)"$/, "$1") : "";
+    const folder = path.resolve(text);
+
+    if (!text || !statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
+        throw new RequestError(`The folder "${text}" does not exist`);
+    }
+
+    const config = resolveConfig();
+    const [scenarios, code] = [await findScenarioFiles([folder]), await findCodeTests([folder])];
+
+    if (!scenarios.length && !code.length) {
+        throw new RequestError(`There are no tests in ${folder}. Tests are files with a name like login.spec.ts, for Playwright, or login.d365.md`);
+    }
+
+    await changeConfig({
+        ...(scenarios.length ? { scenarios: [...new Set([...config.scenarios, folder])] } : {}),
+        ...(code.length ? { codeTests: [...new Set([...codeFolders(config), folder])] } : {})
+    });
+};
+
+const unloadFolder = async (folder: string | null) => {
+    const config = resolveConfig();
+
+    if (!folder || !loadedFolders(config).includes(folder)) {
+        throw new RequestError("This folder is not shown any more", 404);
+    }
+
+    await changeConfig({ scenarios: config.scenarios.filter(f => f !== folder), codeTests: codeFolders(config).filter(f => f !== folder) });
 };
 
 /** The apps which "login" found. They are kept next to the session, as both belong to the environment. */
@@ -225,23 +279,26 @@ const summarizeRun = (run: StoredRun) => {
 /** The latest runs, and how each scenario ended when it ran last, by environment. What works in the simulated one can fail in the real one. */
 const readHistory = async ({ artifactsDir }: ResolvedConfig) => {
     const ids = await listRuns(artifactsDir);
-    const outcomes: Record<string, Record<string, { status: string; run: string }>> = {};
+    const outcomes: Record<string, Record<string, { status: string; run: string; name?: string }>> = {};
     const runs = await Promise.all(ids.slice(0, 50).map(async id => ({ id, run: await readRun(artifactsDir, id) })));
 
     for (const { id, run } of runs) {
         const own: typeof outcomes[string] = {};
         const known = outcomes[run?.environment ?? ""] ??= {};
+        // Tests in code decide themselves where they run
+        const code = outcomes.code ??= {};
 
-        for (const { file, name, status } of run?.scenarios ?? []) {
-            const key = `${file}:${name}`;
+        for (const { file, name, line, status, isCode } of run?.scenarios ?? []) {
+            // Several tests in code can have the same title, or one which is put together when they run
+            const key = `${file}:${isCode ? line : name}`;
 
             if (status !== "skipped" && own[key]?.status !== "failed") {
-                own[key] = { status, run: id };
+                own[key] = { status, run: id, ...(isCode ? { name } : {}) };
             }
         }
 
         for (const [key, outcome] of Object.entries(own)) {
-            known[key] ??= outcome;
+            (outcome.name === undefined ? known : code)[key] ??= outcome;
         }
     }
 
@@ -282,19 +339,21 @@ const getState = async (options: UiOptions) => {
         canChangeProject: !!options.changeProject,
         settings: { artifactsDir: path.resolve(config.artifactsDir), closeHints: !!config.closeHints, timeout: config.timeout / 1000, portalUrl: config.portalUrl ?? "", variables: Object.fromEntries(Object.entries(config.variables ?? {}).filter(([, value]) => typeof value !== "object")), steps: config.steps ?? [] },
         stepsProblem,
-        files: await Promise.all((await listFiles(config)).map(file => describeFile(file, config)))
+        loaded: loadedFolders(config),
+        files: [...await Promise.all((await listFiles(config)).map(file => describeFile(file, config))), ...await listCode(config)]
     };
 };
 
 /** Without a session, tests can be written but not run */
 const canOpenForms = async (config: ResolvedConfig, fake?: boolean) => !!fake || (!isPlaceholder(config.url) && (existsSync(config.session) || await hasCredentials(config) || (!!config.userName && !!config.password)));
 
-/** Only scenario files can be read, written and run through the page */
-const knownFile = async (file: unknown): Promise<string> => {
-    const found = (await listFiles(resolveConfig())).find(f => f === file);
+/** Only tests can be read, written and run through the page */
+const knownFile = async (file: unknown, withCode = false): Promise<string> => {
+    const config = resolveConfig();
+    const found = [...await listFiles(config), ...(withCode ? (await listCode(config)).map(c => c.file) : [])].find(f => f === file);
 
     if (!found) {
-        throw new RequestError(`There is no scenario file "${String(file)}"`, 404);
+        throw new RequestError(`There is no test file "${String(file)}"`, 404);
     }
 
     return found;
@@ -470,7 +529,7 @@ const translator = ({ headers }: http.IncomingMessage): Translate => {
         // The config file can't be read, which is the message to be shown
     }
 
-    const isMessage = (key: string) => ["error", "message", "messages", "stepsProblem", "text"].includes(key);
+    const isMessage = (key: string) => ["error", "message", "messages", "notes", "stepsProblem", "text"].includes(key);
     const walk = (value: unknown, key = ""): unknown => typeof value === "string" ? isMessage(key) ? translateMessage(value, language) : value
         : Array.isArray(value) ? value.map(v => walk(v, key))
             : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, k === "settings" ? v : walk(v, "phase" in value && k === "text" ? "" : k)]))
@@ -532,6 +591,8 @@ interface Job {
     run?: string;
     /** Milliseconds between the actions of the browser */
     slowMo?: number;
+    /** For runs: takes the pictures for comparing again */
+    acceptLook?: boolean;
     /** Name of a further test user */
     user?: string;
     /** Tests for the rules of the form: required fields, options, saving */
@@ -540,7 +601,7 @@ interface Job {
     watch?: boolean;
 }
 
-const toArguments = async ({ kind, file, line, fake, watch, video, description, table, only, targets, slowMo, user, content, run, fromForm }: Job): Promise<Array<string>> => {
+const toArguments = async ({ kind, file, line, fake, watch, video, description, table, only, targets, slowMo, acceptLook, user, content, run, fromForm }: Job): Promise<Array<string>> => {
     const environment = fake ? ["--fake"] : [];
     const config = resolveConfig();
     const { scenarios, artifactsDir } = config;
@@ -575,10 +636,10 @@ const toArguments = async ({ kind, file, line, fake, watch, video, description, 
         }
         case "run": {
             const wanted = targets ?? (file === undefined ? [] : [{ file, line }]);
-            const target = await Promise.all(wanted.map(async t => `${await knownFile(t.file)}${Number.isInteger(t.line) ? `:${t.line}` : ""}`));
+            const target = await Promise.all(wanted.map(async t => `${await knownFile(t.file, true)}${Number.isInteger(t.line) ? `:${t.line}` : ""}`));
 
             return ["run", ...target, "--json", "--html", // A folder for each run, so that evidence is not overwritten
-                "--artifacts", path.join(artifactsDir, stampOf(new Date())), "--live", "--skip-invalid", ...(video ? ["--video"] : []), watch ? "--headed" : "--headless", ...(slowMo ? ["--slow-mo", String(Math.min(5000, Math.max(0, Math.trunc(slowMo))))] : []), ...environment];
+                "--artifacts", path.join(artifactsDir, stampOf(new Date())), "--live", "--skip-invalid", ...(video ? ["--video"] : []), ...(acceptLook ? ["--update-screenshots"] : []), watch ? "--headed" : "--headless", ...(slowMo ? ["--slow-mo", String(Math.min(5000, Math.max(0, Math.trunc(slowMo))))] : []), ...environment];
         }
         case "generate": {
             const text = typeof description === "string" ? description.trim() : "";
@@ -735,9 +796,13 @@ export const startUi = async (options: UiOptions = {}): Promise<UiServer> => {
             }
 
             try {
+                let isInCode = !!job.targets?.length && job.targets.every(({ file }) => CODE_FILE.test(file));
                 const code = await execute(args, line => {
+                    // Tests in code run last, and never get the saved password. What they say about theirs does not matter.
+                    isInCode ||= line.startsWith("{\"event\":\"scenario") && line.includes("\"isCode\":true");
+
                     // Sending it again could lock the account
-                    if (line.includes(PASSWORD_REFUSED) && !process.env.D365_UI_TEST_PASSWORD) {
+                    if (!isInCode && line.includes(PASSWORD_REFUSED) && !process.env.D365_UI_TEST_PASSWORD) {
                         refusing = refuseCredentials(config);
                     }
 
@@ -870,7 +935,7 @@ export const startUi = async (options: UiOptions = {}): Promise<UiServer> => {
                 await answerState();
                 return;
             case "GET /api/file":
-                send(response, 200, JSON.stringify({ content: await readFile(await knownFile(url.searchParams.get("file")), "utf8") }));
+                send(response, 200, JSON.stringify({ content: await readFile(await knownFile(url.searchParams.get("file"), true), "utf8") }));
                 return;
             case "POST /api/file": {
                 const file = await createFile((await readBody(request)).name);
@@ -901,14 +966,17 @@ export const startUi = async (options: UiOptions = {}): Promise<UiServer> => {
                     throw new RequestError("The content is missing");
                 }
 
-                const target = await knownFile(file);
+                const target = await knownFile(file, true);
                 const withoutReturns = (text: string) => text.replace(/\r\n?/g, "\n");
 
-                if (typeof before === "string" && withoutReturns(await readFile(target, "utf8")) !== withoutReturns(before)) {
+                const current = await readFile(target, "utf8");
+
+                if (typeof before === "string" && withoutReturns(current) !== withoutReturns(before)) {
                     throw new RequestError("Another program changed this test since it was opened", 409);
                 }
 
-                await writeFile(target, content, "utf8");
+                // The page only knows \n, and a tool like git would show every line as changed
+                await writeFile(target, current.includes("\r\n") ? withoutReturns(content).replace(/\n/g, "\r\n") : content, "utf8");
                 await answerState();
                 return;
             }
@@ -971,6 +1039,17 @@ export const startUi = async (options: UiOptions = {}): Promise<UiServer> => {
                 send(response, 200, JSON.stringify({ folder }));
                 return;
             }
+            case "POST /api/tests": {
+                const { folder } = await readBody(request);
+
+                await loadFolder(folder);
+                await answerState();
+                return;
+            }
+            case "DELETE /api/tests":
+                await unloadFolder(url.searchParams.get("folder"));
+                await answerState();
+                return;
             case "POST /api/project":
                 if (running) {
                     throw new RequestError("Something is running already. Wait for it or stop it first.", 409);
@@ -1005,7 +1084,7 @@ export const startUi = async (options: UiOptions = {}): Promise<UiServer> => {
                 const { artifactsDir } = resolveConfig();
                 const id = await knownRun(resolveConfig(), url.searchParams.get("id"));
 
-                send(response, 200, JSON.stringify(tell({ ...await readRun(artifactsDir, id), hasReport: existsSync(path.join(artifactsDir, id, "report.html")) })));
+                send(response, 200, JSON.stringify(tell({ ...await readRun(artifactsDir, id), hasReport: existsSync(path.join(artifactsDir, id, "report.html")), hasCodeReport: existsSync(path.join(artifactsDir, id, CODE_REPORT)) })));
                 return;
             }
             case "DELETE /api/run": {
@@ -1052,7 +1131,7 @@ export const startUi = async (options: UiOptions = {}): Promise<UiServer> => {
                 const { id, what } = await readBody(request);
                 const config = resolveConfig();
                 const folder = path.resolve(config.artifactsDir, ...(id === undefined ? [] : [await knownRun(config, id)]));
-                const target = { report: path.join(folder, "report.html"), pdf: path.join(folder, "report.pdf"), table: path.join(folder, "results.xlsx"), folder }[String(what)];
+                const target = { report: path.join(folder, "report.html"), code: path.join(folder, CODE_REPORT), pdf: path.join(folder, "report.pdf"), table: path.join(folder, "results.xlsx"), folder }[String(what)];
 
                 if (!target || !existsSync(target)) {
                     throw new RequestError("This does not exist any more", 404);

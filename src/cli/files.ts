@@ -4,6 +4,8 @@ import * as path from "node:path";
 import { SCENARIO_EXTENSION } from "../natural/scenario";
 import { foldText } from "../utils/Text";
 
+export const packageRoot = path.resolve(__dirname, "..", "..");
+
 /** Turns the name of a test into a file name which does not exist yet. Undefined if nothing of the name can be used. */
 export const newScenarioFile = (folder: string, name: string): string | undefined => {
     const base = foldText(name).replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 60).replace(/^-+|-+$/g, "");

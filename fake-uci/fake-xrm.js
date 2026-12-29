@@ -504,7 +504,7 @@
             let record = this.id ? findRecord(this.entityName, this.id) : undefined;
             if (!record) {
                 this.id = guid();
-                record = { [this.meta.primaryId]: this.id, statecode: 0 };
+                record = { [this.meta.primaryId]: this.id, statecode: 0, createdon: new Date().toISOString() };
                 table(this.entityName).push(record);
             }
             this.attributes.items.forEach(a => { if (a.submitMode !== "never") { record[a.name] = a.value; } a.dirty = false; });
@@ -1075,7 +1075,7 @@
         WebApi: {
             createRecord: (entity, data) => toXrmPromise(work().then(() => {
                 const meta = metadata[entity];
-                const record = { statecode: 0, [meta.primaryId]: guid() };
+                const record = { statecode: 0, createdon: new Date().toISOString(), [meta.primaryId]: guid() };
                 Object.entries(data).forEach(([key, value]) => {
                     // "parentcustomerid_account@odata.bind": "/accounts(id)"
                     const bind = /^(\w+?)_(\w+)@odata\.bind$/.exec(key);

@@ -13,7 +13,7 @@ This file is for coding agents (Claude Code, Copilot, Cursor, ...) working in th
 | `src/xrm` | The core API (`XrmUiTest`, `Navigation`, `Attribute`, `Control`, `Form`, `Grid`, `SubGrid`, `Button`, `Dialog`, `WebApi`, `Metadata`, `Login`) |
 | `src/natural` | Natural language engine: sentence patterns (`sentence.ts`), built in steps (`steps.ts`), scenario files (`scenario.ts`), runner, reporters, `languages` (German, French, Portuguese), `recorder.ts`, `repair.ts` |
 | `src/cli` | The `d365-test` command line |
-| `src/cli/ui.ts`, `ui` | The window of `d365-test ui`: a local server which runs the command line, and its page (`app.js`, `texts.js` with all texts in English and Spanish). `control.ts` pauses and stops runs, `results.ts` keeps their results |
+| `src/cli/ui.ts`, `ui` | The window of `d365-test ui`: a local server which runs the command line, and its page (`app.js`, `texts.js` with all texts in English and Spanish, icons from Heroicons in `index.html`). `control.ts` pauses and stops runs, `results.ts` keeps their results |
 | `src/cli/signIn.ts`, `credentials.ts` | Waiting for somebody to sign in, and the credentials which the window keeps encrypted |
 | `desktop` | The same window as a program for Windows (Electron). `npm run dir` packs it, `npm test` uses the packed program, `npm run dist` builds the installer |
 | `src/mcp` | MCP server (`d365-test mcp`), no dependencies |
@@ -28,7 +28,7 @@ This file is for coding agents (Claude Code, Copilot, Cursor, ...) working in th
 ## Commands
 
 ```bash
-npm run build        # compile to dist
+npm run build        # compile to dist, and styles/app.css to ui/app.css with Tailwind. Never edit ui/app.css
 npm run typecheck
 npm run lint
 npm test             # unit and integration tests (Vitest), integration tests start a browser against the simulated UCI

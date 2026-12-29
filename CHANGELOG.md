@@ -17,6 +17,8 @@
   - it signs in by itself with a user and a password which are kept encrypted for your Windows account, and prefers the password if Microsoft asks for an approval on the phone. With the key of an authenticator app it types the codes as well.
 - **A desktop app for Windows** in the folder `desktop`, for people without Node.js.
 - Sentences for any dialog and any part of the screen, e.g. "In the dialog, set ... to ...", "On the screen, click ...", for uploading files, for pressing keys, and for the stages of a process.
+- **New look of the window**, made with Tailwind CSS: icons, cards, the way from connecting to testing at the start, and the numbers of each run. It follows the light or dark mode of the computer.
+- **The window also shows tests in code**: files of Playwright Test (`*.spec.ts`, `*.test.ts`) of the project, and tests of other folders with "Load tests of another folder". Their code can be read and changed, and they run with their steps, errors, pictures and videos under the results. `run tests/login.spec.ts:12` does the same on the command line.
 - `report <folder>` saves the report of a run as PDF, `closeHints` closes the hints of Microsoft on new features.
 - Recordings end with "Delete all test data", which only deletes what the run itself created.
 - Messages, reports and the Excel file of the window are in Spanish if the project is. Reports tell the environment, the app and the user.
@@ -38,6 +40,16 @@
 ### Fixed
 
 - "Remember the record" and the cleanup after saving a quick create form mean the new record, and never the one which was open behind it.
+- "Delete all test data" never takes a record which a script opened while saving failed for a new one.
+- Several quoted words in a row are written as they are into text fields. Only fields for choices take them as a list.
+- Notes above the first scenario of a file are shown with the results of all of its scenarios.
+- Recording: hold Alt and click the name of a field to check its value. The window asks for the name of the test afterwards.
+- Recordings do not lose "Create a new account" any more if "New" is clicked right after another button or a dialog.
+- Results are shown at once, and not only when Chrome has ended, which could take more than ten seconds.
+- Recordings keep every step however fast somebody works: each click brings the form as it was in that moment, and quick create forms which follow each other are told apart.
+- `{{env.NAME}}` refuses the passwords, secrets and keys of the testkit, as they would end up in reports. `\{{name}}` is a normal text, and recordings write it for texts of records.
+- The window shows what looks different if "The form looks like ..." fails, and accepts the new look with a click.
+- Recordings know on which page each click happened. A click right after opening or saving a record could be recorded without opening it, or for another record of the same name.
 - Recording did not see any field of a form if it was read while Dynamics 365 was still loading it.
 - `login` saves the session as soon as somebody has signed in. It waited until D365 stopped loading, for up to a minute, and lost the session if the window was closed meanwhile. It also says where it waits for you to sign in.
 - Names and values below "Fill in the form" can be in quotes, as in every other sentence. The quotes were taken as a part of the name.

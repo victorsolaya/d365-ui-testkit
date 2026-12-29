@@ -173,6 +173,34 @@ describe("Dialogs, the screen and messages of Microsoft", () => {
         expect(runner.variables.get("account")).toMatchObject({ entityType: "account", name: "Contoso" });
     });
 
+    test("never deletes a record which a script opened while saving failed", async () => {
+        for (const cleanup of ["Delete all test data", "Go back"]) {
+            session = await startSession({}, { timeout: 4000 });
+
+            const runner = new NaturalRunner(session.xrmTest, { assertTimeout: 1000 });
+            const { page, Entity } = session.xrmTest;
+
+            // A check for duplicates which refuses the new record and shows the one which is there already
+            Entity.saveAndConfirm = async () => {
+                await page.evaluate(async () => {
+                    const { Xrm } = window as any;
+                    const { entities: [contoso] } = await Xrm.WebApi.retrieveMultipleRecords("account", "?$filter=name eq 'Contoso'");
+
+                    Xrm.Page.getAttribute().forEach((a: any) => a.setSubmitMode("never"));
+                    await Xrm.Navigation.openForm({ entityName: "account", entityId: contoso.accountid });
+                });
+                throw new Error("It exists already");
+            };
+
+            const { scenarios: [result] } = await runner.runFeature(parseFeature(`# F\n\n## S\n- Create a new account\n- Set Account Name to "Contoso"\n- Save\n\n### Cleanup\n- ${cleanup}`));
+
+            expect([result.status, result.error?.message]).toEqual(["failed", "It exists already"]);
+            expect((await session.xrmTest.WebApi.retrieveMultipleRecords("account", "?$filter=name eq 'Contoso'")).entities).toHaveLength(1);
+            await session.close();
+            session = undefined;
+        }
+    });
+
     test("tells which records stay, and deletes all which it created if asked to", async () => {
         const create = "- Create a new account\n- Set Account Name to \"Stays\"\n- Save";
         const { left } = await run(create);

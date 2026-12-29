@@ -13,7 +13,7 @@ import { formatFixes, proposeFixes } from "../natural/repair";
 import { ReportInfo, writeHtml } from "../natural/htmlReport";
 import { selectByTables } from "../natural/selection";
 import { Feature, findScenarioFiles, loadFeature, Scenario, ScenarioProblem, validateFeature } from "../natural/scenario";
-import { startFakeUci } from "../testing/FakeUci";
+import { FakeUci, startFakeUci } from "../testing/FakeUci";
 import type { UseCase } from "../ai/cases";
 import type { BrowserName, XrmUiTest } from "../xrm/XrmUITest";
 import { EnsureXrmGetter } from "../xrm/Global";
@@ -25,7 +25,8 @@ import { runRepl } from "./repl";
 import { changeTitle, completeGitignore, newScenarioFile, scenarioFolder } from "./files";
 import { waitForSignIn } from "./signIn";
 import { loadCustomSteps } from "./customSteps";
-import { followCommands } from "./control";
+import { CODE_FILE, runCodeTests } from "./codeTests";
+import { followCommands, RunControl } from "./control";
 import { publishTestResults, readWorkItem } from "./azureDevOps";
 import { describeFormSuite } from "./requirements";
 import { performLogin } from "../xrm/Login";
@@ -49,6 +50,8 @@ Commands
   ui [folder]               Do everything in a window: connect, sign in, record, edit and run scenarios
                             (default: this folder if it has a config file, or else d365-tests in your home folder)
   run [files|folders...]    Run scenarios (*.d365.md). Defaults to the "scenarios" folder.
+                            Runs tests in code with Playwright Test as well, if you name them: tests/login.spec.ts:12.
+                            With --fake they only get the simulated address, but their own playwright.config wins.
   check [files|folders...]  Check scenarios without opening a browser: is every sentence understood?  (--json)
   report [folder]           Make a PDF of the HTML report in this folder
   steps                     List all sentences which are understood  (--lang es, --search text, --json, --markdown)
@@ -304,7 +307,59 @@ const reportBroken = (feature: Feature, problems: Array<ScenarioProblem>, lines:
     return { name: feature.name, file: feature.file, durationMs: 0, scenarios };
 };
 
-const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = !!flags.fake, stop = waitForInterrupt): Promise<number> => {
+const NO_MATCH = "No scenario matched the filters.";
+
+/** Runs scenarios, and tests in code with Playwright Test */
+const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake?: boolean, stop?: typeof waitForInterrupt): Promise<number> => {
+    const code = paths.filter(p => CODE_FILE.test(p.replace(/:\d+$/, "")));
+    const scenarios = paths.filter(p => !code.includes(p));
+
+    if (!code.length) {
+        return runScenarios(paths, flags, io, fake, stop);
+    }
+
+    const control = flags.live ? followCommands(process.stdin, () => io.out(JSON.stringify({ event: "paused" }))) : undefined;
+    let uci: FakeUci | undefined;
+
+    try {
+        let isEmpty = !scenarios.length;
+        // The filters can match tests in code only
+        const ownIo: CliIo = { ...io, err: text => { if (text === NO_MATCH) { isEmpty = true; } else { io.err(text); } } };
+        const result = scenarios.length ? await runScenarios(scenarios, flags, ownIo, fake, stop, control) : 0;
+
+        const config = configFromFlags(flags);
+        const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+        const anyOf = (tags?: Array<string>) => tags?.length ? `(${tags.map(tag => `@${escaped(tag.replace(/^@/, ""))}(?![\\w-])`).join("|")})` : undefined;
+        const tags = anyOf(toList(flags.tags));
+
+        // "Simulated" must never reach the real environment
+        uci = fake ?? flags.fake ? await startFakeUci({ language: config.language === "es" ? "es" : "en" }) : undefined;
+
+        const codeResult = await runCodeTests(code, config, {
+            json: flags.json,
+            video: flags.video,
+            simulated: uci?.url,
+            grep: [tags && `(?=.*${tags})`, // The name of the file comes before the title
+                flags.name && `(?=.*\\.(?:spec|test)\\.[cm]?[jt]sx?\\s.*${escaped(flags.name)})`].filter(Boolean).join("") || undefined,
+            grepInvert: anyOf(toList(flags["exclude-tags"])),
+            control,
+            out: io.out
+        });
+
+        if (isEmpty && codeResult === undefined) {
+            io.err(NO_MATCH);
+            return 1;
+        }
+
+        return Math.max(isEmpty ? 0 : result, codeResult ?? 0);
+    }
+    finally {
+        await uci?.close();
+        control?.close();
+    }
+};
+
+const runScenarios = async (paths: Array<string>, flags: Flags, io: CliIo, fake = !!flags.fake, stop = waitForInterrupt, shared?: RunControl): Promise<number> => {
     const config = configFromFlags(flags);
     // Programs read one JSON object per line, everything else would be in their way
     const say = flags.json ? () => undefined : io.out;
@@ -348,7 +403,7 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
     // Only the first one signs in, as a code for MFA can't be used twice
     const sessions: Array<CliSession> = [await openSession(config, { fake, skipApp: true })];
     const results: Array<FeatureResult> = [];
-    const control = flags.live ? followCommands(process.stdin, () => io.out(JSON.stringify({ event: "paused" }))) : undefined;
+    const control = shared ?? (flags.live ? followCommands(process.stdin, () => io.out(JSON.stringify({ event: "paused" }))) : undefined);
     let sentAt = 0;
 
     try {
@@ -464,7 +519,10 @@ const runCommand = async (paths: Array<string>, flags: Flags, io: CliIo, fake = 
         }
     }
     finally {
-        control?.close();
+        if (!shared) {
+            control?.close();
+        }
+
         await Promise.all(sessions.map(s => s.close()));
     }
 
@@ -519,7 +577,7 @@ const finishRun = async (results: Array<FeatureResult>, info: ReportInfo, config
             return 0;
         }
 
-        io.err("No scenario matched the filters.");
+        io.err(NO_MATCH);
         return 1;
     }
 
@@ -1132,5 +1190,7 @@ export const main = async (argv: Array<string>, io: CliIo = defaultIo): Promise<
 if (require.main === module) {
     void main(process.argv.slice(2)).then(code => {
         process.exitCode = code;
+        // Only if something still runs, e.g. a browser which does not end. Playwright ends its browsers on exit.
+        setTimeout(() => process.stdout.write("", () => process.exit(code)), 1000).unref();
     });
 }

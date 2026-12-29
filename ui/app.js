@@ -25,6 +25,26 @@ const group = (tag, className, ...children) => {
     return parent;
 };
 
+const icon = name => {
+    const result = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+
+    use.setAttribute("href", `#i-${name}`);
+    result.setAttribute("class", "i");
+    result.setAttribute("aria-hidden", "true");
+    result.append(use);
+    return result;
+};
+
+/** Sets the text of an element, and keeps the icon which it has in the page */
+const putText = (target, text) => {
+    target.textContent = text;
+
+    if (target.dataset.i) {
+        target.prepend(icon(target.dataset.i));
+    }
+};
+
 const button = (text, action, className = "", label = "") => {
     const result = element("button", text, className, { type: "button", onclick: guarded(action) });
 
@@ -46,6 +66,19 @@ const call = async (path, options = {}) => {
     return response;
 };
 
+/** A button which shows an icon. Its label tells everybody else what it does. */
+const iconButton = (name, action, label, className = "") => {
+    const result = button("", action, `only ${className}`, label);
+
+    result.append(icon(name));
+    return result;
+};
+
+const withIcon = (name, target) => {
+    target.prepend(icon(name));
+    return target;
+};
+
 const get = path => call(path).then(r => r.json());
 const send = (method, path, body) => call(path, { method, body: JSON.stringify(body) }).then(r => r.json());
 
@@ -64,9 +97,9 @@ const complain = (text = "") => {
 };
 
 /** Shows what went wrong instead of failing silently */
-const guarded = action => async event => {
+const guarded = (action, keepsMessage) => async event => {
     event?.preventDefault?.();
-    complain();
+    keepsMessage || complain();
 
     try {
         await action(event);
@@ -78,19 +111,22 @@ const guarded = action => async event => {
     }
 };
 
-/** Asks for a confirmation, or for a text if there is a value. Resolves with nothing if it was cancelled. */
-const ask = ({ title, text = "", value, ok, isOptional = false }) => new Promise(resolve => {
+/** Asks for a confirmation, or for a text if there is a value. Resolves with nothing if it was cancelled, and with "other" for the second choice. */
+const ask = ({ title, text = "", value, ok, other, isOptional = false, maxLength = 100 }) => new Promise(resolve => {
     const dialog = $("ask1");
 
     $("askTitle").textContent = title;
     $("askText").textContent = text;
     $("askLabel").hidden = value === undefined;
     $("askValue").required = value !== undefined && !isOptional;
+    $("askValue").maxLength = maxLength;
     $("askValue").value = value ?? "";
     $("askValue").setAttribute("aria-label", title);
     $("askOk").textContent = ok;
+    $("askOther").textContent = other ?? "";
+    $("askOther").hidden = !other;
     dialog.returnValue = "";
-    dialog.onclose = () => resolve(dialog.returnValue === "ok" ? $("askValue").value.trim() || (value === undefined || isOptional ? true : undefined) : undefined);
+    dialog.onclose = () => resolve(dialog.returnValue === "other" ? "other" : dialog.returnValue === "ok" ? $("askValue").value.trim() || (value === undefined || isOptional ? true : undefined) : undefined);
     dialog.showModal();
     $("askValue").select();
 });
@@ -100,7 +136,7 @@ const showProblems = (target, problems) => target.replaceChildren(...problems.ma
 
 const MARKS = { passed: "✓", failed: "✗", stopped: "■", running: "…" };
 const COLORS = { passed: "good", failed: "bad" };
-const mark = status => element("span", `${MARKS[status] ?? "–"} `, COLORS[status] ?? "soft");
+const mark = status => element("span", `${MARKS[status] ?? "–"} `, `mark ${COLORS[status] ?? "soft"}`);
 const formatRun = id => {
     const [day, time] = id.split("_");
 
@@ -108,6 +144,9 @@ const formatRun = id => {
 };
 
 const isFake = () => $("fake").checked;
+/** Tests in code sign in themselves, or use the session if there is one */
+const isCodeOnly = targets => targets.length > 0 && targets.every(({ file }) => state.files.find(f => f.file === file)?.isCode);
+const canRun = targets => !job && targets.length > 0 && (isReady() || state.initialized && isCodeOnly(targets));
 const isReady = () => state.initialized && (isFake() || !!state.url && (!!state.signedIn || state.hasPassword));
 
 // ------------------------------------------------------------------------------------------------ views
@@ -116,8 +155,16 @@ const isChanged = () => !!open && currentContent() !== open.content;
 
 /** Leaves the editor, unless there are changes which the user wants to keep */
 const leaveEditor = async () => {
-    if (isChanged() && !await ask({ title: t("unsaved"), text: t("unsavedText"), ok: t("discardChanges") })) {
-        return false;
+    if (isChanged()) {
+        const answer = await ask({ title: t("unsaved"), text: t("unsavedText"), ok: t("saveFile"), other: t("discardChanges") });
+
+        if (answer && answer !== "other") {
+            await saveFile();
+        }
+
+        if (!answer || answer !== "other" && isChanged()) {
+            return false;
+        }
     }
 
     open = undefined;
@@ -129,8 +176,16 @@ const show = async next => {
         return false;
     }
 
-    if (view === "settings" && next !== "settings" && JSON.stringify(readSettings()) !== settled && !await ask({ title: t("unsaved"), text: t("unsavedSettings"), ok: t("discardChanges") })) {
-        return false;
+    if (view === "settings" && next !== "settings" && JSON.stringify(readSettings()) !== settled) {
+        const answer = await ask({ title: t("unsaved"), text: t("unsavedSettings"), ok: t("saveFile"), other: t("discardChanges") });
+
+        if (!answer || answer !== "other" && !$("options").reportValidity()) {
+            return false;
+        }
+
+        if (answer !== "other") {
+            await saveSettings();
+        }
     }
 
     tell();
@@ -140,7 +195,19 @@ const show = async next => {
     return true;
 };
 
+/** Tests in code can have no address at all */
+const placeOf = environment => environment ? URL.canParse(environment) && new URL(environment).hostname || environment : t(environment === "" ? "code" : "simulated");
+
+/** Whether a result belongs to a test in code. Its line changes when the file is edited, and a title can be put together when it runs. */
+const isSame = (test, { line, name }) => test.line === line && (test.name === name || test.name.includes("${"));
+
 const outcomeOf = (file, scenario) => {
+    if (state.files.find(f => f.file === file)?.isCode) {
+        const outcome = state.outcomes.code?.[`${file}:${scenario.line}`];
+
+        return outcome && isSame(scenario, { line: scenario.line, name: outcome.name }) ? outcome.status : undefined;
+    }
+
     const outcomes = state.outcomes[isFake() ? "" : state.url] ?? {};
     // Results are found by name, so nobody knows whose result it is if there are two
     if (state.files.find(f => f.file === file)?.scenarios.some(s => s !== scenario && s.names.some(name => scenario.names.includes(name)))) {
@@ -158,7 +225,7 @@ const render = () => {
 
     texts = TEXTS[language] ?? TEXTS.en;
     document.documentElement.lang = texts === TEXTS.es ? "es" : "en";
-    document.querySelectorAll("[data-t]").forEach(e => { e.textContent = t(e.dataset.t); });
+    document.querySelectorAll("[data-t]").forEach(e => putText(e, t(e.dataset.t)));
     VIEWS.forEach(v => { $(v).hidden = v !== view; });
     document.querySelectorAll("nav button").forEach(b => {
         const current = b.dataset.view === (view === "editor" ? "tests" : view);
@@ -168,6 +235,7 @@ const render = () => {
     });
     $("runTab").hidden = !live;
     $("environmentName").textContent = isFake() ? t("simulated") : state.url ? new URL(state.url).hostname : t("noEnvironment");
+    $("environmentName").classList.toggle("ready", !!isReady());
     $("version").textContent = state.version;
     renderHome(language);
     renderTests();
@@ -175,7 +243,7 @@ const render = () => {
     renderRun();
     renderRuns();
     renderSettings();
-    $("saveRun").disabled = !isReady() || !!job;
+    $("saveRun").disabled = open?.isCode ? !canRun([{ file: open.file }]) : !isReady() || !!job;
     $("changeButton").disabled = !!job;
     $("readForm").disabled = !isReady() || !!job;
 
@@ -195,6 +263,13 @@ const renderHome = language => {
 
     $("title").textContent = t(next);
     $("hint").textContent = t(`${next}Hint`);
+    // Nothing has to be connected there
+    $("progress").hidden = isFake();
+    $("progress").replaceChildren(...["stepAddress", "stepSignIn", "stepTest"].map((name, i) => {
+        const at = !ready && !(state.initialized && state.url) ? 0 : ready ? 2 : 1;
+
+        return group("li", i < at ? "done" : i === at ? "now" : "", element("b", i + 1), element("span", t(name)));
+    }));
     $("language").value = language;
     $("environments").replaceChildren(...state.environments.map(value => element("option", "", "", { value })));
     $("appLabel").hidden = !state.url || isFake() || !state.apps.length;
@@ -202,7 +277,7 @@ const renderHome = language => {
     $("app").value = state.apps.some(a => a.id === state.app) ? state.app : "";
     $("app").disabled = $("language").disabled = $("save").disabled = $("login").disabled = !!job;
     $("save").textContent = t(state.initialized ? "update" : "start");
-    $("login").textContent = t(state.signedIn ? "loginAgain" : "login");
+    putText($("login"), t(state.signedIn ? "loginAgain" : "login"));
     $("login").hidden = !state.url;
     $("session").textContent = !state.url ? "" : state.signedIn ? t("session", new Date(state.signedIn).toLocaleString(locale())) : t(state.hasPassword ? "password" : "noSession");
     $("noApp").hidden = !state.url || !!state.app || isFake() || !!state.apps.length;
@@ -241,7 +316,6 @@ const targetsOf = files => files.flatMap(({ file, scenarios }) => scenarios.leng
 const withScenarios = isWanted => state.files.map(f => ({ ...f, scenarios: f.scenarios.filter(s => isWanted(f.file, s)) })).filter(f => f.scenarios.length);
 
 const renderTests = () => {
-    const ready = isReady() && !job;
     const tags = [...new Set(state.files.flatMap(f => f.scenarios.flatMap(s => s.tags)))].sort();
     const tag = $("tag").value;
 
@@ -258,36 +332,44 @@ const renderTests = () => {
     const known = new Set(state.files.flatMap(f => f.scenarios.map(s => keyOf(f.file, s.line))));
 
     selected.forEach(key => known.has(key) || selected.delete(key));
-    $("runAll").textContent = selected.size ? t("runSelected", selected.size) : isFiltered ? t("runShown", targetsOf(files).length) : t("runAll");
-    $("runAll").disabled = !ready || !targetsOf(files).length;
-    $("runFailed").disabled = !ready;
+    putText($("runAll"), selected.size ? t("runSelected", selected.size) : isFiltered ? t("runShown", targetsOf(files).length) : t("runAll"));
+    $("runAll").disabled = !canRun(targetsOf(selected.size ? withScenarios((file, s) => selected.has(keyOf(file, s.line))) : files));
+    $("runFailed").disabled = !canRun(targetsOf(withScenarios((file, s) => outcomeOf(file, s) === "failed")));
     $("runFailed").hidden = !state.files.some(f => f.scenarios.some(s => outcomeOf(f.file, s) === "failed"));
     $("needSession").hidden = isReady();
+    $("loaded").replaceChildren(...state.loaded.map(folder => group("div", "row", element("span", folder, "grow"), button(t("unload"), async () => {
+        state = await (await call(`/api/tests?folder=${encodeURIComponent(folder)}`, { method: "DELETE" })).json();
+        render();
+    }, "small", `${t("unload")}: ${folder}`))));
     $("files").replaceChildren(...files.map(entry => {
-        const { file, name, scenarios, problems } = entry;
+        const { file, name, scenarios, problems, isCode } = entry;
         const box = group("section", "",
-            group("div", "row",
-                button(name || file, () => openFile(file), "link grow"),
-                button(t("edit"), () => openFile(file), "small", `${t("edit")}: ${name}`),
-                button(t("duplicate"), () => renameFile(entry, true), "small", `${t("duplicate")}: ${name}`),
-                button(t("rename"), () => renameFile(entry), "small", `${t("rename")}: ${name}`),
-                button(t("remove"), () => removeFile(entry), "small danger", `${t("remove")}: ${name}`)),
-            element("div", file, "soft"));
+            group("div", "file",
+                icon(isCode ? "code-bracket" : "document-text"),
+                group("div", "", button(name || file, () => openFile(file), "link"), isCode && element("span", t("code"), "tag code"), element("div", file, "soft")),
+                group("div", "tools",
+                    isCode && Object.assign(withIcon("play", button(t("runFile"), () => run([{ file }]), "small", `${t("runFile")}: ${name}`)), { disabled: !canRun([{ file }]) }),
+                    withIcon(isCode ? "eye" : "pencil-square", button(t(isCode ? "viewCode" : "edit"), () => openFile(file), "small", `${t(isCode ? "viewCode" : "edit")}: ${name}`)),
+                    !isCode && iconButton("document-duplicate", () => renameFile(entry, true), `${t("duplicate")}: ${name}`),
+                    !isCode && iconButton("pencil", () => renameFile(entry), `${t("rename")}: ${name}`),
+                    !isCode && iconButton("trash", () => removeFile(entry), `${t("remove")}: ${name}`, "danger"))));
 
         for (const scenario of scenarios) {
             const key = keyOf(file, scenario.line);
             const outcome = outcomeOf(file, scenario);
             const text = element("span");
             const tick = element("input", "", "", { type: "checkbox", checked: selected.has(key), disabled: !!problems.length });
-            const start = button(t("run"), () => run([{ file, line: scenario.line }]), "small", `${t("run")}: ${scenario.name}`);
+            const start = withIcon("play", button(t("run"), () => run([{ file, line: scenario.line }]), "small", `${t("run")}: ${scenario.name}`));
 
             tick.setAttribute("aria-label", `${t("select")}: ${scenario.name}`);
             tick.onchange = () => {
                 selected[tick.checked ? "add" : "delete"](key);
                 renderTests();
             };
-            start.disabled = !ready || !!problems.length;
-            text.append(...(outcome ? [mark(outcome)] : []), scenario.name, ...scenario.tags.map(x => element("span", x, "tag")));
+            start.disabled = !canRun([{ file }]) || !!problems.length;
+            text.append(...(outcome ? [mark(outcome)] : []), isCode ? button(scenario.name, () => openFile(file, scenario.line), "link") : scenario.name,
+                // Tests in different groups can have the same title
+                ...(isCode && scenarios.filter(s => s.name === scenario.name).length > 1 ? [element("span", ` ${t("line", scenario.line).replace(/:\s*$/, "")}`, "soft")] : []), ...scenario.tags.filter(x => !scenario.name.includes(x)).map(x => element("span", x, "tag")));
             box.append(group("div", "scenario", tick, text, start));
         }
 
@@ -299,7 +381,7 @@ const renderTests = () => {
     }));
 
     if (!files.length) {
-        $("files").append(element("p", t(state.files.length ? "nothingFound" : "empty"), "soft"));
+        $("files").append(element("p", t(state.files.length ? "nothingFound" : "empty"), "empty"));
     }
 };
 
@@ -458,6 +540,11 @@ const setContent = (content, isUndo = false) => {
 
 /** Tells while editing which sentences are not understood */
 const check = guarded(async () => {
+    // Only Playwright knows what is wrong with code
+    if (!open || open.isCode) {
+        return;
+    }
+
     const content = currentContent();
     const { problems, hints } = await send("POST", "/api/check", { content });
 
@@ -465,7 +552,8 @@ const check = guarded(async () => {
         Object.assign(open, { problems, hints });
         renderEditor();
     }
-});
+    // It runs by itself, so what was said before stays
+}, true);
 
 let checking;
 const checkSoon = () => {
@@ -493,6 +581,10 @@ const addDeletion = line => {
 };
 
 const renderEditor = () => {
+    if (open.isCode) {
+        return;
+    }
+
     const isText = !$("text").hidden;
     // What is written or clicked next must not get lost when everything is drawn again
     const { activeElement: focused } = document;
@@ -544,17 +636,17 @@ const renderEditor = () => {
 
             wrong.forEach(p => body.append(element("div", describeProblem(p), "bad")));
 
-            const up = button("↑", () => swap(before, block), "small", `${t("up")}: ${block.text}`);
-            const down = button("↓", () => swap(block, after), "small", `${t("down")}: ${block.text}`);
+            const up = iconButton("arrow-up", () => swap(before, block), `${t("up")}: ${block.text}`);
+            const down = iconButton("arrow-down", () => swap(block, after), `${t("down")}: ${block.text}`);
 
             up.disabled = !before;
             down.disabled = !after;
             parts.push(group("div", `step${wrong.length ? " wrong" : ""}`, body, group("div", "tools",
                 up,
                 down,
-                button("✎", () => editStep(block, changed => replace(block.start, block.end, format(changed))), "small", `${t("editStep")}: ${block.text}`),
-                button("+", () => pickStep(added => replace(block.end, block.end, format({ ...added, indent: block.indent }))), "small", `${t("insertStep")}: ${block.text}`),
-                button("✕", () => replace(block.start, block.end, []), "small", `${t("removeStep")}: ${block.text}`))));
+                iconButton("pencil", () => editStep(block, changed => replace(block.start, block.end, format(changed))), `${t("editStep")}: ${block.text}`),
+                iconButton("plus", () => pickStep(added => replace(block.end, block.end, format({ ...added, indent: block.indent }))), `${t("insertStep")}: ${block.text}`),
+                iconButton("trash", () => replace(block.start, block.end, []), `${t("removeStep")}: ${block.text}`, "danger"))));
         }
 
         if (notes.length) {
@@ -705,16 +797,35 @@ const openFile = async (file, line) => {
     $("content").value = content;
     // Reading it back gives the line endings of the page, for noticing changes
     open = { file, content: $("content").value, draft: $("content").value, problems: state.files.find(f => f.file === file)?.problems ?? [], history: [] };
-    $("editing").textContent = file;
+    open.isCode = state.files.find(f => f.file === file)?.isCode;
+    // They can come from anywhere
+    $("editing").textContent = open.isCode ? file.split(/[\\/]/).pop() : file;
+    $("editing").title = file;
     $("wish").value = "";
     $("saved").textContent = "";
-    $("text").hidden = true;
+    $("text").hidden = !open.isCode;
+    $("content").wrap = open.isCode ? "off" : "soft";
     view = "editor";
     tell();
     render();
+    $("builder").hidden = open.isCode;
+    $("asSteps").hidden = $("asText").hidden = $("insert").hidden = $("changeTest").hidden = $("undo").hidden = !!open.isCode;
+    $("problems").replaceChildren();
+    $("hints").replaceChildren();
+    window.scrollTo(0, 0);
+
+    if (open.isCode) {
+        const at = open.draft.split("\n").slice(0, (line ?? 1) - 1).join("\n").length + (line > 1 ? 1 : 0);
+
+        $("content").focus();
+        $("content").setSelectionRange(at, at);
+        // Lines do not wrap in code, so all have the same height
+        $("content").scrollTop = Math.max(0, (line ?? 1) - 4) * parseFloat(getComputedStyle($("content")).lineHeight);
+        return;
+    }
+
     renderEditor();
     void check();
-    window.scrollTo(0, 0);
 
     if (line) {
         const index = parse(open.draft).blocks.filter(b => b.kind === "step").findIndex(b => line > b.start && line <= b.end);
@@ -838,8 +949,8 @@ let keepStep, edited;
 let composed;
 
 // People search with their own words
-const SYNONYMS = [["pulsar", "clic", "boton", "apretar"], ["escribir", "rellenar", "poner", "establecer", "introducir"], ["comprobar", "verificar", "validar", "revisar", "comprueba"], ["borrar", "eliminar", "quitar"], ["dialogo", "ventana", "popup", "aviso", "mensaje"], ["crear", "nuevo", "nueva", "alta"], ["buscar", "encontrar", "filtrar"], ["captura", "imagen", "foto", "pantallazo"], ["desplegable", "opcion", "seleccionar", "elegir"], ["campo", "columna"],
-    ["press", "click", "button", "push"], ["type", "fill", "enter", "set"], ["check", "verify", "validate", "assert"], ["delete", "remove"], ["dialog", "window", "popup", "message"], ["create", "new", "add"], ["search", "find", "filter"], ["screenshot", "picture", "image"], ["dropdown", "option", "select", "choose"]];
+const SYNONYMS = [["pulsar", "clic", "boton", "apretar"], ["escribir", "rellenar", "poner", "establecer", "introducir"], ["comprobar", "verificar", "validar", "revisar", "comprueba"], ["igual", "valor", "coincide"], ["borrar", "eliminar", "quitar"], ["dialogo", "ventana", "popup", "aviso", "mensaje"], ["crear", "nuevo", "nueva", "alta"], ["buscar", "encontrar", "filtrar"], ["captura", "imagen", "foto", "pantallazo"], ["desplegable", "opcion", "seleccionar", "elegir"], ["campo", "columna"],
+    ["press", "click", "button", "push"], ["type", "fill", "enter", "set"], ["check", "verify", "validate", "assert"], ["equal", "equals", "value", "matches"], ["delete", "remove"], ["dialog", "window", "popup", "message"], ["create", "new", "add"], ["search", "find", "filter"], ["screenshot", "picture", "image"], ["dropdown", "option", "select", "choose"]];
 
 const showSteps = async () => {
     const wanted = fold($("search").value).split(/\s+/).filter(Boolean).map(w => [w, ...(w.length > 2 ? SYNONYMS.filter(s => s.some(x => x.startsWith(w))).flat() : [])]);
@@ -1016,8 +1127,8 @@ const fillStep = async step => {
         offer(inputs[0], "field");
         inputs.slice(1).forEach(input => offer(input, "value", () => inputs[0].value));
 
-        const pair = group("div", "pair", ...inputs, button("✕", () => { pair.remove(); advice.remove(); }, "small", t("remove")));
-        const advice = group("div", "", ...inputs.slice(1).map(adviseList));
+        const pair = group("div", "pair", ...inputs, iconButton("x-mark", () => { pair.remove(); advice.remove(); }, t("remove")));
+        const advice = group("div", "advice", ...inputs.slice(1).map(adviseList));
 
         $("rows").insertBefore(pair, $("rows").lastElementChild);
         $("rows").insertBefore(advice, $("rows").lastElementChild);
@@ -1080,10 +1191,11 @@ const renderRun = () => {
     const isRun = live?.kind === "run";
 
     $("stop").hidden = !job;
-    $("stop").textContent = t(live?.stopping ? "stopNow" : "stop");
-    $("pause").hidden = !job || !isRun || live.paused || live.stopping;
+    putText($("stop"), t(live?.stopping ? "stopNow" : "stop"));
+    $("pause").hidden = !job || !isRun || live.isCode || live.paused || live.stopping;
     $("next").hidden = $("continue").hidden = !job || !isRun || !live.paused || live.stopping;
     $("runTitle").textContent = live?.title ?? "";
+    $("run").classList.toggle("busy", !!job && !live?.paused);
     $("runHint").textContent = live?.hint ?? "";
 };
 
@@ -1095,9 +1207,10 @@ const start = async (body, title, hint, onEvent) => {
 
     const controller = job = new AbortController();
 
-    live = { kind: body.kind, title, hint, log: [] };
+    live = { kind: body.kind, title, hint, log: [], isCode: isCodeOnly(body.targets ?? []) };
     view = "run";
     $("log").replaceChildren();
+    $("now").textContent = "";
     $("live").querySelector("figure").hidden = true;
     tell();
     render();
@@ -1141,8 +1254,11 @@ const control = command => send("POST", "/api/control", { command });
 const run = async (targets, options = {}) => {
     let id;
     let row;
+    const isCode = isCodeOnly(targets ?? []);
+    const hasCode = isCode || (targets ?? []).some(target => isCodeOnly([target]));
+    const where = isFake() ? t("simulated") : state.url;
 
-    await start({ kind: "run", watch: $("watch").checked, video: $("video").checked, slowMo: Number($("speed").value), ...(targets ? { targets } : {}), ...options }, t("running"), t("runHint", isFake() ? t("simulated") : state.url), event => {
+    await start({ kind: "run", watch: $("watch").checked, video: $("video").checked, slowMo: Number($("speed").value), ...(targets ? { targets } : {}), ...options }, t("running"), `${isCode ? "" : `${t("runHint", where)} `}${hasCode ? t("codeHint", where || t("noEnvironment")) : ""}`.trim(), event => {
         const { step, status } = event;
 
         if (event.event === "run") {
@@ -1159,6 +1275,12 @@ const run = async (targets, options = {}) => {
         }
         else if (event.event === "scenarioStart") {
             $("log").append(element("h3", event.name));
+
+            // Playwright can only be stopped
+            if (event.isCode && !live.isCode) {
+                live.isCode = true;
+                renderRun();
+            }
         }
         else if (event.event === "stepStart") {
             row = group("div", "", mark("running"), step.text);
@@ -1266,12 +1388,13 @@ const foldable = (title, content, isOpen) => {
 
 const renderRuns = () => {
     $("noRuns").hidden = !!state.runs.length;
+    $("history").hidden = $("toHistory").hidden = !state.runs.length;
     $("runs").replaceChildren(...state.runs.map(r => {
         const names = r.names ? r.names.join(", ") + (r.total > r.names.length ? ` +${r.total - r.names.length}` : "") : t("oldRun");
         const row = group("li", "",
             r.names && mark(r.failed ? "failed" : r.isGreen ? "passed" : r.isStopped || r.stopped ? "stopped" : "failed"),
             button(`${formatRun(r.id)} · ${names}`, () => r.names ? showResult(r.id) : send("POST", "/api/report", { id: r.id, what: "report" }), "link"),
-            r.names && element("span", `${r.passed}/${r.passed + r.failed + r.stopped} · ${r.environment ? new URL(r.environment).hostname : t("simulated")}`, "soft"));
+            r.names && element("span", `${r.passed}/${r.passed + r.failed + r.stopped} · ${placeOf(r.environment)}`, "soft"));
 
         row.toggleAttribute("aria-current", r.id === shown);
         return row;
@@ -1283,7 +1406,7 @@ const showResult = async id => {
         return;
     }
 
-    const { scenarios, environment, code, stopped, messages = [], hasReport } = await get(`/api/run?id=${encodeURIComponent(id)}`);
+    const { scenarios, environment, durationMs, code, stopped, messages = [], hasReport, hasCodeReport } = await get(`/api/run?id=${encodeURIComponent(id)}`);
     const done = scenarios.filter(s => s.status !== "skipped");
     const failed = done.filter(s => s.status === "failed");
     const passed = done.filter(s => s.status === "passed");
@@ -1295,8 +1418,8 @@ const showResult = async id => {
     const title = failed.length ? t("failed", failed.length, done.length) : isStopped ? t("stoppedRun", passed.length) : isBroken ? t("brokenRun", passed.length) : isGood ? t("passed", done.length) : t("nothingRan");
 
     /** Scenarios are found by name, as their lines change when the file is edited */
-    const again = list => [...new Map(list.flatMap(s => state.files.filter(f => f.file === s.file).flatMap(f => f.scenarios.filter(x => x.names.includes(s.name)).map(x => [keyOf(f.file, x.line), { file: f.file, line: x.line }])))).values()];
-    const starter = (text, list, className = "") => Object.assign(button(text, () => run(again(list)), className), { disabled: !isReady() || !!job || !again(list).length });
+    const again = list => [...new Map(list.flatMap(s => state.files.filter(f => f.file === s.file).flatMap(f => (f.isCode && f.scenarios.some(x => isSame(x, s)) ? f.scenarios.filter(x => isSame(x, s)) : f.scenarios.filter(x => x.names.includes(s.name))).map(x => [keyOf(f.file, x.line), { file: f.file, line: x.line }])))).values()];
+    const starter = (text, list, className = "") => Object.assign(button(text, () => run(again(list)), className), { disabled: !canRun(again(list)) });
     const openPart = what => () => send("POST", "/api/report", { id, what });
 
     pictures.forEach(url => URL.revokeObjectURL(url));
@@ -1307,34 +1430,45 @@ const showResult = async id => {
 
     const box = group("section", "",
         element("h2", title, failed.length || isBroken ? "bad" : isGood ? "good" : ""),
-        element("p", `${formatRun(id)} · ${environment ? new URL(environment).hostname : t("simulated")}`, "soft"),
+        element("p", `${formatRun(id)} · ${placeOf(environment)}`, "soft"),
         done.length < scenarios.length && done.length > 0 && element("p", t("notRun", scenarios.length - done.length)),
+        // Playwright left them out, which nobody may overlook
+        ...scenarios.filter(s => s.isCode && s.status === "skipped" && s.notes).slice(0, 20).map(s => element("div", `${s.name}: ${s.notes.join("\n")}`, "notice")),
+        done.length > 0 && group("div", "numbers",
+            ...[[passed.length, "statusPassed"], [failed.length, "statusFailed"], [t("seconds", (durationMs / 1000).toFixed(1)), "took"]].map(([value, name]) => group("div", "", element("strong", value), element("span", t(name), "soft"))),
+            group("div", "share", ...[[passed, "good"], [failed, "bad"]].map(([list, name]) => {
+                const part = element("i", "", name);
+
+                part.style.width = `${100 * list.length / done.length}%`;
+                return part;
+            }))),
         group("div", "row",
-            starter(t("again"), done, "main"),
-            failed.length > 0 && failed.length < done.length && starter(t("againFailed"), failed),
-            hasReport && button(t("report"), openPart("report")),
-            hasReport && button(t("pdf"), async () => {
+            withIcon("play", starter(t("again"), done, "main")),
+            failed.length > 0 && failed.length < done.length && withIcon("arrow-path", starter(t("againFailed"), failed)),
+            hasReport && withIcon("chart-bar", button(t("report"), openPart("report"))),
+            hasCodeReport && withIcon("chart-bar", button(t("codeReport"), openPart("code"))),
+            hasReport && withIcon("document-arrow-down", button(t("pdf"), async () => {
                 if (await start({ kind: "pdf", run: id }, t("makingPdf"), "")) {
                     live = undefined;
                     await showResult(id);
                     await openPart("pdf")();
                 }
-            }),
-            button(t("csv"), openPart("table")),
-            button(t("openFolder"), openPart("folder")),
-            button(t("removeRun"), async () => {
+            })),
+            withIcon("table-cells", button(t("csv"), openPart("table"))),
+            withIcon("folder-open", button(t("openFolder"), openPart("folder"))),
+            withIcon("trash", button(t("removeRun"), async () => {
                 if (await ask({ title: t("removeRun"), text: t("removeRunText"), ok: t("remove") })) {
                     state = await (await call(`/api/run?id=${encodeURIComponent(id)}`, { method: "DELETE" })).json();
                     shown = undefined;
                     $("result").replaceChildren();
                     render();
                 }
-            }, "danger")),
+            }, "danger"))),
         isBroken && messages.length > 0 && element("div", messages.join("\n"), "error"));
     const left = done.flatMap(s => s.left ?? []);
 
     // Stopped at once, so there was no time for looking what stays
-    if (isStopped && !hasReport) {
+    if (isStopped && !hasReport && !hasCodeReport) {
         box.append(element("div", t("stoppedAtOnce"), "notice"));
     }
 
@@ -1343,24 +1477,35 @@ const showResult = async id => {
     }
 
     for (const scenario of done) {
-        const { name, tags, status, durationMs, error, failedLine, screenshot, video, file, notes } = scenario;
+        const { name, feature, tags, status, durationMs: took, error, failedLine, screenshot, video, file, notes, line } = scenario;
+        const { isCode } = scenario;
         const wrong = scenario.steps.find(s => s.status === "failed");
+        const difference = /[^\\/]+-diff\.png/.exec(wrong?.error ?? "")?.[0];
 
-        box.append(foldable([mark(status), name, ...tags.map(x => element("span", x, "tag")), element("span", ` ${t("seconds", (durationMs / 1000).toFixed(1))}`, "soft")], () => [
+        box.append(foldable([mark(status), name, ...tags.filter(x => !name.includes(x)).map(x => element("span", x, "tag")),
+            // Other tests can have the same title, or run somewhere else
+            ...(scenario.isCode ? [element("span", ` ${[feature, scenario.environment === environment ? "" : placeOf(scenario.environment)].filter(Boolean).join(" · ")}`, "soft")] : []),
+            ...(scenario.isCode && status === "passed" && notes ? [element("span", t("retried"), "tag")] : []), element("span", ` ${t("seconds", (took / 1000).toFixed(1))}`, "soft")], () => [
             ...(notes ? [element("div", notes.join("\n"), "notice")] : []),
             ...scenario.steps.map(step => {
-                const title = [mark(step.status), step.text, element("span", ` ${t("seconds", (step.durationMs / 1000).toFixed(1))}`, "soft")];
+                const title = [mark(status === "stopped" && step.status === "failed" ? "stopped" : step.status), step.text, element("span", ` ${t("seconds", (step.durationMs / 1000).toFixed(1))}`, "soft")];
 
                 return group("div", "",
                     step.screenshot ? foldable(title, () => [evidence(id, step.screenshot, step.text)], false) : group("div", "plain", ...title),
                     step.error && element("div", step.error, "error"));
             }),
             ...(error && error !== wrong?.error && status === "failed" ? [element("div", error, "error")] : []),
-            ...(screenshot ? [element("h3", t("whenFailed")), evidence(id, screenshot, `${t("whenFailed")}: ${name}`)] : []),
+            ...(difference ? [element("h3", t("difference")), evidence(id, difference, `${t("difference")}: ${name}`), group("p", "", Object.assign(button(t("acceptLook"), async () => {
+                if (await ask({ title: t("acceptLook"), text: t("acceptLookText"), ok: t("acceptLook") })) {
+                    await run(again([scenario]), { acceptLook: true });
+                }
+            }, "small", `${t("acceptLook")}: ${name}`), { disabled: !isReady() || !!job || !again([scenario]).length }))] : []),
+            ...(screenshot ? [element("h3", t(status === "stopped" ? "whenStopped" : "whenFailed")), evidence(id, screenshot, `${t(status === "stopped" ? "whenStopped" : "whenFailed")}: ${name}`)] : []),
+            ...(isCode && !screenshot && !video && !scenario.steps.some(s => s.screenshot) ? [element("p", t("codePictures"), "soft")] : []),
             ...(video ? [element("h3", t("videoOf")), evidence(id, video, `${t("videoOf")}: ${name}`)] : []),
             ...(files.has(file) ? [group("div", "row bar",
-                button(t("openTest"), () => openFile(file, failedLine), "small", `${t("openTest")}: ${name}`),
-                status === "failed" && button(t("askAi"), async () => {
+                button(t(isCode ? "viewCode" : "openTest"), () => openFile(file, failedLine ?? (isCode ? line : undefined)), "small", `${t(isCode ? "viewCode" : "openTest")}: ${name}`),
+                status === "failed" && !isCode && button(t("askAi"), async () => {
                     await openFile(file, failedLine);
                     $("wish").value = t("askAiText", wrong?.text ?? name, wrong?.error ?? error);
                     $("wish").scrollIntoView({ block: "center" });
@@ -1406,7 +1551,7 @@ const addVariable = (name = "", value = "", original = value) => {
 
         input.setAttribute("aria-label", t(key));
         return input;
-    }), button("✕", () => pair.remove(), "small", t("remove")));
+    }), iconButton("x-mark", () => pair.remove(), t("remove")));
 
     pair.original = original;
     $("variables").append(pair);
@@ -1437,6 +1582,12 @@ const fillSettings = () => {
     $("variables").replaceChildren();
     Object.entries(variables).forEach(([name, value]) => addVariable(name, String(value), value));
     settled = JSON.stringify(readSettings());
+};
+
+const saveSettings = async () => {
+    state = await send("POST", "/api/settings", readSettings());
+    render();
+    fillSettings();
 };
 
 const renderSettings = () => {
@@ -1505,6 +1656,17 @@ $("language").onchange = guarded(async () => {
     render();
 });
 
+$("loadTests").onclick = guarded(async () => {
+    const folder = state.canPickFolder ? (await send("POST", "/api/folder", {})).folder : await ask({ title: t("loadTests"), text: t("loadText"), value: "", maxLength: 400, ok: t("loadOk") });
+
+    if (folder) {
+        const known = new Set(state.files.map(f => f.file));
+
+        state = await send("POST", "/api/tests", { folder });
+        render();
+        tell(t("loadedNow", state.files.filter(f => !known.has(f.file)).reduce((sum, f) => sum + f.scenarios.length, 0)));
+    }
+});
 $("find").oninput = $("tag").onchange = $("status").onchange = () => renderTests();
 $("runAll").onclick = guarded(() => {
     const files = selected.size ? withScenarios((file, s) => selected.has(keyOf(file, s.line))) : shownFiles();
@@ -1532,6 +1694,7 @@ for (const id of ["watch", "video", "speed"]) {
     };
 }
 
+$("toHistory").onclick = () => $("history").scrollIntoView({ behavior: "smooth" });
 $("asText").onclick = () => switchTo(true);
 $("asSteps").onclick = () => switchTo(false);
 $("content").oninput = () => {
@@ -1628,6 +1791,15 @@ $("record").onclick = guarded(async () => {
     const [recorded] = await create({ kind: "record" }, t("recordTitle"), t("recordHint"));
 
     if (recorded) {
+        const name = await ask({ title: t("recordName"), value: "", ok: t("keep"), isOptional: true });
+
+        // All recordings would look the same in the results
+        if (typeof name === "string") {
+            const { content } = await get(`/api/file?file=${encodeURIComponent(recorded.file)}`);
+
+            state = await send("PUT", "/api/file", { file: recorded.file, content: content.replace(/^(##?) .*$/gm, (_, level) => `${level} ${name}`), before: content });
+        }
+
         await openFile(recorded.file);
     }
 });
@@ -1678,7 +1850,11 @@ $("importCases").onclick = guarded(async () => {
     cases = undefined;
 
     if (written.length) {
-        await show("tests");
+        // Somebody can have gone somewhere else meanwhile
+        if (view === "run") {
+            await show("tests");
+        }
+
         tell(t("imported", written.length));
     }
 });
@@ -1719,9 +1895,7 @@ $("stop").onclick = guarded(async () => {
 });
 
 $("options").onsubmit = guarded(async () => {
-    state = await send("POST", "/api/settings", readSettings());
-    render();
-    fillSettings();
+    await saveSettings();
     tell(t("settingsSaved"));
 });
 $("addVariable").onclick = () => addVariable();

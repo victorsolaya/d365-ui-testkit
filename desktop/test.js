@@ -2,10 +2,25 @@
 
 // Uses the packaged app like somebody without Node.js would, against the simulated Dynamics 365. Run "npm run dir" first.
 const assert = require("node:assert/strict");
-const { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } = require("node:fs");
+const { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync } = require("node:fs");
+const { rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { _electron } = require("playwright");
+
+/** Closes the window as somebody would. The debugger of Playwright can keep the process afterwards, so it is ended then. */
+const close = async ({ app }) => {
+    const program = app.process();
+    const ended = new Promise(resolve => program.once("exit", resolve));
+
+    await app.evaluate(({ BrowserWindow }) => { setTimeout(() => BrowserWindow.getAllWindows()[0]?.close(), 0); }).catch(() => undefined);
+    await Promise.race([ended, new Promise(resolve => setTimeout(resolve, 15000))]);
+
+    if (program.exitCode === null) {
+        program.kill();
+        await ended;
+    }
+};
 
 const main = async () => {
     // Outside of the repository, so that nothing is found there by chance
@@ -84,7 +99,7 @@ const main = async () => {
         await page.getByText("Stopped: 0 finished").waitFor();
         console.log("ok   stopped a run");
 
-        await app.close();
+        await close(running);
         running = await open();
         ({ app, page } = running);
         await page.getByRole("button", { name: "Results", exact: true }).click();
@@ -99,8 +114,12 @@ const main = async () => {
         process.exitCode = 1;
     }
     finally {
-        await running?.app.close().catch(() => undefined);
-        rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+        if (running) {
+            await close(running);
+        }
+
+        // Windows releases the files a moment after the program ended, and rmSync does not try again then
+        await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
     }
 };
 

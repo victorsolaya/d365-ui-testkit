@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { foldText } from "../utils/Text";
 import type { StepRegistry } from "./registry";
 import { isStepLanguage, STEP_LANGUAGES, StepTable } from "./types";
-import { BUILT_IN_VARIABLES } from "./values";
+import { BUILT_IN_VARIABLES, VARIABLE } from "./values";
 
 export interface ParsedStep {
     text: string;
@@ -256,6 +256,7 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
     let inComment = false;
     let hasTitle = false;
     const description: Array<string> = [];
+    const notes: Array<string> = [];
 
     for (; index < lines.length; index++) {
         const raw = lines[index];
@@ -283,8 +284,8 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
         }
 
         if (!trimmed || trimmed.startsWith(">")) {
-            if (trimmed && scenario) {
-                (scenario.notes ??= []).push(trimmed.replace(/^>\s*/, ""));
+            if (trimmed) {
+                (scenario ? scenario.notes ??= [] : notes).push(trimmed.replace(/^>\s*/, ""));
             }
 
             continue;
@@ -390,6 +391,11 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
 
     const clean = (steps: Array<ParsedStep>) => steps.forEach(step => delete (step as { indent?: number }).indent);
 
+    // What is written above the first scenario is about all of them
+    if (notes.length) {
+        feature.scenarios.forEach(s => { s.notes = [...notes, ...s.notes ?? []]; });
+    }
+
     clean(feature.background);
     clean(feature.cleanup);
     feature.scenarios.forEach(s => { clean(s.steps); clean(s.cleanup); });
@@ -398,7 +404,6 @@ export const parseFeature = (markdown: string, file?: string, isTableStep?: (ste
     return feature;
 };
 
-const VARIABLE_USE = /\{\{\s*([\p{L}\p{N}_.]+)\s*\}\}/gu;
 const builtIn = new Set(BUILT_IN_VARIABLES.map(v => foldText(v)));
 
 /**
@@ -461,8 +466,12 @@ export const validateFeature = (feature: Feature, registry: StepRegistry, knownV
             ];
 
             for (const text of texts) {
-                for (const use of text.matchAll(VARIABLE_USE)) {
-                    const name = use[1];
+                for (const [, name] of text.matchAll(VARIABLE)) {
+                    // A normal text
+                    if (!name) {
+                        continue;
+                    }
+
                     const root = name.split(".")[0];
 
                     if (!defined.has(name) && !defined.has(root) && !builtIn.has(foldText(name)) && root !== "env") {

@@ -18,6 +18,8 @@ export interface StepArg {
     quoted: boolean;
     /** If the value consisted of several quoted parts, e.g. "A", "B", these are the parts */
     items: Array<string>;
+    /** How a list was written, as only fields for choices know several values */
+    source?: string;
     /** If the value is nothing but a variable, e.g. {{account}}, this is what the variable holds */
     variable?: unknown;
 }

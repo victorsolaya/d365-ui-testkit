@@ -241,7 +241,7 @@ export class NaturalRunner {
             return { text: raw.text, quoted: raw.quoted, items: raw.items };
         }
 
-        return { text: interpolate(raw.text, this.variables), quoted: raw.quoted, items: raw.items.map(item => interpolate(item, this.variables)) };
+        return { text: interpolate(raw.text, this.variables), quoted: raw.quoted, items: raw.items.map(item => interpolate(item, this.variables)), ...(raw.items.length > 1 ? { source: interpolate(raw.source, this.variables) } : {}) };
     }
 
     /**

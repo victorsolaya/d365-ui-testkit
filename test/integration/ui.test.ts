@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -274,7 +274,7 @@ describe("The page", () => {
 
         expect(await value.inputValue()).toBe("Contoso");
         await value.fill("“A” y \"B\"");
-        await page.getByText("Se entiende como varios valores: A · B").waitFor();
+        await page.getByText("En los campos de opciones, son varios valores: A · B").waitFor();
         await value.fill("\"Todo\"");
         await button("Aplicar").click();
         await vi.waitFor(async () => expect(await draft()).toContain("  - Nombre de cuenta: “\"Todo\"”"));
@@ -299,11 +299,38 @@ describe("The page", () => {
         await rm(file);
     });
 
+    test("shows what looks different, and accepts the new look", async () => {
+        const file = "scenarios/aspecto.d365.md";
+        const picture = path.join("__screenshots__", "alta.png");
+
+        await writeFile(file, "# Aspecto\n\n## Aspecto\n- Crear una nueva cuenta\n- El formulario se ve como \"alta\"\n");
+        await page.reload();
+        await button("Ejecutar: Aspecto").click();
+        await page.locator("#result .error").getByText("Todavía no había ninguna imagen con la que comparar").first().waitFor();
+        expect(existsSync(picture)).toBe(true);
+
+        // Another picture stands for a form which looked different
+        const folder = path.join("reports", (await readdir("reports")).filter(f => f.includes("_")).sort().at(-1)!);
+
+        await copyFile(path.join(folder, (await readdir(folder)).find(f => f.endsWith(".png"))!), picture);
+        await button("Ejecutar otra vez").click();
+        await page.locator("#result .error").getByText("El formulario no se ve como en").first().waitFor();
+        await page.waitForFunction(() => (document.querySelector("img[alt^='Lo que ha cambiado']") as HTMLImageElement | null)?.naturalWidth);
+        await button("Aceptar el nuevo aspecto: Aspecto").click();
+        await page.locator("#ask1").getByRole("button", { name: "Aceptar el nuevo aspecto" }).click();
+        await page.getByText("Todas correctas: 1").waitFor();
+        await button("Ejecutar otra vez").click();
+        await page.getByText("Todas correctas: 1").waitFor();
+        await rm(file);
+    });
+
     test("records a test, lets the AI write one, and imports use cases", async () => {
         await button("Crear pruebas").click();
         await button("Grabar una prueba nueva").click();
+        await page.locator("#askValue").fill("Alta rápida");
+        await button("Aplicar").click();
         await page.locator("#editor").waitFor();
-        expect(await readFile("scenarios/recorded-1.d365.md", "utf8")).toContain("- Guardar");
+        expect(await readFile("scenarios/recorded-1.d365.md", "utf8")).toBe("# Alta rápida\n\n## Alta rápida\n- Guardar\n");
 
         // The test opens even if a sentence has to be corrected
         await button("Crear pruebas").click();
@@ -327,17 +354,113 @@ describe("The page", () => {
 
     test("keeps the settings", async () => {
         // The page changes once the import is over
-        await vi.waitFor(async () => expect(await page.evaluate("!job")).toBe(true), 10_000);
+        await page.getByText("Pruebas escritas: 1").waitFor();
         await button("Ajustes").click();
         await page.locator("#timeout").fill("50");
         await button("Pruebas").click();
-        await page.getByText("¿Salir de los ajustes sin guardarlos?").waitFor();
-        await button("Cancelar").click();
+        await page.getByText("¿Guardarlos antes de salir de los ajustes?").waitFor();
+        await page.keyboard.press("Escape");
+        expect(await page.locator("#timeout").inputValue()).toBe("50");
+        await button("Pruebas").click();
+        await page.getByText("¿Guardarlos antes de salir de los ajustes?").waitFor();
+        await page.keyboard.press("Enter");
+        await page.locator("#runAll").waitFor();
+        expect(await config()).toMatchObject({ timeout: 50_000 });
+        await button("Ajustes").click();
         await page.locator("#artifactsDir").fill("mis vídeos");
         await page.locator("#timeout").fill("45");
         await page.locator("#options").getByRole("button", { name: "Guardar" }).click();
         await page.getByText("Guardado.", { exact: true }).waitFor();
         expect(await config()).toMatchObject({ artifactsDir: path.resolve("mis vídeos"), timeout: 45_000 });
+    });
+
+    test("loads tests in code from another folder, shows them, and runs them with their pictures", async () => {
+        const other = await mkdtemp(path.join(tmpdir(), "d365-code-"));
+        const file = path.join(other, "tests", "portal.spec.ts");
+        const isShown = (name: string) => page.locator("#files").getByText(name).isVisible();
+
+        try {
+            await mkdir(path.dirname(file));
+            await writeFile(file, [
+                "import { test, expect } from \"@playwright/test\";", "",
+                "test(\"greets @web\", async ({ page }) => {",
+                "    await test.step(\"Open the page\", () => page.setContent(\"<h1>Hello</h1>\"));",
+                "    expect(process.env.D365_UI_TEST_PASSWORD).toBeUndefined();",
+                "    await expect(page.locator(\"h1\")).toHaveText(\"Hello\", { timeout: 500 });",
+                "});", "",
+                "test(\"has another title\", async ({ page }) => {",
+                "    await page.setContent(\"<h1>Hello</h1>\");",
+                "    await expect(page.locator(\"h1\")).toHaveText(\"Bye\", { timeout: 500 });",
+                "});", ""
+            ].join("\r\n"));
+
+            await page.locator("nav").getByRole("button", { name: "Pruebas", exact: true }).click();
+
+            // A folder without tests is refused
+            await mkdir(path.join(other, "empty"));
+            await button("Cargar pruebas de otra carpeta").click();
+            await page.locator("#askValue").fill(path.join(other, "empty"));
+            await page.locator("#askOk").click();
+            await page.getByText("No hay pruebas en").waitFor();
+
+            await button("Cargar pruebas de otra carpeta").click();
+            await page.locator("#askValue").fill(other);
+            await page.locator("#askOk").click();
+            await page.getByText("Pruebas cargadas: 2").waitFor();
+            expect((await config()).codeTests).toEqual([".", other]);
+
+            // Shown as code, at the line of the test
+            await button("has another title").click();
+            await vi.waitFor(async () => expect(await page.locator("#content").inputValue()).toContain("test(\"has another title\""));
+            expect(await page.locator("#content").evaluate((area: HTMLTextAreaElement) => area.value.slice(0, area.selectionStart).split("\n").length)).toBe(9);
+            expect(await page.locator("#changeTest").isVisible()).toBe(false);
+            await page.locator("#content").fill((await page.locator("#content").inputValue()).replace("Bye", "Good bye"));
+            // Enter keeps the work
+            await button("Cerrar").click();
+            await page.getByText("Hay cambios sin guardar").waitFor();
+            await page.keyboard.press("Enter");
+            await vi.waitFor(() => expect(page.locator("#editor").isVisible()).resolves.toBe(false));
+            // Its line endings stay as they were
+            expect(await readFile(file, "utf8")).toMatch(/Good bye[^\n]*\r\n/);
+            expect(await readFile(file, "utf8")).not.toMatch(/[^\r]\n/);
+
+            process.env.D365_UI_TEST_PASSWORD = "secret-of-the-window";
+            process.env.D365_UI_TEST_SAVED_CREDENTIALS = "1";
+            await button("Ejecutar el archivo: portal.spec.ts").click();
+            await page.getByText("Han fallado 1 de 2").waitFor();
+            expect(commands.at(-1)).toContain(file);
+            await page.locator("#result").getByText("toHaveText(\"Good bye\"").first().waitFor();
+            await page.locator("#result img").first().waitFor();
+            await button("Abrir informe de Playwright").click();
+            await vi.waitFor(() => expect(opened.at(-1)).toContain(path.join("playwright-report", "index.html")));
+
+            const run = JSON.parse(await readFile(path.join(path.dirname(path.dirname(opened.at(-1)!)), "run.json"), "utf8")) as StoredRun;
+
+            expect(run.scenarios.map(s => [s.name, s.status, s.tags, s.file])).toEqual([["greets @web", "passed", ["@web"], file], ["has another title", "failed", [], file]]);
+            expect(run.scenarios[0].steps[0]).toMatchObject({ text: "Open the page", status: "passed" });
+            expect(JSON.stringify(run)).not.toContain("secret-of-the-window");
+
+            // The address in a playwright.config can be a part of one only
+            const odd = path.join(path.dirname(path.dirname(path.dirname(opened.at(-1)!))), "2020-01-01_00-00-00");
+
+            await mkdir(odd);
+            await writeFile(path.join(odd, "run.json"), JSON.stringify({ ...run, id: path.basename(odd), environment: "/app" }));
+            await page.reload();
+            await button("Resultados").click();
+            await page.locator("#runs").getByText("1/2 · /app").waitFor();
+            await rm(odd, { recursive: true });
+
+            await page.locator("nav").getByRole("button", { name: "Pruebas", exact: true }).click();
+            await page.locator("#files .scenario", { hasText: "has another title" }).getByText("✗").waitFor();
+            await button(`Dejar de mostrar: ${other}`).click();
+            await vi.waitFor(async () => expect(await isShown("greets @web")).toBe(false));
+            expect(existsSync(file)).toBe(true);
+        }
+        finally {
+            delete process.env.D365_UI_TEST_PASSWORD;
+            delete process.env.D365_UI_TEST_SAVED_CREDENTIALS;
+            await rm(other, { recursive: true, force: true, maxRetries: 5 });
+        }
     });
 
     test("connects to an environment, with a session of its own", async () => {

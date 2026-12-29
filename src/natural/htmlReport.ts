@@ -52,7 +52,7 @@ export const toHtml = async (features: Array<FeatureResult>, folder = ".", { lan
     const texts = language === "es" ? TEXTS.es : TEXTS.en;
     const stopped = features.flatMap(f => f.scenarios).filter(s => statusOf(s) === "stopped").length;
     const failed = total - passed - skipped - stopped;
-    const title = failed ? texts.failed(failed, total) : stopped ? texts.stopped(passed) : passed ? texts.passed(passed) : texts.nothing;
+    const title = failed ? texts.failed(failed, total - skipped) : stopped ? texts.stopped(passed) : passed ? texts.passed(passed) : texts.nothing;
     const facts = [[texts.environment, environment === "" ? texts.simulated : environment], [texts.app, app], [texts.user, user], [texts.date, new Date().toLocaleString(language)], [texts.duration, seconds(durationMs)]].filter(([, value]) => value);
     const parts: Array<string> = [];
 
@@ -62,7 +62,7 @@ export const toHtml = async (features: Array<FeatureResult>, folder = ".", { lan
         for (const scenario of feature.scenarios) {
             const status = statusOf(scenario);
 
-            parts.push(`<details${status === "failed" ? " open" : ""}><summary class="${status}"><span class="sign">${SIGNS[status]}</span>${html(scenario.name)} <small>${[...scenario.tags.map(html), seconds(scenario.durationMs)].join(" · ")}</small></summary>${scenario.notes ? `<p><em>${html(scenario.notes.join("\n"))}</em></p>` : ""}<ol>`);
+            parts.push(`<details${status === "failed" ? " open" : ""}><summary class="${status}"><span class="sign">${SIGNS[status]}</span>${html(scenario.name)} <small>${[...scenario.tags.filter(tag => !scenario.name.includes(tag)).map(html), seconds(scenario.durationMs)].join(" · ")}</small></summary>${scenario.notes ? `<p><em>${html(scenario.notes.map(note => translateMessage(note, language)).join("\n"))}</em></p>` : ""}<ol>`);
 
             for (const step of scenario.steps) {
                 const label = `<span class="sign">${SIGNS[step.status]}</span>${step.phase === "scenario" ? "" : `<small>${texts[step.phase]}</small> `}${html(step.text)} <small>${seconds(step.durationMs)}</small>`;

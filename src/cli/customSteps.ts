@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
+import Module, { createRequire } from "node:module";
 import * as path from "node:path";
 import { defaultRegistry, defineStep } from "../natural/defaults";
 import type { StepDefinition } from "../natural/types";
@@ -8,6 +8,23 @@ import type { D365TestConfig } from "./config";
 /** Files which were loaded, with the ids of their steps and when they were changed */
 const loaded = new Map<string, { changed: number; ids: Array<string> }>();
 const load = createRequire(__filename);
+
+/** Projects can be used without npm install, e.g. in the desktop program by somebody without Node.js. They get this package then. */
+const resolver = Module as unknown as { _resolveFilename: (request: string, ...rest: Array<unknown>) => string };
+const resolveFilename = resolver._resolveFilename;
+
+resolver._resolveFilename = function (request, ...rest) {
+    try {
+        return resolveFilename.call(this, request, ...rest);
+    }
+    catch (e) {
+        if (!/^d365-ui-testkit(\/|$)/.test(request) || rest[0] === module) {
+            throw e;
+        }
+
+        return resolveFilename.call(this, request, module);
+    }
+};
 
 /**
  * Loads the sentences of the project, from the JavaScript files which "steps" of the config names. Each one exports a step, or an array of them.
@@ -32,7 +49,11 @@ export const loadCustomSteps = ({ steps = [] }: Pick<D365TestConfig, "steps">): 
             const exported = load(file) as StepDefinition | Array<StepDefinition>;
 
             for (const step of [exported].flat()) {
-                defineStep(step);
+                // Files which call defineStep themselves have added it already, if they use this very package
+                if (!defaultRegistry.steps.includes(step)) {
+                    defineStep(step);
+                }
+
                 ids.push(step.id);
             }
 

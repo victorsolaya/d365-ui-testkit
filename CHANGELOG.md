@@ -28,6 +28,7 @@
 - "Cancel the quick create", and "The quick create for contact is open", which also waits for a form which a button opens late.
 - Block quotes below the heading of a scenario, where the AI says what it could not express, are shown in the steps, the results and the report.
 - The config key `timezone` (e.g. `America/Lima`) for test users whose time zone in Dynamics 365 differs from the one of the computer. Dates were off by a day.
+- "The page contains ..." finds a text anywhere on the screen, also without a form. "Page" was taken for the name of a field.
 
 ### Changed
 
@@ -65,6 +66,9 @@
 - The new hints of Microsoft ("Fill in forms faster with AI") are no longer taken for dialogs.
 - `closeHints` also closes hints which have a button with a text ("Got it") besides the icon.
 - If a button is missing while Dynamics 365 asks to sign in ("Some components of this app require you to sign in"), the message says so. Nobody is signed in there automatically.
+- Subgrids below the visible part of a form are scrolled to before their records are counted or opened. Dynamics 365 says that they have none until then.
+- "No notification is shown" ignores the banner of the app which asks to sign in ("Some components of this app require you to sign in"). It is still found by its text.
+- Several notifications are folded again after they were read, as the open list covers the command bar.
 
 ## 2.0.0-beta.2 (2026-12-28)
 

@@ -8,7 +8,7 @@ import { EnsureXrmGetter, XrmModule } from "./Global";
  */
 export class SubGrid extends XrmModule {
     /**
-     * Opens the tab of the subgrid if it is not shown yet, as D365 only loads the records of visible subgrids
+     * Opens the tab of the subgrid and scrolls to it if it is not shown yet, as D365 only loads the records of visible subgrids. Before, it reports that there are none.
      */
     private showSubgrid = async (subgridName: string) => {
         const parentTab = await this._page.evaluate((name) => {
@@ -21,10 +21,24 @@ export class SubGrid extends XrmModule {
         if (parentTab) {
             await this.xrmUiTest.Tab.open(parentTab);
         }
+
+        const container = this._page.locator(`div[data-control-name='${cssEscapeValue(subgridName)}']`).filter({ visible: true }).first();
+        const top = async () => (await container.boundingBox({ timeout: 1000 }))?.y;
+
+        // Hidden subgrids can't be scrolled to
+        if (await container.isVisible()) {
+            const before = await top().catch(() => undefined);
+
+            await container.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => undefined);
+
+            if (await top().catch(() => undefined) !== before) {
+                await this.xrmUiTest.waitForIdleness();
+            }
+        }
     };
 
     /**
-     * Gets the record count of the specified subgrid. Opens its tab if needed, as the records are not loaded before.
+     * Gets the record count of the specified subgrid. Opens its tab and scrolls to it if needed, as the records are not loaded before.
      *
      * @param {String} subgridName The control name of the subgrid to use
      * @returns {Promise<number>} Promise which fulfills with the total record count

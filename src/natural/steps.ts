@@ -295,6 +295,9 @@ const signInHint = async (context: StepContext): Promise<string> => {
     return isShown ? " Dynamics 365 shows that some components of this app require you to sign in, and may hide buttons until then. The saved session is not enough for them." : "";
 };
 
+/** D365 shows this for the whole app if the session is not enough for Power Fx. It says nothing about the form, so only checks which name it find it. */
+const SIGN_IN_NOTIFICATION = /^(some components of this app require you to sign in|algunos componentes de esta aplicación requieren que inicie sesión)/i;
+
 const clickButton = async (context: StepContext, name: string): Promise<void> => {
     const deadline = Date.now() + context.assertTimeout;
 
@@ -546,7 +549,8 @@ const EN_WEB = webSentences({
     set: ["(set|sets|fill in|fill|fills) ~[field ]{field+} (to|with|as) {value*}", "(enter|enters|type|types|select|selects) {value+} (in|into|for|as) ~[field ]{field*}"],
     shown: "(is shown|is visible|is displayed|appears|see|sees|shows)",
     notShown: "(is not shown|isn't shown|is not visible|is not displayed|don't see|do not see)",
-    is: "(is|should be|must be|has the value)"
+    is: "(is|should be|must be|has the value)",
+    page: { contains: `${EN.check}the (page|screen) (contains|shows|should contain|should show)`, containsNot: `${EN.check}the (page|screen) (does not contain|doesn't contain|does not show|doesn't show|should not contain|should not show)` }
 });
 
 const ES_WEB = webSentences({
@@ -556,7 +560,8 @@ const ES_WEB = webSentences({
     set: ["(establecer|establece|establezco|poner|pone|pongo|rellenar|rellena|relleno) ~[campo ]{field+} (en|a|con|como) {value*}", "(escribir|escribe|escribo|introducir|introduce|introduzco|seleccionar|selecciona|selecciono) {value+} (en|como) ~[campo ]{field*}"],
     shown: "(se muestra|se ve|es visible|está visible|aparece|veo|ver)",
     notShown: "(no se muestra|no se ve|no es visible|no está visible|no aparece|no veo)",
-    is: "(es|está en|debe ser|tiene el valor)"
+    is: "(es|está en|debe ser|tiene el valor)",
+    page: { contains: `${ES.check}la (página|pantalla) (contiene|muestra|debe contener|debe mostrar)`, containsNot: `${ES.check}la (página|pantalla) no (contiene|muestra|debe contener|debe mostrar)` }
 });
 
 export const builtInSteps: Array<StepDefinition> = translateSteps([
@@ -603,7 +608,7 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
         category: "website",
         description: { en: "Checks whether the website, custom page, dialog or anything else on the screen shows a text.", es: "Comprueba si el sitio web, la página personalizada, el diálogo o cualquier parte de la pantalla muestra un texto." },
         patterns: { en: EN_WEB.shows, es: ES_WEB.shows },
-        examples: { en: ["On the website, \"Thank you\" is shown", "On the custom page, \"Error\" is not shown", "\"Send\" is shown in the dialog"], es: ["En el sitio web, \"Gracias\" se muestra", "En la página personalizada, \"Error\" no se muestra", "\"Enviar\" se muestra en el diálogo"] },
+        examples: { en: ["On the website, \"Thank you\" is shown", "On the custom page, \"Error\" is not shown", "\"Send\" is shown in the dialog", "The page contains \"Approved\""], es: ["En el sitio web, \"Gracias\" se muestra", "En la página personalizada, \"Error\" no se muestra", "\"Enviar\" se muestra en el diálogo", "La página contiene \"Aprobado\""] },
         run: async (context, { target, text, negate }) => {
             await expectText(context, target.text as WebTarget, text.text, !negate.text);
         }
@@ -1834,7 +1839,7 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
 
             await eventually(context, async () => {
                 const dialog = await context.xrm.Dialog.get();
-                const shown = (await context.xrm.Form.getNotifications()).filter(n => !name || n.field === name).map(n => n.text);
+                const shown = (await context.xrm.Form.getNotifications()).filter(n => (!name || n.field === name) && (text || !SIGN_IN_NOTIFICATION.test(n.text))).map(n => n.text);
 
                 if (!name && dialog.isOpen) {
                     shown.push(`${dialog.title ?? ""} ${dialog.text ?? ""}`.trim());

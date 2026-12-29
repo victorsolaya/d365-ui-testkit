@@ -106,7 +106,8 @@ const PT_WEB = webSentences({
     set: ["(definir|define|defina|defino|preencher|preenche|preencha|preencho) ~[campo ]{field+} (como|para|com|a) {value*}", "(escrever|escreve|escreva|escrevo|introduzir|introduz|introduza|inserir|insere|insira|selecionar|seleciona|selecione) {value+} (em|no campo|para|como) {field*}"],
     shown: "(é mostrado|é mostrada|é exibido|é exibida|está visível|é visível|aparece)",
     notShown: "(não é mostrado|não é mostrada|não é exibido|não é exibida|não está visível|não é visível|não aparece)",
-    is: "(é|está|deve ser|tem o valor)"
+    is: "(é|está|deve ser|tem o valor)",
+    page: { contains: `${PT.check}(a página|o ecrã|a tela) (contém|mostra)`, containsNot: `${PT.check}(a página|o ecrã|a tela) não (contém|mostra)` }
 });
 
 export const pt: LanguagePack = {
@@ -651,7 +652,7 @@ export const pt: LanguagePack = {
     "website.shows": {
         description: "Verifica se o site ou a página personalizada mostra um texto.",
         patterns: PT_WEB.shows,
-        examples: ["No site, \"Obrigado\" é mostrado", "Na página personalizada, \"Erro\" não é mostrado", "\"Enviar\" é mostrado na caixa de diálogo"]
+        examples: ["No site, \"Obrigado\" é mostrado", "Na página personalizada, \"Erro\" não é mostrado", "\"Enviar\" é mostrado na caixa de diálogo", "A página contém \"Aprovado\""]
     },
     "website.click": {
         description: "Clica num botão, ligação ou texto do site ou da página personalizada.",

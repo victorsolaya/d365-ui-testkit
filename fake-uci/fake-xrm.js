@@ -367,7 +367,11 @@
             const entity = this.definition.entity;
             const meta = metadata[entity];
             // Records are only loaded while the tab is shown. The total is -1 as long as it is not known.
-            this.loaded = this.loaded || this.section.tab.getDisplayState() === "expanded";
+            const isExpanded = this.section.tab.getDisplayState() === "expanded";
+            const box = document.querySelector(`[data-control-name='${this.getName()}']`)?.getBoundingClientRect();
+            this.loaded = this.loaded || isExpanded && !!box && box.top < window.innerHeight;
+            // Below the visible part of the form, UCI says that there are none
+            if (!this.loaded && isExpanded) { return { getTotalRecordCount: () => 0, getRows: () => new Collection([]) }; }
             if (!this.loaded) { return { getTotalRecordCount: () => -1, getRows: () => new Collection([]) }; }
             const rows = this.records().map(record => ({
                 getData: () => ({ getEntity: () => ({ getEntityReference: () => ({ entityType: entity, id: bracedId(record[meta.primaryId]), name: record[meta.primaryName] }), getEntityName: () => entity, getId: () => bracedId(record[meta.primaryId]) }) })
@@ -703,7 +707,7 @@
             // Just like in UCI, several notifications are collapsed until someone opens them
             if (form.notifications.length === 1) { return el("div", { "data-id": "notificationWrapper" }, [list]); }
             list.hidden = true;
-            const wrapper = el("div", { "data-id": "notificationWrapper", role: "button", "aria-expanded": "false", onclick: () => { list.hidden = false; wrapper.setAttribute("aria-expanded", "true"); } }, [el("span", { "data-id": "notificationWrapper_message", text: lang === "es" ? `Tiene ${form.notifications.length} notificaciones.` : `You have ${form.notifications.length} notifications. Select to view.` })]);
+            const wrapper = el("div", { "data-id": "notificationWrapper", role: "button", "aria-expanded": "false", onclick: () => { list.hidden = !list.hidden; wrapper.setAttribute("aria-expanded", `${!list.hidden}`); } }, [el("span", { "data-id": "notificationWrapper_message", text: lang === "es" ? `Tiene ${form.notifications.length} notificaciones.` : `You have ${form.notifications.length} notifications. Select to view.` })]);
             return el("div", {}, [wrapper, list]);
         },
 

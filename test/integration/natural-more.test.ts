@@ -148,6 +148,45 @@ describe("Views, lookups, notifications, processes and waiting", () => {
         // Several notifications are collapsed
         await session.xrmTest.page.evaluate(() => { (window as any).Xrm.Page.ui.setFormNotification("Second one", "ERROR", "second"); });
         expect((await session.xrmTest.Form.getNotifications()).map(n => `${n.scope}: ${n.text}`)).toEqual(["form: This account is a competitor", "form: Second one", "field: Main Phone: Invalid phone number"]);
+        // The open list would cover the command bar
+        expect(await session.xrmTest.page.locator("[data-id='notificationWrapper']").getAttribute("aria-expanded")).toBe("false");
+    });
+
+    test("the banner of the app which asks to sign in is no notification of the form", async () => {
+        const runner = new NaturalRunner(session.xrmTest, { assertTimeout: 300 });
+
+        await session.xrmTest.Form.noSubmit();
+        await runner.runStep("Open the account \"Contoso\"");
+        await session.xrmTest.page.evaluate(() => { document.body.insertAdjacentHTML("beforeend", "<div id='notificationWrapperglobal-notification-list'><span data-id='warningNotification'>Some components of this app require you to sign in. If you don't sign in, parts of the app may not work.</span></div>"); });
+
+        try {
+            await runner.runSteps("No notification is shown\nThe notification \"require you to sign in\" is shown");
+            await session.xrmTest.page.evaluate(() => { document.querySelector("#notificationWrapperglobal-notification-list span")!.textContent = "Maintenance tonight"; });
+            await expect(runner.runStep("No notification is shown")).rejects.toThrow("Maintenance tonight");
+        }
+        finally {
+            await session.xrmTest.page.evaluate(() => { document.querySelector("#notificationWrapperglobal-notification-list")?.remove(); });
+        }
+    });
+
+    test("scrolls to subgrids, as their records are not loaded before", async () => {
+        const runner = new NaturalRunner(session.xrmTest, { assertTimeout: 300 });
+
+        for (const step of ["The subgrid Contacts has 2 records", "Open record 1 of the subgrid Contacts"]) {
+            await runner.runStep("Open the account \"Contoso\"");
+            await session.xrmTest.page.addStyleTag({ content: "[data-control-name='Contacts'] { margin-top: 3000px; }" });
+            await runner.runStep(step);
+        }
+
+        expect(await session.xrmTest.Entity.getEntityName()).toBe("contact");
+        await session.xrmTest.page.reload();
+    });
+
+    test("finds a text anywhere on the page", async () => {
+        const runner = new NaturalRunner(session.xrmTest, { assertTimeout: 300 });
+
+        await runner.runSteps("Open the list of accounts\nThe page contains \"Fabrikam\"\nLa página no contiene \"Nowhere\"\nOpen the account \"Contoso\"\nThe page shows Contoso");
+        await expect(runner.runStep("La página contiene \"Nowhere\"")).rejects.toThrow("Nowhere");
     });
 
     test("wrong checks say what is there instead", async () => {

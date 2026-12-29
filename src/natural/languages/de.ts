@@ -121,7 +121,8 @@ const DE_WEB = webSentences({
     set: [`(setze|setzen|fülle|füllen)${YOU} ~[feld ]{field+} (auf|mit) {value*}`, `(gib|geben|schreibe|schreiben|wähle|wählen)${YOU} {value+} (in|bei|für|als) ~[feld ]{field!}[ ein| aus]`],
     shown: "(wird angezeigt|ist sichtbar|erscheint|ist zu sehen|sehe ich)",
     notShown: "(wird nicht angezeigt|ist nicht sichtbar|erscheint nicht|ist nicht zu sehen)",
-    is: "(ist|soll sein|hat den wert)"
+    is: "(ist|soll sein|hat den wert)",
+    page: { contains: `${DE.check}(die seite|der bildschirm) (enthält|zeigt)`, containsNot: `${DE.check}(die seite|der bildschirm) (enthält|zeigt) nicht` }
 });
 
 export const de: LanguagePack = {
@@ -849,7 +850,7 @@ export const de: LanguagePack = {
     "website.shows": {
         description: "Prüft, ob die Website oder benutzerdefinierte Seite einen Text zeigt.",
         patterns: DE_WEB.shows,
-        examples: ["Auf der Website, \"Danke\" wird angezeigt", "Auf der benutzerdefinierten Seite, \"Fehler\" wird nicht angezeigt", "\"Senden\" wird angezeigt im Dialog"]
+        examples: ["Auf der Website, \"Danke\" wird angezeigt", "Auf der benutzerdefinierten Seite, \"Fehler\" wird nicht angezeigt", "\"Senden\" wird angezeigt im Dialog", "Die Seite enthält \"Genehmigt\""]
     },
     "website.click": {
         description: "Klickt auf eine Schaltfläche, einen Link oder Text der Website oder benutzerdefinierten Seite.",

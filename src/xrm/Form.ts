@@ -368,12 +368,15 @@ export class Form extends XrmModule {
         // Several notifications are collapsed into "You have 2 notifications. Select to view."
         const collapsed = this._page.locator("[data-id='notificationWrapper'][aria-expanded='false']").filter({ visible: true }).first();
 
-        if (await collapsed.isVisible()) {
+        const expanded = this._page.locator("[data-id='notificationWrapper'][aria-expanded='true']").filter({ visible: true }).first();
+        const expand = await collapsed.isVisible();
+
+        if (expand) {
             await collapsed.click();
-            await this._page.locator("[data-id='notificationWrapper'][aria-expanded='true']").first().waitFor({ timeout: 5000 }).catch(() => undefined);
+            await expanded.waitFor({ timeout: 5000 }).catch(() => undefined);
         }
 
-        return this._page.evaluate(() => {
+        const notifications = await this._page.evaluate((): Array<NotificationInfo> => {
             const visible = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(e => e.getClientRects().length);
             const text = (e: HTMLElement) => e.innerText.replace(/\s+/g, " ").trim();
             const dataId = (e: HTMLElement) => e.getAttribute("data-id")!;
@@ -384,6 +387,13 @@ export class Form extends XrmModule {
                 ...visible("[data-id^='ToastNotification_']").map(e => ({ scope: "toast" as const, text: text(e) }))
             ].filter(n => n.text);
         });
+
+        // The open list covers the command bar
+        if (expand && await expanded.isVisible()) {
+            await expanded.click({ timeout: 5000 }).then(() => collapsed.waitFor({ timeout: 5000 })).catch(() => undefined);
+        }
+
+        return notifications;
     };
 
     /**

@@ -809,6 +809,7 @@ Checks whether the website, custom page, dialog or anything else on the screen s
 | `On the website, "Thank you" is shown` | `Auf der Website, "Danke" wird angezeigt` |
 | `On the custom page, "Error" is not shown` | `Auf der benutzerdefinierten Seite, "Fehler" wird nicht angezeigt` |
 | `"Send" is shown in the dialog` | `"Senden" wird angezeigt im Dialog` |
+| `The page contains "Approved"` | `Die Seite enthält "Genehmigt"` |
 
 ### website.upload
 

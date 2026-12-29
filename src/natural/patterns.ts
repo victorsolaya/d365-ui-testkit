@@ -21,10 +21,12 @@ export interface WebWords {
     shown: string;
     notShown: string;
     is: string;
+    /** The page as the subject, which would be taken for the name of a field otherwise. Without what follows: the text */
+    page: { contains: string; containsNot: string };
 }
 
 /** Sentences about websites and custom pages always say where they act, so they can't be mistaken for those about forms */
-export const webSentences = ({ on, click, set, upload, shown, notShown, is }: WebWords) => {
+export const webSentences = ({ on, click, set, upload, shown, notShown, is, page }: WebWords) => {
     const each = (...sentences: Array<string>) => TARGETS.flatMap(target => withConstants({ target }, ...sentences.map(s => `${on[target]}[,] ${s}`)));
     // The place can also come last if what is in front of it is quoted: Click "Send" in the dialog
     const both = (...sentences: Array<string>) => [
@@ -36,10 +38,10 @@ export const webSentences = ({ on, click, set, upload, shown, notShown, is }: We
         click: both(`${click}{name*}`),
         set: both(...set),
         upload: both(upload),
-        shows: TARGETS.flatMap(target => [
+        shows: [...withConstants({ target: "screen", negate: "true" }, `${page.containsNot} {text*}`), ...withConstants({ target: "screen", negate: "" }, `${page.contains} {text*}`), ...TARGETS.flatMap(target => [
             ...withConstants({ target, negate: "true" }, `${on[target]}[,] {text+} ${notShown}`, `${on[target]}[,] ${notShown} {text*}`, `{text!} ${notShown} ${on[target]}`),
             ...withConstants({ target, negate: "" }, `${on[target]}[,] {text+} ${shown}`, `${on[target]}[,] ${shown} {text*}`, `{text!} ${shown} ${on[target]}`)
-        ]),
+        ])],
         hasValue: each(`{field+} ${is} {value*}`)
     };
 };

@@ -93,7 +93,8 @@ const FR_WEB = webSentences({
     set: ["(définir|définis|définissez|mettre|mets|mettez|remplir|remplis|remplissez) ~[champ ]{field+} (à|sur|avec|comme) {value*}", "(saisir|saisis|saisissez|entrer|entre|entrez|sélectionner|sélectionne|sélectionnez) {value+} (dans|pour|comme) ~[champ ]{field*}"],
     shown: "(s'affiche|est affiché|est affichée|est visible|apparaît)",
     notShown: "(ne s'affiche pas|n'est pas affiché|n'est pas affichée|n'est pas visible|n'apparaît pas)",
-    is: "(est|doit être|a la valeur)"
+    is: "(est|doit être|a la valeur)",
+    page: { contains: `${FR.check}(la page|l'écran) (contient|affiche)`, containsNot: `${FR.check}(la page|l'écran) (ne contient pas|n'affiche pas)` }
 });
 
 export const fr: LanguagePack = {
@@ -646,7 +647,7 @@ export const fr: LanguagePack = {
     "website.shows": {
         description: "Vérifie si le site web ou la page personnalisée affiche un texte.",
         patterns: FR_WEB.shows,
-        examples: ["Sur le site web, \"Merci\" est affiché", "Sur la page personnalisée, \"Erreur\" n'est pas affiché", "\"Envoyer\" est affiché dans la boîte de dialogue"]
+        examples: ["Sur le site web, \"Merci\" est affiché", "Sur la page personnalisée, \"Erreur\" n'est pas affiché", "\"Envoyer\" est affiché dans la boîte de dialogue", "La page contient \"Approuvé\""]
     },
     "website.click": {
         description: "Clique sur un bouton, un lien ou un texte du site web ou de la page personnalisée.",

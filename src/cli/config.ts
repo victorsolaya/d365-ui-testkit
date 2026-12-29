@@ -66,6 +66,8 @@ export interface D365TestConfig {
     };
     /** Address of the Power Pages site which belongs to the environment, for steps like "Open the website". User and password are only read from D365_UI_TEST_PORTAL_USERNAME and D365_UI_TEST_PORTAL_PASSWORD. */
     portalUrl?: string;
+    /** Time zone of the test user in D365, e.g. "America/Lima", if it differs from the one of the computer. Dates would be off by a day otherwise. */
+    timezone?: string;
     /** Size of the browser window */
     viewport?: { width: number; height: number };
     /** Variables which are available in every scenario as {{name}} */

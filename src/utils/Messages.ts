@@ -46,6 +46,7 @@ const SPANISH: Array<[string, string]> = [
     ["Section \"{0}\" was not found on the {1} form.", "La sección \"{0}\" no está en el formulario de {1}."],
     ["There are {0} subgrids labeled \"{1}\". Use the control name instead:", "Hay {0} subcuadrículas con el nombre \"{1}\". Usa su nombre lógico:"],
     ["Subgrid \"{0}\" was not found on the {1} form.", "La subcuadrícula \"{0}\" no está en el formulario de {1}."],
+    ["Dynamics 365 shows that some components of this app require you to sign in, and may hide buttons until then. The saved session is not enough for them.", "Dynamics 365 avisa de que algunos componentes de la aplicación requieren iniciar sesión, y puede ocultar botones hasta entonces. La sesión guardada no basta para ellos."],
     ["Button \"{0}\" was not found.", "No se encuentra el botón \"{0}\"."],
     ["Failed to find button {0}. Check the label / data-id, the permissions of the user and whether display rules hide the button.", "No se encuentra el botón {0}. Mira si se llama así, si el usuario tiene permiso y si alguna regla lo oculta."],
     ["Attribute '{0}' was not found on the form", "El campo '{0}' no está en el formulario"],

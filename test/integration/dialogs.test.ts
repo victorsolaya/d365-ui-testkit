@@ -80,6 +80,45 @@ describe("Dialogs, the screen and messages of Microsoft", () => {
         expect(await page.locator("#dialogView_3").count()).toBe(0);
     });
 
+    test("closes hints which have a button with a text besides the icon", async () => {
+        session = await startSession({}, { timeout: 4000 });
+
+        const { page, Dialog } = session.xrmTest;
+
+        for (const hint of ["ms-TeachingBubble-content", "fui-TeachingPopoverSurface"]) {
+            await page.evaluate(hint => { document.body.insertAdjacentHTML("beforeend", `<div class='${hint}' role='dialog'>New<button>Got it</button><button aria-label='Close' onclick='this.parentElement.remove()'></button></div>`); }, hint);
+            expect(await Dialog.closeHint()).toBe(true);
+            expect(await page.locator(`.${hint}`).count()).toBe(0);
+        }
+
+        expect(await Dialog.closeHint()).toBe(false);
+    });
+
+    test("tells that Dynamics 365 asks to sign in if a button is missing, but does not click it", async () => {
+        session = await startSession({}, { timeout: 4000 });
+
+        const { page } = session.xrmTest;
+        const runner = new NaturalRunner(session.xrmTest, { assertTimeout: 300 });
+        const click = () => runner.runStep("Click the button \"Nonsense\"").then(() => "", (e: Error) => e.message);
+        const banner = (label: string) => page.evaluate(label => {
+            document.querySelector("#banner")?.remove();
+            document.body.insertAdjacentHTML("beforeend", `<div id='banner'><button type='button' id='formnotification_1button0' aria-label='${label}' onclick='window.signInClicked = true'><span>${label}</span></button></div>`);
+        }, label);
+
+        await runner.runStep("Open the account \"Contoso\"");
+        // Another notification with a button
+        await banner("Details");
+        expect(await click()).not.toContain("sign in");
+
+        for (const label of ["Sign In", "Iniciar sesión"]) {
+            await banner(label);
+            expect(await click()).toMatch(/"Nonsense" was not found.*some components of this app require you to sign in/);
+        }
+
+        await expect(runner.runStep("The button \"Nonsense\" is visible")).rejects.toThrow(/not available\. Dynamics 365 shows that some components/);
+        expect(await page.evaluate(() => (window as any).signInClicked)).toBeUndefined();
+    });
+
     test("does not say that a text is not shown if it can't look", async () => {
         session = await startSession({}, { timeout: 2000 });
 

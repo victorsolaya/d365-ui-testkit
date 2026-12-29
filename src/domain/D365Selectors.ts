@@ -37,14 +37,20 @@ export const D365Selectors = {
         /** Error messages on the sign in page. If one of those is shown, logging in is aborted without retrying */
         error: "#usernameError, #passwordError, #idSpan_SAOTCC_Error_OTC, #errorText"
     },
+    /** Button of the banner "Some components of this app require you to sign in". The id has a guid in between, and other notifications with a button have it as well. */
+    SignInBanner: {
+        button: "button[id^='formnotification_'][id$='button0']"
+    },
     PopUp: {
-        /** Closes hints on new features and other messages of Microsoft. Their button has an icon only. */
-        hint: ".ms-TeachingBubble-content, [id^='dialogView']:not(:has([data-id*='errorDialog'], [id*='errorDialog']), [data-id*='errorDialog'] *)",
+        /** Hints on new features which point to something. They may have a button with a text ("Got it") besides the icon for closing. */
+        bubble: ".ms-TeachingBubble-content, .fui-TeachingPopoverSurface",
+        /** Other messages of Microsoft. Their button has an icon only. */
+        hint: "[id^='dialogView']:not(:has([data-id*='errorDialog'], [id*='errorDialog']), [data-id*='errorDialog'] *)",
         cancel: "#cancelButton, button[data-id='cancelButton']",
         confirm: "#confirmButton, button[data-id='confirmButton']",
         ok: "#okButton, button[data-id='okButton'], button[data-id*='ok_id'], button[data-id='errorOkButton']",
         /** Any open UCI dialog. Quick create forms and hints on new features ("Check out the new org chart") have the role as well, but are none. */
-        container: ":is(div[role='dialog'], div[role='alertdialog'], section[role='dialog']):not(.ms-TeachingBubble-content, [data-id*='quickCreateRoot'], :has([data-id*='quickCreateRoot']))",
+        container: ":is(div[role='dialog'], div[role='alertdialog'], section[role='dialog']):not(.ms-TeachingBubble-content, .fui-TeachingPopoverSurface, [data-id*='quickCreateRoot'], :has([data-id*='quickCreateRoot']))",
         /** Text of a confirm / alert dialog */
         text: "[data-id='dialogMessageText'], #dialogMessageText, [id^='dialogMessageText'], [data-id*='errorDialog_subtitle']",
         title: "[data-id='dialogTitleText'], #dialogTitleText, [id^='dialogTitleText']"

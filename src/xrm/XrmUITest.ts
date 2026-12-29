@@ -539,7 +539,14 @@ export class XrmUiTest {
                     throw new Error("Open D365 as the first user before switching to another one");
                 }
 
-                this._context = await this._browser.newContext({ viewport: previous.page.viewportSize(), storageState: path });
+                const timeZone = await previous.page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+
+                this._context = await this._browser.newContext({
+                    viewport: previous.page.viewportSize(),
+                    storageState: path,
+                    // Chromium does not accept its own name for a time zone which it doesn't know
+                    ...(timeZone && timeZone !== "Etc/Unknown" ? { timezoneId: timeZone } : {})
+                });
                 this._page = await this._context.newPage();
                 await this.open(this._crmUrl, { appId: this._appId });
             }

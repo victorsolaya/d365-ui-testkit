@@ -27,6 +27,7 @@
 - Recordings also write down what is done in dialogs and in quick create forms, and new records of subgrids.
 - "Cancel the quick create", and "The quick create for contact is open", which also waits for a form which a button opens late.
 - Block quotes below the heading of a scenario, where the AI says what it could not express, are shown in the steps, the results and the report.
+- The config key `timezone` (e.g. `America/Lima`) for test users whose time zone in Dynamics 365 differs from the one of the computer. Dates were off by a day.
 
 ### Changed
 
@@ -59,6 +60,11 @@
 - "Se muestra la notificación ..." checks the notifications of the form. "Se" was taken for the name of a field.
 - A field whose label exists several times, e.g. "Phone", is the one on the open tab.
 - If a dialog of Dynamics 365 covers a form, the message tells what it says.
+- Creating records via API sends digits in text columns, e.g. phone numbers, as text. Dataverse refused them.
+- "Click the button ..." waits for the button if Dynamics 365 draws the command bar again, e.g. right after saving.
+- The new hints of Microsoft ("Fill in forms faster with AI") are no longer taken for dialogs.
+- `closeHints` also closes hints which have a button with a text ("Got it") besides the icon.
+- If a button is missing while Dynamics 365 asks to sign in ("Some components of this app require you to sign in"), the message says so. Nobody is signed in there automatically.
 
 ## 2.0.0-beta.2 (2026-12-28)
 

@@ -244,7 +244,7 @@ The value in the sentence is converted to what the field expects, depending on t
 | `today`, `tomorrow`, `yesterday`, `now` | Relative to the machine which runs the test. Spanish: `hoy`, `mañana`, `ayer`, `ahora`. |
 | `today + 7 days`, `today - 3`, `hoy + 7 días` | Days added or taken away |
 
-A date without a time is midnight in the time zone of the machine. Checks compare only the day when no time is given. With a time, they accept a difference of under a minute.
+A date without a time is midnight in the time zone of the machine, or in the `timezone` of the [configuration file](./17_CommandLine.md#the-configuration-file). Checks compare only the day when no time is given. With a time, they accept a difference of under a minute.
 
 ```markdown
 ## Dates

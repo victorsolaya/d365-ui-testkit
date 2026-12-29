@@ -304,6 +304,7 @@ Passwords, MFA secrets and API keys have no option. They are only read from envi
 | `assertTimeout` | How long checks wait for the expected state, in ms | `5000` | |
 | `language` | `en`, `es`, `de`, `fr` or `pt` | `en` | |
 | `viewport` | Size of the browser window | `1600` x `900` | |
+| `timezone` | Time zone of the test user in Dynamics 365, e.g. `America/Lima`. Set it if it differs from the one of the computer, as dates are off by a day otherwise. | the one of the computer | |
 | `variables` | Variables for all scenarios, as `{{name}}` | | |
 | `portalUrl` | Address of the Power Pages site | | `D365_UI_TEST_PORTAL_URL` |
 | `azureDevOps` | `{ "url": "https://dev.azure.com/contoso/Sales", "testPlan": 42 }`, see [Azure DevOps](#azure-devops-and-xray) | | |

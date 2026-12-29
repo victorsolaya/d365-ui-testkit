@@ -81,7 +81,10 @@ const dataOfRows = async (context: StepContext, entityName: string): Promise<Rec
             Object.assign(data, await context.xrm.Metadata.getLookupBinding(entityName, column, record));
         }
         else {
-            data[column] = apiValue(raw, context.variables);
+            const value = apiValue(raw, context.variables);
+
+            // Digits in a text column, e.g. a phone number, have to be sent as text and keep their leading zeros
+            data[column] = typeof value === "number" && await context.xrm.Metadata.isText(entityName, column) ? argFromText(raw, context.variables).text.trim() : value;
         }
     }
 
@@ -281,21 +284,45 @@ const findButton = async (context: StepContext, name: string): Promise<{ button?
     return { button, menuOpen, available: [...available] };
 };
 
+/**
+ * Commands with Power Fx can need a sign in of their own. Until then, D365 may leave the whole command bar empty.
+ * Never sign in here: it can send an MFA request to a person.
+ */
+const signInHint = async (context: StepContext): Promise<string> => {
+    // Only these languages are known
+    const isShown = await context.xrm.page.locator(D365Selectors.SignInBanner.button).filter({ hasText: /^\s*(sign in|iniciar sesión)\s*$/i, visible: true }).first().isVisible().catch(() => false);
+
+    return isShown ? " Dynamics 365 shows that some components of this app require you to sign in, and may hide buttons until then. The saved session is not enough for them." : "";
+};
+
 const clickButton = async (context: StepContext, name: string): Promise<void> => {
-    const { button, available } = await findButton(context, name);
+    const deadline = Date.now() + context.assertTimeout;
 
-    if (button) {
-        await context.xrm.Button.click({ byDataId: button.dataId }, false);
-        return;
-    }
+    // D365 may draw the command bar again after it said to be idle, e.g. after saving. The button is missing in the meantime.
+    for (; ;) {
+        const { button, available } = await findButton(context, name);
 
-    try {
-        await context.xrm.Button.click(name.includes("|") ? { byDataId: name } : { byLabel: name });
-    }
-    catch {
+        try {
+            await (button
+                ? context.xrm.Button.click({ byDataId: button.dataId }, false)
+                : context.xrm.Button.click(name.includes("|") ? { byDataId: name } : { byLabel: name }));
+            return;
+        }
+        catch (e) {
+            // Anything else may have happened after the click, which must not be repeated
+            if (!/^Failed to find button/.test((e as Error).message)) {
+                throw e;
+            }
+        }
+
+        if (Date.now() < deadline) {
+            await sleep(500);
+            continue;
+        }
+
         const hints = suggest(name, available);
 
-        throw new Error(`Button "${name}" was not found.${hints.length ? ` Did you mean: ${hints.map(h => `"${h}"`).join(", ")}?` : ""} Visible buttons: ${available.map(a => `"${a}"`).join(", ") || "none"}`);
+        throw new Error(`Button "${name}" was not found.${hints.length ? ` Did you mean: ${hints.map(h => `"${h}"`).join(", ")}?` : ""} Visible buttons: ${available.map(a => `"${a}"`).join(", ") || "none"}.${await signInHint(context)}`.replace(/\.$/, ""));
     }
 };
 
@@ -2144,7 +2171,7 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
             await eventually(context, async () => {
                 const visible = await isButtonVisible(context, button.text);
 
-                return visible === (state.text === "visible") ? undefined : `Expected button "${button.text}" to be ${state.text}, but it is ${visible ? "visible" : "not available"}`;
+                return visible === (state.text === "visible") ? undefined : `Expected button "${button.text}" to be ${state.text}, but it is ${visible ? "visible" : `not available.${await signInHint(context)}`.replace(/\.$/, "")}`;
             });
         }
     },

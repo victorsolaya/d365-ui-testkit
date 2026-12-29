@@ -29,10 +29,26 @@ export interface SessionOptions {
     signedIn?: Awaited<ReturnType<XrmUiTest["context"]["storageState"]>>;
 }
 
+/** Dates are calculated here and shown by the browser, both have to use the time zone of the D365 user */
+const applyTimezone = (timezone: string): void => {
+    try {
+        new Intl.DateTimeFormat("en", { timeZone: timezone });
+    }
+    catch (e) {
+        throw new Error(`The time zone "${timezone}" is not known. Set "timezone" in d365-test.config.json to an IANA name such as "America/Lima" or "Europe/Madrid".`, { cause: e });
+    }
+
+    process.env.TZ = timezone;
+};
+
 /**
  * Starts a browser and opens the environment as configured
  */
 export const openSession = async (config: ResolvedConfig, options: SessionOptions = {}): Promise<CliSession> => {
+    if (config.timezone) {
+        applyTimezone(config.timezone);
+    }
+
     const fake = options.fake ? await startFakeUci({ language: config.language === "es" ? "es" : "en" }) : undefined;
     const url = fake?.url ?? config.url;
 
@@ -53,6 +69,7 @@ export const openSession = async (config: ResolvedConfig, options: SessionOption
             ...(config.slowMo ? { slowMo: config.slowMo } : {})
         }, {
             viewport: config.viewport,
+            ...(config.timezone ? { timezoneId: config.timezone } : {}),
             ...(options.signedIn ? { storageState: options.signedIn } : useSession ? { storageState: config.session } : {})
         });
 

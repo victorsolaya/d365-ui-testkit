@@ -146,8 +146,10 @@ app: Sales Hub
   | --- | --- |
   | name | {{company}} |
   | creditlimit | 1234 |
+  | telephone1 | 0987654321 |
 
 - Open the record {{customer}}
+- Main Phone is "0987654321"
 - Account Name is {{company}}
 - Credit Limit is 1234
 - Set Primary Contact to "John Smith"

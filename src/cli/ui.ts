@@ -44,7 +44,7 @@ export interface UiOptions {
     /** Lets the user choose a folder. Without it, folders can only be typed. */
     pickFolder?: (current: string) => Promise<string | undefined>;
     /** Works in another folder from now on. Only programs which can start again offer this. */
-    changeProject?: () => Promise<void>;
+    changeProject?: (folder?: string) => Promise<void>;
     /** Variables for the processes which run commands */
     env?: NodeJS.ProcessEnv;
 }
@@ -178,6 +178,15 @@ const listCode = async (config: ResolvedConfig) => (await findCodeTests(codeFold
 /** Folders of other projects whose tests are shown as well */
 const loadedFolders = (config: ResolvedConfig) => [...new Set([...config.scenarios, ...codeFolders(config)].filter(f => path.isAbsolute(f)))];
 
+/** The project which a folder belongs to, if it is another one. Its tests need its environment and its own sentences. */
+const projectOf = (folder: string): string | undefined => {
+    if (existsSync(path.join(folder, CONFIG_FILE))) {
+        return path.relative(folder, process.cwd()) ? folder : undefined;
+    }
+
+    return path.dirname(folder) === folder ? undefined : projectOf(path.dirname(folder));
+};
+
 /** Shows the tests of another folder, which stay where they are */
 const loadFolder = async (wanted: unknown) => {
     const text = typeof wanted === "string" ? wanted.trim().replace(/^"(.*)"$/, "$1") : "";
@@ -192,6 +201,12 @@ const loadFolder = async (wanted: unknown) => {
 
     if (!scenarios.length && !code.length) {
         throw new RequestError(`There are no tests in ${folder}. Tests are files with a name like login.spec.ts, for Playwright, or login.d365.md`);
+    }
+
+    const project = scenarios.length ? projectOf(folder) : undefined;
+
+    if (project) {
+        throw new RequestError(`${project} is a project of its own, with its own environment and sentences. Open it as a project: with "Open another project" in the settings of the program, or with "d365-test ui" in that folder.`, 409);
     }
 
     await changeConfig({
@@ -1050,14 +1065,17 @@ export const startUi = async (options: UiOptions = {}): Promise<UiServer> => {
                 await unloadFolder(url.searchParams.get("folder"));
                 await answerState();
                 return;
-            case "POST /api/project":
+            case "POST /api/project": {
                 if (running) {
                     throw new RequestError("Something is running already. Wait for it or stop it first.", 409);
                 }
 
-                await options.changeProject?.();
+                const { folder } = await readBody(request);
+
+                await options.changeProject?.(typeof folder === "string" ? projectOf(path.resolve(folder)) : undefined);
                 send(response, 200, "{}");
                 return;
+            }
             case "POST /api/control": {
                 const { command } = await readBody(request);
 

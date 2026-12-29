@@ -1662,7 +1662,21 @@ $("loadTests").onclick = guarded(async () => {
     if (folder) {
         const known = new Set(state.files.map(f => f.file));
 
-        state = await send("POST", "/api/tests", { folder });
+        try {
+            state = await send("POST", "/api/tests", { folder });
+        }
+        catch (e) {
+            if (e.status !== 409 || !state.canChangeProject) {
+                throw e;
+            }
+
+            if (await ask({ title: t("ownProject"), text: t("ownProjectText"), ok: t("openProject") })) {
+                await send("POST", "/api/project", { folder });
+            }
+
+            return;
+        }
+
         render();
         tell(t("loadedNow", state.files.filter(f => !known.has(f.file)).reduce((sum, f) => sum + f.scenarios.length, 0)));
     }

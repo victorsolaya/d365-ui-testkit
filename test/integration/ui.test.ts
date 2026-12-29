@@ -403,6 +403,19 @@ describe("The page", () => {
             await page.locator("#askOk").click();
             await page.getByText("No hay pruebas en").waitFor();
 
+            // Another project has sentences of its own, which this one does not know
+            const own = path.join(other, "own");
+
+            await mkdir(path.join(own, "cases"), { recursive: true });
+            await writeFile(path.join(own, "d365-test.config.json"), "{}");
+            await writeFile(path.join(own, "cases", "x.d365.md"), "# X\n\n## X\n- Guardar\n");
+            await button("Cargar pruebas de otra carpeta").click();
+            await page.locator("#askValue").fill(path.join(own, "cases"));
+            await page.locator("#askOk").click();
+            await page.getByText("es un proyecto propio").waitFor();
+            expect((await config()).scenarios ?? []).not.toContain(path.join(own, "cases"));
+            await rm(own, { recursive: true });
+
             await button("Cargar pruebas de otra carpeta").click();
             await page.locator("#askValue").fill(other);
             await page.locator("#askOk").click();

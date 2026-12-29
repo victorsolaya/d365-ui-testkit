@@ -292,6 +292,7 @@ const SPANISH: Array<[string, string]> = [
     ["There are no tests in {0}. Tests are files with a name like login.spec.ts, for Playwright, or login.d365.md", "No hay pruebas en {0}. Las pruebas son archivos con un nombre como login.spec.ts, de Playwright, o login.d365.md"],
     ["Playwright Test ended with an error", "Playwright Test ha terminado con un error"],
     ["Playwright did not run this test. Either a test which it depends on failed, another one has test.only, or its playwright.config leaves it out, see testDir, testMatch, testIgnore and grep.", "Playwright no ha ejecutado esta prueba. O ha fallado otra de la que depende, u otra tiene test.only, o su playwright.config la deja fuera: mira testDir, testMatch, testIgnore y grep."],
+    ["{0} is a project of its own, with its own environment and sentences. Open it as a project: with \"Open another project\" in the settings of the program, or with \"d365-test ui\" in that folder.", "{0} es un proyecto propio, con su entorno y sus frases. Ábrelo como proyecto: con «Abrir otro proyecto» en los ajustes del programa, o con \"d365-test ui\" en esa carpeta."],
     ["This folder is not shown any more", "Esta carpeta ya no se muestra"],
     ["Playwright Test is missing for the tests in {0}. Run there: npm install -D @playwright/test", "Falta Playwright Test para las pruebas de {0}. Ejecuta allí: npm install -D @playwright/test"],
     ["Passed only when it was tried again ({0} times)", "Solo ha sido correcta al repetirla ({0} intentos)"],

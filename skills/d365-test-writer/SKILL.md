@@ -58,6 +58,8 @@ Steps are **not** interpreted by a language model. A deterministic engine matche
 - Names of created records contain `{{random}}`, so that runs do not collide. The value stays the same within a scenario, so it can be checked later.
 - Put field names and values in double quotes when they have several words or contain words of the sentence itself (to, in, is, a, en, es).
 - Prefer creating preconditions through the API (`Create an account via API as customer` with a table of columns) over clicking through forms: it is faster and more stable. `Prepare an account with 3 contacts as customer` creates related records whose values don't matter. Remembered records can be used for lookups (`parentcustomerid: {{customer}}`), and `Delete all test data` in the cleanup removes everything which was created this way.
+- Dialogs, web resources and other parts of the screen without a field of the form have sentences of their own: `In the dialog, set "Reason" to "Too expensive"`, `Click "Send" in the dialog`, `On the screen, click "Calculate"`.
+- If the same label exists several times on a form, open the tab of the field first, or use its logical name.
 - After acting, always check something: a value, a state (locked, required, visible), a message, a count.
 
 ## Credentials

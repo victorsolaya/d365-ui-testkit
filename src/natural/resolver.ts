@@ -68,12 +68,25 @@ export const resolveField = (form: FormDescription, name: string): FieldReferenc
         attributeNames = visible.length ? visible : attributeNames;
     }
 
+    // Phone on the first tab and "do not phone" on another one have the same label in every new environment. The open tab is the one the user sees.
+    if (attributeNames.length > 1) {
+        const open = new Set(form.tabs.filter(t => t.expanded).map(t => t.name));
+        const shown = unique(byLabel.filter(c => c.visible && (!c.tab || open.has(c.tab))).map(c => c.attribute!));
+
+        attributeNames = shown.length ? shown : attributeNames;
+    }
+
     if (attributeNames.length === 1) {
         return toFieldReference(form, form.attributes.find(a => a.name === attributeNames[0])!);
     }
 
     if (attributeNames.length > 1) {
-        throw new Error(`There are ${attributeNames.length} fields labeled "${name}" on the form. Use the logical name instead: ${attributeNames.join(", ")}`);
+        throw new Error(`There are ${attributeNames.length} fields labeled "${name}" on the form. Open the tab of the one you mean first, or use its logical name: ${attributeNames.map(a => {
+            const { tabLabel, sectionLabel } = byLabel.find(c => c.attribute === a)!;
+            const place = [tabLabel, sectionLabel].filter(Boolean).join(" › ");
+
+            return place ? `${a} (${place})` : a;
+        }).join(", ")}`);
     }
 
     if (!form.attributes.length) {

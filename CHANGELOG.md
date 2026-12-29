@@ -1,5 +1,53 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The window writes tests with AI, from a description or from an Excel or CSV file with use cases.
+- `import <file>` does the same on the command line, one scenario for each use case.
+- `run --video` films each scenario, the videos are part of the HTML report. In the window each run keeps its own report.
+- `generate` works without an API key if Claude Code is installed and signed in.
+- `d365-test` without a command opens the window.
+- **The window is an app now**, with tests, results and settings of its own:
+  - tests are put together step by step, with the names of the real form to choose from, or edited as text. The AI proposes changes, which are shown before anything is written.
+  - a run shows the browser live, and can be paused, continued step by step and stopped. The cleanup always runs.
+  - results are kept with pictures, videos and the reason of each failure, can be saved as PDF or opened in Excel, and wrong names can be corrected with a click.
+  - reports, pictures and videos go to any folder.
+  - it signs in by itself with a user and a password which are kept encrypted for your Windows account, and prefers the password if Microsoft asks for an approval on the phone. With the key of an authenticator app it types the codes as well.
+- **A desktop app for Windows** in the folder `desktop`, for people without Node.js.
+- Sentences for any dialog and any part of the screen, e.g. "In the dialog, set ... to ...", "On the screen, click ...", for uploading files, for pressing keys, and for the stages of a process.
+- `report <folder>` saves the report of a run as PDF, `closeHints` closes the hints of Microsoft on new features.
+- Recordings end with "Delete all test data", which only deletes what the run itself created.
+- Messages, reports and the Excel file of the window are in Spanish if the project is. Reports tell the environment, the app and the user.
+- Results tell which records a test left behind, and the editor offers to delete them at the end.
+- `run --skip-invalid` runs the other files if sentences of a file are not understood, and counts its scenarios as failed.
+- Recordings also write down what is done in dialogs and in quick create forms, and new records of subgrids.
+- "Cancel the quick create", and "The quick create for contact is open", which also waits for a form which a button opens late.
+- Block quotes below the heading of a scenario, where the AI says what it could not express, are shown in the steps, the results and the report.
+
+### Changed
+
+- **Numbers like "1.500" and dates which do not exist are refused** instead of being taken for 1.5 or for a day of the next month. The message says how to write them. "1.500.000" and "1.500,00" are still understood.
+- Quotes inside of a value are a part of it, e.g. Set Name to "Pipe "XL" red".
+- "Delete all test data" also deletes the records which the scenario created by saving a form.
+- `run --propose-fixes` only changes a name where a sentence uses it as one, not where the same word is a value.
+- A cleanup step whose variable got no value, as the scenario failed before, is skipped instead of failing as well.
+- `d365-test ui` says what to do next and highlights that button. The app is chosen from a list after signing in, tests can also be written by hand, with a list of sentences to pick from, and the language can be changed at any time.
+
+### Fixed
+
+- "Remember the record" and the cleanup after saving a quick create form mean the new record, and never the one which was open behind it.
+- Recording did not see any field of a form if it was read while Dynamics 365 was still loading it.
+- `login` saves the session as soon as somebody has signed in. It waited until D365 stopped loading, for up to a minute, and lost the session if the window was closed meanwhile. It also says where it waits for you to sign in.
+- Names and values below "Fill in the form" can be in quotes, as in every other sentence. The quotes were taken as a part of the name.
+- Signing in with user and password works with the current sign in page of Microsoft, which has a second password field outside of the screen.
+- The window uses Chrome or the browser of Playwright. Edge closes itself while a work account signs in for the first time.
+- "Delete {{customer}} via API" does not fail for records which are already gone if Dynamics 365 is not in English.
+- "Se muestra la notificación ..." checks the notifications of the form. "Se" was taken for the name of a field.
+- A field whose label exists several times, e.g. "Phone", is the one on the open tab.
+- If a dialog of Dynamics 365 covers a form, the message tells what it says.
+
 ## 2.0.0-beta.2 (2026-12-28)
 
 ### Added

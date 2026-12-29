@@ -31,6 +31,13 @@ export interface StepTable {
     rows: Array<Array<string>>;
 }
 
+/** A record which a scenario created */
+export interface SavedRecord {
+    id: string;
+    entityType: string;
+    name?: string;
+}
+
 /** The Power Pages site which belongs to the environment */
 export interface PortalOptions {
     /** Address of the site, for opening its pages by their path */
@@ -55,7 +62,14 @@ export interface StepContext {
     /** Take these pictures again instead of comparing */
     updateBaselines?: boolean;
     /** Records which the scenario created through the Web API, for removing them */
-    created: Array<{ id: string; entityType: string }>;
+    created: Array<SavedRecord>;
+    /** New records which the scenario saved in a form. If it ends before it could remember them, its cleanup does not know them. */
+    saved: Array<SavedRecord>;
+    /**
+     * The quick create form which was saved last: the id of the record behind it ("" if there was none), and its own record unless D365 did not tell it.
+     * Empty as soon as another page is opened.
+     */
+    quickCreate: { behind?: string; record?: SavedRecord };
     /** The website (Power Pages) which the scenario has open next to D365 */
     website: {
         page?: playwright.Page;

@@ -115,7 +115,8 @@ const NEW = "(neuen|neues|neuer|neue)";
 const RECORD_SUFFIX = "[(| |-)(formular|datensatz)]";
 
 const DE_WEB = webSentences({
-    on: { website: "(auf|in|im) ~(website|webseite|portal)", custom: "(auf|in) ~(benutzerdefinierten seite|canvas-app|canvas app)" },
+    on: { website: "(auf|in|im) ~(website|webseite|portal)", custom: "(auf|in) ~(benutzerdefinierten seite|canvas-app|canvas app)", dialog: `(in|im) ${DE.dialog}`, screen: "(auf|am) ~bildschirm" },
+    upload: `(lade|laden)${YOU} {file!} (mit|in|bei|über) ~[schaltfläche |feld ]{name!} hoch`,
     click: `(klicke|klicken|drücke|drücken|wähle|wählen|öffne|öffnen)${YOU}[ auf] ~[schaltfläche |link |registerkarte ]`,
     set: [`(setze|setzen|fülle|füllen)${YOU} ~[feld ]{field+} (auf|mit) {value*}`, `(gib|geben|schreibe|schreiben|wähle|wählen)${YOU} {value+} (in|bei|für|als) ~[feld ]{field!}[ ein| aus]`],
     shown: "(wird angezeigt|ist sichtbar|erscheint|ist zu sehen|sehe ich)",
@@ -207,6 +208,16 @@ export const de: LanguagePack = {
         ],
         examples: ["Als Vertriebsmitarbeiter", "Fahre als \"Vertriebsleiter\" fort"]
     },
+    "dialog.closeHints": {
+        description: "Schließt Hinweise auf neue Funktionen und andere Meldungen von Microsoft, die die App verdecken. Wartet einige Sekunden darauf und macht nichts, wenn es keine gibt.",
+        patterns: [`(schließe|schliesse|schließen|schliessen)${YOU} ~(hinweise|meldungen|tipps) von microsoft`],
+        examples: ["Schließe die Hinweise von Microsoft"]
+    },
+    "keys.press": {
+        description: "Drückt eine Taste oder eine Kombination wie Strg+S, dort wo der Cursor steht.",
+        patterns: [`(drücke|drücken)${YOU} ~taste {key*}`],
+        examples: ["Drücke die Taste Enter"]
+    },
     "dialog.confirm": {
         description: "Bestätigt den Dialog.",
         patterns: [
@@ -235,6 +246,20 @@ export const de: LanguagePack = {
             `${DE.open} ~{app+} (anwendung|app)`
         ],
         examples: ["Öffne die App \"Vertriebshub\""]
+    },
+    "navigation.cancelQuickCreate": {
+        description: "Schließt die Schnellerfassung ohne zu speichern und verwirft die Eingaben.",
+        patterns: [
+            "~(schnellerfassungsformular|schnellerfassung|schnellerstellung) (abbrechen|schließen|verwerfen)",
+            `(schließe|schließen|verwirf|verwerfen|beende|beenden)${YOU} ~(schnellerfassungsformular|schnellerfassung|schnellerstellung)`,
+            "(brich|breche)[ ich] ~(schnellerfassungsformular|schnellerfassung|schnellerstellung) ab"
+        ],
+        examples: ["Schließe die Schnellerfassung"]
+    },
+    "checks.quickCreate": {
+        description: "Prüft, ob die Schnellerfassung einer Tabelle offen ist, und wartet darauf.",
+        patterns: [`${DE.check}~(schnellerfassung|schnellerstellung) (für|von) ~{entity+} ist (geöffnet|offen)`, `${DE.checkThat}~(schnellerfassung|schnellerstellung) (für|von) ~{entity+} (geöffnet|offen) ist`],
+        examples: ["Die Schnellerfassung für Kontakt ist geöffnet"]
     },
     "navigation.quickCreate": {
         description: "Öffnet die Schnellerfassung für eine Tabelle.",
@@ -462,6 +487,16 @@ export const de: LanguagePack = {
         description: "Aktiviert den geöffneten Datensatz.",
         patterns: [`(reaktiviere|reaktivieren|aktiviere|aktivieren)${YOU} ~[aktuellen ]datensatz`, "~[aktuellen ]datensatz (reaktivieren|aktivieren)"],
         examples: ["Aktiviere den Datensatz"]
+    },
+    "process.moveTo": {
+        description: "Geht im Geschäftsprozessfluss vor oder zurück, bis eine Phase aktiv ist. Der Datensatz muss gespeichert sein.",
+        patterns: [`(gehe|gehen|wechsle|wechseln)${YOU} (zur|zu der|in die) (phase|stufe) {stage*}`],
+        examples: ["Gehe zur Phase \"Vorschlagen\""]
+    },
+    "process.switch": {
+        description: "Wechselt zu einem anderen Geschäftsprozessfluss.",
+        patterns: [`(wechsle|wechseln)${YOU} (zum|zu dem) (geschäftsprozessfluss|geschäftsprozess|prozess) {name*}`],
+        examples: ["Wechsle zum Prozess \"Überholspur\""]
     },
     "process.move": {
         description: "Wechselt die Phase des Geschäftsprozessflusses oder schließt ihn ab.",
@@ -777,7 +812,7 @@ export const de: LanguagePack = {
         examples: ["Verknüpfe {{firma}} mit {{lead}} über accountleads_association"]
     },
     "data.cleanup": {
-        description: "Löscht alle Datensätze, die das Szenario über die API angelegt hat, den letzten zuerst. Ideal zum Aufräumen.",
+        description: "Löscht alle Datensätze, die das Szenario über die API oder in einem Formular angelegt hat, den letzten zuerst. Ideal zum Aufräumen.",
         patterns: ["(lösche|löschen|entferne|entfernen) alle (testdaten|angelegten datensätze|erstellten datensätze)", "alle (testdaten|angelegten datensätze|erstellten datensätze) (löschen|entfernen)"],
         examples: ["Lösche alle Testdaten"]
     },
@@ -814,17 +849,22 @@ export const de: LanguagePack = {
     "website.shows": {
         description: "Prüft, ob die Website oder benutzerdefinierte Seite einen Text zeigt.",
         patterns: DE_WEB.shows,
-        examples: ["Auf der Website, \"Danke\" wird angezeigt", "Auf der benutzerdefinierten Seite, \"Fehler\" wird nicht angezeigt"]
+        examples: ["Auf der Website, \"Danke\" wird angezeigt", "Auf der benutzerdefinierten Seite, \"Fehler\" wird nicht angezeigt", "\"Senden\" wird angezeigt im Dialog"]
     },
     "website.click": {
         description: "Klickt auf eine Schaltfläche, einen Link oder Text der Website oder benutzerdefinierten Seite.",
         patterns: DE_WEB.click,
-        examples: ["Auf der Website, klicke auf \"Senden\"", "Auf der benutzerdefinierten Seite, klicke auf \"IconButton_Accept1\""]
+        examples: ["Auf der Website, klicke auf \"Senden\"", "Auf der benutzerdefinierten Seite, klicke auf \"IconButton_Accept1\"", "Klicke auf \"Senden\" im Dialog", "Auf dem Bildschirm, klicke auf \"Berechnen\""]
     },
     "website.set": {
         description: "Füllt ein Feld der Website oder benutzerdefinierten Seite aus: Text, Liste oder Kontrollkästchen.",
         patterns: DE_WEB.set,
-        examples: ["Auf der Website, setze \"E-Mail\" auf \"anna@example.com\"", "Auf der benutzerdefinierten Seite, gib \"Contoso\" in \"Name\" ein"]
+        examples: ["Auf der Website, setze \"E-Mail\" auf \"anna@example.com\"", "Auf der benutzerdefinierten Seite, gib \"Contoso\" in \"Name\" ein", "Im Dialog, setze \"Grund\" auf \"Zu teuer\""]
+    },
+    "website.upload": {
+        description: "Lädt eine Datei mit einer Schaltfläche oder einem Feld der Website, der benutzerdefinierten Seite, des Dialogs oder des Bildschirms hoch. Der Pfad der Datei beginnt im Ordner der Tests.",
+        patterns: DE_WEB.upload,
+        examples: ["Im Dialog, lade \"dateien/angebot.pdf\" mit \"Datei auswählen\" hoch"]
     },
     "website.hasValue": {
         description: "Prüft den Wert eines Feldes der Website oder benutzerdefinierten Seite.",

@@ -131,7 +131,7 @@
             collectionName: { en: "Opportunities", es: "Oportunidades" },
             primaryName: "name",
             primaryId: "opportunityid",
-            process: { name: { en: "Opportunity Sales Process", es: "Proceso de ventas de oportunidad" }, stages: [{ en: "Qualify", es: "Calificar" }, { en: "Develop", es: "Desarrollar" }, { en: "Propose", es: "Proponer" }, { en: "Close", es: "Cerrar" }] },
+            process: { name: { en: "Opportunity Sales Process", es: "Proceso de ventas de oportunidad" }, other: { en: "Fast Track", es: "Vía rápida" }, stages: [{ en: "Qualify", es: "Calificar" }, { en: "Develop", es: "Desarrollar" }, { en: "Propose", es: "Proponer" }, { en: "Close", es: "Cerrar" }] },
             forms: [{ id: "c9e7ec2d-efca-4e4c-b3e3-f63c4bba5e4b", label: { en: "Opportunity", es: "Oportunidad" } }],
             attributes: {
                 name: { type: "string", required: "required", label: { en: "Topic", es: "Tema" } },
@@ -534,7 +534,10 @@
                         return { savedEntityReference: { entityType: form.entityName, id: record[form.meta.primaryId], name: record[form.meta.primaryName] } };
                     })),
                     process: form.meta.process ? {
-                        getActiveProcess: () => ({ getName: () => t(form.meta.process.name) }),
+                        getActiveProcess: () => ({ getName: () => t(form.fastTrack ? form.meta.process.other : form.meta.process.name) }),
+                        getActivePath: () => new Collection(form.meta.process.stages.map(stage => ({ getName: () => t(stage) }))),
+                        getEnabledProcesses: (callback) => void work().then(() => callback({ p1: t(form.meta.process.name), p2: t(form.meta.process.other) })),
+                        setActiveProcess: (id, callback) => void work().then(() => { form.fastTrack = id === "p2"; form.stage = 0; form.render(); callback("success"); }),
                         getActiveStage: () => ({ getName: () => t(form.meta.process.stages[form.stage]) }),
                         moveNext: (callback) => void work().then(() => callback(form.moveStage(1))),
                         movePrevious: (callback) => void work().then(() => callback(form.moveStage(-1))),
@@ -621,6 +624,7 @@
 
             const overflow = el("ul", { "data-id": "OverflowFlyout", id: "__flyoutRootNode", class: "flyout", hidden: true, role: "menu" }, [
                 button(`${prefix}.Delete`, label("Delete", "Eliminar"), undefined, () => { overflow.hidden = true; void this.deleteRecord(form); }),
+                form.entityName === "account" ? button("account|NoRelationship|Form|fake.account.RequestApproval", label("Request Approval", "Solicitar aprobación"), undefined, () => { overflow.hidden = true; this.requestApproval(form); }) : null,
                 button(`${prefix}.Assign`, label("Assign", "Asignar"), undefined, () => { overflow.hidden = true; })
             ]);
 
@@ -863,6 +867,30 @@
             );
         },
 
+        /** A dialog of a customizer, with fields and buttons of its own and a part of it in a frame */
+        requestApproval(form) {
+            const text = (en, es) => lang === "es" ? es : en;
+            const frame = el("iframe", { title: "terms", style: "width: 100%; height: 60px; border: 0" });
+            const comment = el("textarea", { "aria-label": text("Comment", "Comentario") });
+            const reason = el("select", { "aria-label": text("Reason", "Motivo") }, [text("Discount", "Descuento"), text("New customer", "Cliente nuevo")].map(o => el("option", { text: o })));
+            const file = el("input", { type: "file", "aria-label": text("Attachment", "Adjunto") });
+            frame.srcdoc = `<button onclick="this.textContent = 'OK'">${text("Accept terms", "Aceptar condiciones")}</button>`;
+            const dialog = el("div", { role: "dialog", id: "dialogView_approval", class: "dialog", "aria-modal": "true" }, [
+                el("h2", { text: text("Request Approval", "Solicitar aprobación") }), reason, comment, file, frame,
+                el("div", { class: "dialog-buttons" }, [
+                    el("button", { text: text("Send", "Enviar"), onclick: () => { form.attribute("description").setValueSilently([reason.value, comment.value, file.files[0]?.name].filter(Boolean).join(" / ")); dialog.remove(); } }),
+                    el("button", { text: text("Later", "Más tarde"), onclick: () => dialog.remove() })
+                ])
+            ]);
+            dialogHost().appendChild(dialog);
+        },
+
+        /** Like the announcements of Microsoft: an icon closes them, and there is no other way */
+        showHint() {
+            const dialog = el("div", { role: "dialog", id: "dialogView_hint", class: "dialog", "aria-modal": "true" }, [el("h2", { text: "Meet the new Copilot" }), el("button", { "aria-label": "Close", onclick: () => dialog.remove() })]);
+            dialogHost().appendChild(dialog);
+        },
+
         notify(message) {
             const host = document.getElementById("notification-host");
             const notification = el("div", { class: "notification", "data-id": "notification", role: "alert", text: message });
@@ -873,6 +901,8 @@
         /** Resolves with false if the page is not left */
         async confirmLeave(skipDirtyCheck) {
             const form = this.quickCreateForm || this.mainForm;
+            // Some start pages ask although there is no form. Here, cancelling means staying.
+            if (config.leavePrompt && !form && !this.list && !await confirmDialog("", lang === "es" ? "¿Desea abandonar esta página?" : "Do you want to leave this page?")) { return false; }
             if (skipDirtyCheck || !form || !(form.isQuickCreate || form.isDirty())) { return true; }
 
             const save = await confirmDialog(
@@ -918,6 +948,7 @@
             this.mainForm = new FakeForm(options.entityName, record, { formId: options.formId, defaults: internal.defaults });
             if (internal.defaults) { this.mainForm.attributes.items.forEach(a => { if (internal.defaults[a.name] !== undefined) { a.dirty = true; } }); }
             this.renderForm(this.mainForm);
+            if (config.hints) { this.showHint(); }
             history.replaceState(null, "", `${location.pathname}?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(location.search)), pagetype: "entityrecord", etn: options.entityName, ...(record ? { id: record[metadata[options.entityName].primaryId] } : {}) })}`);
             return { savedEntityReference: [] };
         },
@@ -942,7 +973,12 @@
 
         finishQuickCreate(form, record) {
             const id = record[form.meta.primaryId];
+            const host = document.getElementById("quickcreate-host");
+            const closing = [...host.children];
             this.closeQuickCreate();
+            // Just like in UCI, it can be seen for a moment while the client API already has the form behind it
+            host.replaceChildren(...closing);
+            setTimeout(() => closing.forEach(e => e.remove()), 600);
             document.getElementById("notification-host").appendChild(el("div", { "data-id": `ToastNotification_quickcreate_${id}`, class: "notification", text: lang === "es" ? "Registro creado" : "Your changes were saved" }));
             if (this.quickCreateResolve) { this.quickCreateResolve({ savedEntityReference: [{ entityType: form.entityName, id, name: record[form.meta.primaryName] }] }); }
             if (this.mainForm) { this.mainForm.render(); }
@@ -1079,7 +1115,7 @@
             deleteRecord: (entity, id) => toXrmPromise(work().then(() => {
                 const records = table(entity);
                 const index = records.findIndex(r => cleanId(r[metadata[entity].primaryId]) === cleanId(id));
-                if (index < 0) { throw new Error(`${entity} with id ${id} does not exist`); }
+                if (index < 0) { throw Object.assign(new Error(lang === "es" ? "El registro no está disponible" : `${entity} with id ${id} does not exist`), { errorCode: 2147746327 }); }
                 records.splice(index, 1);
                 persist();
                 return { entityType: entity, id: cleanId(id) };

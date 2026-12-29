@@ -16,7 +16,10 @@ export const EnsureXrmGetter = async (page: playwright.Page) => {
 
         window.oss_Await = promise => new Promise((resolve, reject) => {
             promise.then(resolve, (e: any) => {
-                const message = [e?.title, e?.message].filter(part => typeof part === "string" && part).join(" - ");
+                const text = [e?.title, e?.message].filter(part => typeof part === "string" && part).join(" - ");
+                // The text is in the language of the user, only the code is the same for everybody
+                const code = typeof e?.errorCode === "number" && e.errorCode ? `0x${(e.errorCode >>> 0).toString(16)}` : "";
+                const message = text && code && !text.toLowerCase().includes(code) ? `${text} (${code})` : text;
 
                 reject(e instanceof Error ? e : new Error(message || JSON.stringify(e) || "Unknown error"));
             });

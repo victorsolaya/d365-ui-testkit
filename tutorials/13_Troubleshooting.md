@@ -78,6 +78,10 @@ export D365_UI_TEST_BROWSER_CHANNEL=msedge
 export D365_UI_TEST_BROWSER_PATH=/usr/bin/chromium
 ```
 
+## The browser closes itself while signing in
+
+Edge does this in a new profile once Dynamics 365 has accepted a work account. Use Chrome or the browser of Playwright for `d365-test login`, i.e. remove `"channel": "msedge"` and `D365_UI_TEST_BROWSER_CHANNEL`. The window of `d365-test ui` chooses the right one.
+
 ## I want to see what the test does
 
 ```bash

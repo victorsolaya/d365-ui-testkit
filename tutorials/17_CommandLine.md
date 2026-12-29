@@ -14,7 +14,7 @@ Use it as `npx d365-test <command> [options]`. `d365-test --version` prints the 
 
 | Command | What it does |
 | --- | --- |
-| `ui [folder]` | Opens a window for connecting, signing in, recording, editing and running scenarios. Without a folder: the current one if it has a config file, or else `d365-tests` in your home folder. `--no-open` only prints the address, `--port` sets the port. |
+| `ui [folder]` | Opens a window for connecting, signing in, creating, editing and running scenarios. `d365-test` without a command does the same in a terminal. Without a folder: the current one if it has a config file, or else `d365-tests` in your home folder. `--no-open` only prints the address, `--port` sets the port. See [21_App.md](./21_App.md). |
 | `run [files\|folders...]` | Runs scenarios (`*.d365.md`). Without paths: the `scenarios` setting, by default the folder `scenarios`. |
 | `check [files\|folders...]` | Checks scenarios without opening a browser: is every sentence understood? |
 | `steps` | Lists all sentences which are understood. |
@@ -26,6 +26,8 @@ Use it as `npx d365-test <command> [options]`. `d365-test --version` prints the 
 | `demo` | Runs the example scenarios against the simulated environment which ships with the package. |
 | `fake` | Serves the simulated environment, to try things out. |
 | `generate "<description>"` | Lets Claude write a scenario. See [19_AIAgents.md](./19_AIAgents.md). |
+| `import <file>` | Lets Claude write a scenario for each use case of an Excel or CSV file. See [19_AIAgents.md](./19_AIAgents.md). |
+| `report [folder]` | Saves the HTML report of a run as PDF. |
 | `mcp` | Starts the MCP server for AI agents. See [19_AIAgents.md](./19_AIAgents.md). |
 
 ### run
@@ -196,7 +198,7 @@ npx d365-test fake --port 4173
 
 `fake` serves the simulated environment until you press Ctrl+C. It is useful for trying scenarios, or as the target of a Playwright Test project. `--port` defaults to 4173.
 
-`run`, `describe` and `generate` also accept `--fake` to use the simulated environment instead of a real one.
+`run`, `describe`, `generate` and `import` also accept `--fake` to use the simulated environment instead of a real one.
 
 ## Options
 
@@ -219,7 +221,9 @@ npx d365-test fake --port 4173
 | `--watch` | Run a file again whenever it is saved | |
 | `--propose-fixes` | Write a patch if names were renamed | |
 | `--html` | Write a report with a screenshot of each step | |
+| `--video` | Film each scenario. The videos are in the folder `videos` next to the report, which shows them. Needs `npx playwright install ffmpeg` once, the window does that by itself. | |
 | `--trace` | Record a Playwright trace of each scenario | |
+| `--skip-invalid` | Run the other files if sentences of a file are not understood. Its scenarios count as failed | |
 | `--update-screenshots` | Take the pictures of "The form looks like ..." again | |
 | `--publish` | Send the results to the test plan in Azure DevOps | |
 | `--artifacts <folder>` | Folder for screenshots and reports | `reports` |
@@ -245,11 +249,14 @@ Options of single commands:
 | `--as <name>` | `login` | The test user whose session is saved |
 | `--file <file>` | `generate` | Take the description from a file |
 | `--work-item <id>` | `generate` | Take it from a work item or test case in Azure DevOps |
+| `--with-form` | `generate` | Find out from the description which form it is about, and use its real labels |
 | `--from-form` | `generate` | Propose tests for the form of `--table` |
 | `--port <n>` | `fake` | Port of the simulated environment (4173) |
 | `--force` | `init` | Replace files which exist |
-| `--out <file>` | `generate` | Write the scenario to a file |
-| `--model <name>` | `generate` | The Claude model |
+| `--out <file>` | `generate`, `import` | Write the scenario to a file. For `import` the folder for the scenarios, or with `--list` the file for the use cases |
+| `--list` | `import` | Only show the use cases which were found |
+| `--only <ids>` | `import` | Only these use cases, e.g. `TC-1,TC-2` |
+| `--model <name>` | `generate`, `import` | The Claude model |
 
 Passwords, MFA secrets and API keys have no option. They are only read from environment variables, so they do not end up in the shell history or in process lists.
 

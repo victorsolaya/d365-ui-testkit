@@ -71,7 +71,7 @@ describe("Other languages, fix proposals and the interactive mode", () => {
 
     test("proposes a patch for names which were renamed, and changes nothing", async () => {
         const file = path.join(folder, "renamed.d365.md");
-        const content = "# Renamed\n\nThe Acount Name matters.\n\n## A\n- Create a new account\n- Set Acount Name to \"X\"\n- Acount Name is \"X\"\n\n## B\n- Create a new account\n- Set \"Relationship Type\" to \"Custommer\"\n";
+        const content = "# Renamed\n\nThe Acount Name matters.\n\n## A\n- Create a new account\n- Set Acount Name to \"X\"\n- Acount Name is \"Acount Name\"\n\n## B\n- Create a new account\n- Set \"Relationship Type\" to \"Custommer\"\n";
 
         await writeFile(file, content);
 
@@ -82,6 +82,28 @@ describe("Other languages, fix proposals and the interactive mode", () => {
         expect(proposals.map(p => [p.wanted, p.suggestion, p.lines.map(l => l.line)])).toEqual([["Acount Name", "Account Name", [7, 8]], ["Custommer", "Customer", [12]]]);
         expect(patch).toContain("@@ -7 +7 @@\n-- Set Acount Name to \"X\"\n+- Set Account Name to \"X\"");
         expect(await readFile(file, "utf8")).toBe(content);
+    });
+
+    test("changes only what the message is about", async () => {
+        const file = path.join(folder, "kinds.d365.md");
+        const propose = async (content: string, message: string) => {
+            await writeFile(file, `# F\n\n## S\n${content}`);
+
+            // Only what is read from a result
+            const results = [{ file, scenarios: [{ failedStep: { line: 4, error: new Error(message) } }] }] as unknown as Parameters<typeof proposeFixes>[0];
+            const [proposal] = await proposeFixes(results);
+
+            return proposal?.lines.map(l => l.after) ?? [];
+        };
+
+        expect(await propose("- Set Categories to \"Inactive\", \"Active\"\n", "\"Active\" is not an option of \"Categories\". Did you mean: \"Enabled\"?")).toEqual(["- Set Categories to \"Inactive\", \"Enabled\""]);
+
+        const same = "- Open the tab \"Phone\"\n- Click the button \"Phone\"\n- Set Phone to \"1\"\n\n### Examples\n\n| a |\n| --- |\n| Phone |\n";
+
+        expect(await propose(same, "Field \"Phone\" was not found on this form. Did you mean: \"Main Phone\"?")).toEqual(["- Set Main Phone to \"1\""]);
+        // What the test itself calls that way stays, or its cleanup would not know the record any more
+        expect(await propose("- Open the account \"Phone\"\n- Remember the record as phone\n- Set Phone to \"1\"\n- Delete {{phone}} via API\n", "Field \"Phone\" was not found on this form. Did you mean: \"Main Phone\"?")).toEqual(["- Set Main Phone to \"1\""]);
+        expect(await propose(same, "Tab \"Phone\" was not found. Did you mean: \"Phones\"?")).toEqual(["- Open the tab \"Phones\""]);
     });
 
     test("the interactive mode runs sentences, explains mistakes and saves what worked", async () => {

@@ -27,7 +27,11 @@ Ese archivo es la prueba. Sin selectores, sin código y sin esperas manuales.
 npx d365-ui-testkit@beta ui
 ```
 
-Se abre una ventana en la que haces todo: pegas la dirección de tu Dynamics 365, inicias sesión una vez y ya puedes ejecutar el ejemplo, grabar pruebas usando la aplicación y editarlas. Solo hace falta [Node.js](https://nodejs.org) 22.12 o posterior. En Windows se usa el Edge instalado; en otros sistemas se descarga un navegador la primera vez. Si no tienes un entorno, marca «Probar sin entorno».
+Se abre una ventana en la que haces todo: pegas la dirección de tu Dynamics 365, inicias sesión una vez y ya puedes ejecutar pruebas y crear otras nuevas. Puedes contarle a la IA qué hay que probar, darle un Excel con tus casos de uso, grabar una prueba usando la aplicación o escribirla con una lista de frases. Cada ejecución guarda un informe con una captura de cada paso, y un vídeo si lo quieres. Solo hace falta [Node.js](https://nodejs.org) 22.12 o posterior. En Windows se usa el Chrome instalado; si no lo hay, se descarga un navegador la primera vez. Si no tienes un entorno, marca «Probar sin entorno».
+
+Para la IA necesitas [Claude Code](https://claude.com/claude-code) con la sesión iniciada, o credenciales de la API de Claude. Lo que describes, el texto del Excel y los nombres del formulario se envían a Claude.
+
+Para tenerlo como comando propio, instálalo una vez con `npm install -g d365-ui-testkit@beta`. Después, `d365-test` abre la ventana. Para quien no tenga Node.js, la carpeta `desktop` genera lo mismo como programa de Windows. [Cómo se usa la aplicación (en inglés)](./tutorials/21_App.md)
 
 Tus pruebas quedan en la carpeta `d365-tests` de tu usuario, o en la carpeta actual si ya tiene un `d365-test.config.json`. Son los mismos archivos que usa la línea de comandos.
 

@@ -40,7 +40,11 @@ That file is the test. No selectors, no code, no waiting logic. The same in Span
 npx d365-ui-testkit@beta ui
 ```
 
-A window opens in which you do everything: paste the address of your Dynamics 365, sign in once, then run the example, record tests by using the app, and edit them. Only [Node.js](https://nodejs.org) 22.12 or newer is needed. On Windows the installed Edge is used, elsewhere a browser is downloaded the first time. Without an environment, tick "Try without an environment".
+A window opens in which you do everything: paste the address of your Dynamics 365, sign in once, then run tests and create new ones. You can tell the AI what to test, give it an Excel file with your use cases, record a test by using the app, or write it from a list of sentences. Each run keeps a report with a picture of every step, and a video if you want one. Only [Node.js](https://nodejs.org) 22.12 or newer is needed. On Windows the installed Chrome is used, otherwise a browser is downloaded the first time. Without an environment, tick "Try without an environment".
+
+For the AI you need [Claude Code](https://claude.com/claude-code), signed in, or credentials for the Claude API. What you describe, the text of the Excel file and the names on the form are sent to Claude.
+
+To have it as a command of its own, install it once with `npm install -g d365-ui-testkit@beta`. Then `d365-test` opens the window. For people without Node.js, the folder `desktop` builds the same as a program for Windows. [How to use the app](./tutorials/21_App.md)
 
 Your tests are in the folder `d365-tests` of your home folder, or in the current one if it has a `d365-test.config.json`. They are the same files which the command line below uses.
 

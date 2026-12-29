@@ -35,21 +35,27 @@ const navigationCancelled = 2415919106;
 export class Navigation extends XrmModule {
     /**
      * Closes a quick create form which is still open. D365 doesn't leave the page while there is one, and doesn't always report that.
+     *
+     * @param settings How to handle the question about unsaved changes. Default is discarding them.
+     * @returns Whether there was one
      */
-    private async closeQuickCreate(settings?: NavigationSettings) {
+    closeQuickCreate = async (settings?: NavigationSettings): Promise<boolean> => {
         const cancel = this._page.locator(D365Selectors.QuickCreate.cancel).filter({ visible: true }).first();
 
         if (await cancel.isVisible()) {
             // Asks what to do with the changes, if there are any
             await this.handlePopUpOnNavigation(cancel.click().then(() => cancel.waitFor({ state: "hidden", timeout: this.xrmUiTest.settings.timeout })), settings);
+            return true;
         }
-    }
+
+        return false;
+    };
 
     private async openForm(options: Xrm.Navigation.EntityFormOptions, settings?: FormNavigationSettings) {
         await EnsureXrmGetter(this._page);
         await this.closeQuickCreate(settings);
 
-        const open = async () => {
+        const open = async (answer = settings) => {
             let isCancelled = false;
 
             const navigation = this._page.evaluate(([options, cancelledCode]) => {
@@ -62,7 +68,7 @@ export class Navigation extends XrmModule {
                 }));
             }, [{ ...options, formId: settings?.formId || undefined }, navigationCancelled] as [Xrm.Navigation.EntityFormOptions, number]).then(result => { isCancelled = result; });
 
-            const popUpShown = await this.handlePopUpOnNavigation(navigation, settings);
+            const popUpShown = await this.handlePopUpOnNavigation(navigation, answer);
 
             return { isCancelled, popUpShown };
         };
@@ -73,6 +79,11 @@ export class Navigation extends XrmModule {
         if (result.isCancelled && !result.popUpShown) {
             await this.openEntityList(options.entityName as string, undefined, settings);
             result = await open();
+        }
+
+        // "Cancel" discards the changes of a form. Other pages only ask whether to leave them, where it means staying.
+        if (result.isCancelled && result.popUpShown && !settings?.popUpAction) {
+            result = await open({ ...settings, popUpAction: "confirm" });
         }
 
         if (result.isCancelled) {
@@ -203,8 +214,14 @@ export class Navigation extends XrmModule {
                 return window.oss_Await(navigation).then(() => undefined);
             }, [pageInput, navigationOptions, opensDialog] as [PageInput, Xrm.Navigation.NavigationOptions | undefined, boolean]);
 
-            await this.handlePopUpOnNavigation(navigationPromise, settings);
+            const popUpShown = await this.handlePopUpOnNavigation(navigationPromise, settings);
+
             await this.xrmUiTest.waitForIdleness();
+
+            // Nobody tells that a list was not opened, see openForm
+            if (popUpShown && !settings?.popUpAction && pageInput.pageType === "entitylist" && await this.xrmUiTest.Grid.getEntityName().catch(() => undefined) !== pageInput.entityName) {
+                await this.navigateTo(pageInput, navigationOptions, { popUpAction: "confirm" });
+            }
         }
         catch (e) {
             throw new RethrownError(`Error when navigating to ${JSON.stringify(pageInput)}`, e);

@@ -65,6 +65,10 @@ export interface D365TestConfig {
     viewport?: { width: number; height: number };
     /** Variables which are available in every scenario as {{name}} */
     variables?: Record<string, unknown>;
+    /** JavaScript files with sentences of your own. Each one exports a step like those for defineStep, or an array of them. */
+    steps?: Array<string>;
+    /** Close hints on new features and other messages of Microsoft whenever they show up. Dialogs of your own which only have an icon for closing are closed as well. */
+    closeHints?: boolean;
 }
 
 type Defaulted = "browser" | "headless" | "scenarios" | "artifactsDir" | "session" | "timeout" | "settleTime" | "assertTimeout" | "language" | "viewport";
@@ -90,7 +94,13 @@ export const DEFAULT_CONFIG: Required<Pick<D365TestConfig, Defaulted>> = {
 export const sessionFileOf = (user: string, { users, session = DEFAULT_CONFIG.session }: Pick<D365TestConfig, "users" | "session"> = {}): string => {
     const configured = Object.entries(users ?? {}).find(([name]) => foldText(name) === foldText(user))?.[1];
 
-    return configured ?? path.join(path.dirname(session), `${foldText(user).replace(/[^\p{L}\p{N}_-]+/gu, "-")}.json`);
+    const file = configured ?? path.join(path.dirname(session), `${foldText(user).replace(/[^\p{L}\p{N}_-]+/gu, "-")}.json`);
+
+    if (path.resolve(file).toLowerCase() === path.resolve(session).toLowerCase()) {
+        throw new Error(`The test user can't be called "${user}", as the main session is kept under this name. Choose another name.`);
+    }
+
+    return file;
 };
 
 /**

@@ -89,6 +89,14 @@ describe("d365-test command line", () => {
     });
 
     test("run refuses to start a browser for a scenario with mistakes", async () => {
+        await writeFile("tagged.d365.md", "# Tagged\n\n## One @smoke\n- Sav\n\n## Two\n- Sav\n\n## Three @smoke @skip\n- Sav\n");
+
+        // A file with mistakes counts as failed, but only what was asked for
+        const { out: tagged } = await run("run", "tagged.d365.md", "--skip-invalid", "--tags", "smoke", "--fake", "--no-junit");
+
+        expect(tagged).toContain("One");
+        expect(tagged).not.toMatch(/Two|Three/);
+
         await writeFile("broken.d365.md", "# Broken\n\n## Typo\n- Make me a coffee\n");
 
         const result = await run("run", "broken.d365.md", "--fake");
@@ -116,7 +124,7 @@ describe("d365-test command line", () => {
         expect(first.code).toBe(0);
         expect(config).toMatchObject({ url: "https://contoso.crm4.dynamics.com", language, scenarios: ["scenarios"] });
         expect(existsSync(path.join("scenarios", scenario))).toBe(true);
-        expect(await readFile(".gitignore", "utf8")).toBe("node_modules\n.env\n.auth/\nreports/\n");
+        expect(await readFile(".gitignore", "utf8")).toBe("node_modules\n.env\n.auth/\nreports/\nuse-cases/\n.deleted/\n");
         expect(await readFile(".env.example", "utf8")).not.toMatch(/PASSWORD=.+/);
         expect(JSON.parse(await readFile(".mcp.json", "utf8"))).toEqual({ mcpServers: { d365: { command: "npx", args: ["-y", "-p", "d365-ui-testkit", "d365-test", "mcp"] } } });
         expect(await readFile(path.join(".claude", "skills", "d365-test-writer", "SKILL.md"), "utf8")).toContain("name: d365-test-writer");

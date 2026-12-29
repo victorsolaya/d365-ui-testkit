@@ -1,8 +1,19 @@
+import { ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 import { STOPPED, StepPhase } from "../natural/runner";
 
 export { STOPPED };
+
+/** Ends a program which we started, with everything it started itself, like browsers. Windows knows no signal which it could react to. */
+export const endTree = (child: ChildProcess): void => {
+    if (process.platform === "win32" && child.pid && child.exitCode === null) {
+        spawn("taskkill", ["/pid", `${child.pid}`, "/t", "/f"], { windowsHide: true, stdio: "ignore" }).once("error", () => child.kill());
+    }
+    else {
+        child.kill("SIGINT");
+    }
+};
 
 export interface RunControl {
     isStopped: () => boolean;

@@ -102,7 +102,8 @@ export const openSession = async (config: ResolvedConfig, options: SessionOption
         switchUser: fake ? () => xrm.open(url) : createUserSwitch(xrm, config),
         portal: fake ? { url: fake.portalUrl, credentials: () => fake.credentials } : portalOptions(config.portalUrl),
         close: async () => {
-            await xrm.close().catch(() => undefined);
+            // Chrome can take a long time to end. The results are complete, so nobody should wait for it. It is ended together with this process.
+            await Promise.race([xrm.close().catch(() => undefined), new Promise(resolve => { setTimeout(resolve, 3000).unref(); })]);
             await fake?.close();
         }
     };

@@ -164,6 +164,13 @@ const SPANISH: Array<[string, string]> = [
     ["Timed out after {0}ms while waiting for D365 to become idle. Current URL:", "Dynamics 365 no ha terminado de cargarse en {0} ms. Dirección:"],
     ["D365 cancelled the navigation. Is there a dialog, or a form which can't be saved?", "Dynamics 365 no ha cambiado de página. ¿Hay un diálogo abierto, o un formulario que no se puede guardar?"],
     ["Error when opening create form for '{0}'", "No se ha podido abrir el formulario para crear '{0}'"],
+    ["There was no picture to compare with. It was taken now: {0}. Check it and run the scenario again", "Todavía no había ninguna imagen con la que comparar. Se ha guardado esta: {0}. Mírala y ejecuta la prueba otra vez"],
+    ["Expected the form to look like {0}, but {1}% of it differ. See {2}-diff.png. If the change is intended, accept the new look: run with --update-screenshots", "El formulario no se ve como en {0}: ha cambiado un {1}%. Las diferencias están en {2}-diff.png. Si el cambio es correcto, acepta el nuevo aspecto"],
+    ["Expected the page to look like {0}, but {1}% of it differ. See {2}-diff.png. If the change is intended, accept the new look: run with --update-screenshots", "La página no se ve como en {0}: ha cambiado un {1}%. Las diferencias están en {2}-diff.png. Si el cambio es correcto, acepta el nuevo aspecto"],
+    ["{{{0}}} can't be used in a step, as it is a secret of the testkit. Signing in uses it by itself", "{{{0}}} no se puede usar en un paso, porque es un dato secreto. El inicio de sesión lo usa solo"],
+    ["There is no quick create form which could be cancelled", "No hay ninguna creación rápida abierta que se pueda cancelar"],
+    ["Expected the quick create form of {0} to be open, but there is none", "Se esperaba que la creación rápida de {0} estuviera abierta, pero no hay ninguna"],
+    ["Expected the quick create form of {0} to be open, but it is another form", "Se esperaba que la creación rápida de {0} estuviera abierta, pero es otro formulario"],
     ["Error when opening quick create form for '{0}'", "No se ha podido abrir la creación rápida de '{0}'"],
     ["Error when opening '{0}' record {1}", "No se ha podido abrir el registro de '{0}' {1}"],
     ["Error when opening the custom page '{0}'", "No se ha podido abrir la página personalizada '{0}'"],
@@ -281,7 +288,15 @@ const SPANISH: Array<[string, string]> = [
     // The window
     ["is not an address. Copy it from the browser, e.g. https://yourorg.crm4.dynamics.com", "no es una dirección. Cópiala del navegador, p. ej. https://tuorganizacion.crm4.dynamics.com"],
     ["The address has to start with https://", "La dirección tiene que empezar por https://"],
-    ["There is no scenario file \"{0}\"", "No existe la prueba \"{0}\""],
+    ["There is no test file \"{0}\"", "No existe la prueba \"{0}\""],
+    ["The folder \"{0}\" does not exist", "La carpeta \"{0}\" no existe"],
+    ["There are no tests in {0}. Tests are files with a name like login.spec.ts, for Playwright, or login.d365.md", "No hay pruebas en {0}. Las pruebas son archivos con un nombre como login.spec.ts, de Playwright, o login.d365.md"],
+    ["Playwright Test ended with an error", "Playwright Test ha terminado con un error"],
+    ["Playwright did not run this test. Either a test which it depends on failed, another one has test.only, or its playwright.config leaves it out, see testDir, testMatch, testIgnore and grep.", "Playwright no ha ejecutado esta prueba. O ha fallado otra de la que depende, u otra tiene test.only, o su playwright.config la deja fuera: mira testDir, testMatch, testIgnore y grep."],
+    ["{0} is a project of its own, with its own environment and sentences. Open it as a project: with \"Open another project\" in the settings of the program, or with \"d365-test ui\" in that folder.", "{0} es un proyecto propio, con su entorno y sus frases. Ábrelo como proyecto: con «Abrir otro proyecto» en los ajustes del programa, o con \"d365-test ui\" en esa carpeta."],
+    ["This folder is not shown any more", "Esta carpeta ya no se muestra"],
+    ["Playwright Test is missing for the tests in {0}. Run there: npm install -D @playwright/test", "Falta Playwright Test para las pruebas de {0}. Ejecuta allí: npm install -D @playwright/test"],
+    ["Passed only when it was tried again ({0} times)", "Solo ha sido correcta al repetirla ({0} intentos)"],
     ["This run does not exist any more", "Esta ejecución ya no existe"],
     ["This file does not exist any more", "Este archivo ya no existe"],
     ["This does not exist any more", "Esto ya no existe"],
@@ -343,6 +358,9 @@ export const translateMessage = (message: string, language?: StepLanguage): stri
     // Long ones first, as others can be a part of them
     compiled ??= [...SPANISH].sort(([a], [b]) => b.length - a.length).map(compile);
 
+    // Tests in code end with their place. Who reads them needs to know what was missing.
+    const isCode = /\n\([^()\n]+:\d+\)$/.test(text);
+
     // What is translated already must not be taken for a part of another message
     const done: Array<string> = [];
     const keep = (part: string) => `\uE000${done.push(part) - 1}\uE001`;
@@ -356,7 +374,7 @@ export const translateMessage = (message: string, language?: StepLanguage): stri
             // What is in quotes is a name or a value
             return !/["']/.test(spanish[at - 1] ?? "") && Object.hasOwn(WORDS, value) ? WORDS[value] : value;
         }));
-    }), text.replace(/(?:\w+\.)+\w+: Timeout (\d+)ms exceeded\.?(?:\n[\s\S]*)?$/, (_, ms: string) => `Dynamics 365 no ha respondido en ${Number(ms) / 1000} segundos. Lo que había que usar no está en la pantalla, o algo lo tapa. Mira la imagen del fallo.`)));
+    }), isCode ? text : text.replace(/(?:\w+\.)+\w+: Timeout (\d+)ms exceeded\.?(?:\n[\s\S]*)?$/, (_, ms: string) => `Dynamics 365 no ha respondido en ${Number(ms) / 1000} segundos. Lo que había que usar no está en la pantalla, o algo lo tapa. Mira la imagen del fallo.`)));
 
     // An empty list at the end of a message
     return translated === text ? text : translated.replace(/: (?:none|nothing)(?=$|[.\n]| \()/g, ": nada");

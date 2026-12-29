@@ -344,6 +344,28 @@ describe("Scenario files", () => {
         expect(scenarios.map(s => s.steps[0].text)).toEqual(["Set Name to «“a” and \"b\"»", "Set Name to “\"All\"”"]);
         expect(scenarios[0].steps[1].text).toBe("Search for \"Jane\" in “a” and \"b\" and select \"Jane Doe\"");
         expect(scenarios[0].notes).toEqual(["Left out: the price"]);
+        expect(parseFeature("# F\n> For all\n\n## A\n> Only A\n- Save\n\n## B\n- Save\n").scenarios.map(s => s.notes)).toEqual([["For all", "Only A"], ["For all"]]);
+    });
+
+    test("secrets of the testkit are no variables, and a backslash makes a normal text", () => {
+        expect(() => argFromText("{{env.D365_UI_TEST_PASSWORD}}", new Map())).toThrow("is a secret of the testkit");
+        expect(() => argFromText("x {{ env.D365_UI_TEST_SALES_MFA_SECRET }}", new Map())).toThrow("is a secret of the testkit");
+        expect(argFromText("\"https://a.b/\\{{env.PATH}}\"", new Map()).text).toBe("https://a.b/{{env.PATH}}");
+        expect(() => argFromText("{{énv.D365_UI_TEST_PASSWORD}}", new Map())).toThrow("is a secret of the testkit");
+        expect(argFromText("\"\\{{name}}\"", new Map()).text).toBe("{{name}}");
+        expect(argFromText("\"\\{{first name}} \\{{#if x}} \\{{{raw}}}\"", new Map()).text).toBe("{{first name}} {{#if x}} {{{raw}}}");
+        expect(validateFeature(parseFeature("# F\n\n## S\n- Set Website to \"\\{{{raw}}}\"\n"), defaultRegistry)).toEqual([]);
+        expect(validateFeature(parseFeature("# F\n\n## S\n- Set Website to \"\\{{name}}\"\n"), defaultRegistry)).toEqual([]);
+    });
+
+    test("several quoted words are one value in a text field, and a list in a field for choices", () => {
+        const arg = argFromText("“tipo” y \"recto\"", new Map());
+        const options = [{ text: "tipo", value: 1 }, { text: "recto", value: 2 }];
+
+        expect(coerceValue(arg, { name: "name", type: "string" } as FormAttributeInfo)).toEqual({ kind: "value", value: "“tipo” y \"recto\"" });
+        expect(valueMatches("“tipo” y \"recto\"", arg, { name: "name", type: "string" } as FormAttributeInfo)).toBe(true);
+        expect(valueMatches("tipo, recto", arg, { name: "name", type: "string" } as FormAttributeInfo)).toBe(false);
+        expect(coerceValue(arg, { name: "types", type: "multiselectoptionset", options } as FormAttributeInfo)).toEqual({ kind: "value", value: [1, 2] });
     });
 
     test("parses tables and nested lists", () => {

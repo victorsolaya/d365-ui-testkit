@@ -28,13 +28,21 @@ export const builtInVariable = (name: string): unknown => {
     }
 
     if (key.startsWith("env.")) {
-        return process.env[name.trim().slice(4)];
+        // They would end up in reports and records. Signing in reads them by itself.
+        const variable = name.trim().slice(4);
+
+        if (/^(d365_ui_test_.*(password|secret)|anthropic_|azure_devops_)/i.test(variable)) {
+            throw new Error(`{{env.${variable}}} can't be used in a step, as it is a secret of the testkit. Signing in uses it by itself`);
+        }
+
+        return process.env[variable];
     }
 
     return undefined;
 };
 
-const VARIABLE = /\{\{\s*([\p{L}\p{N}_.]+)\s*\}\}/gu;
+/** A backslash in front of {{ makes it a normal text, whatever follows: \{{name}} */
+export const VARIABLE = /\\\{\{|\{\{\s*([\p{L}\p{N}_.]+)\s*\}\}/gu;
 
 export const variableName = (text: string): string | undefined => {
     const match = /^\{\{\s*([\p{L}\p{N}_.]+)\s*\}\}$/u.exec((text ?? "").trim());
@@ -112,7 +120,7 @@ export const variableToText = (value: unknown): string => {
  * Replaces all {{variables}} inside a text
  */
 export const interpolate = (text: string, variables: Map<string, unknown>): string => {
-    return (text ?? "").replace(VARIABLE, (_, name: string) => variableToText(lookupVariable(name, variables)));
+    return (text ?? "").replace(VARIABLE, (_, name?: string) => name === undefined ? "{{" : variableToText(lookupVariable(name, variables)));
 };
 
 /**
@@ -145,7 +153,7 @@ export const argFromText = (raw: string, variables: Map<string, unknown>): StepA
     const inner = /^"(.*)"$/s.exec(trimmed) ?? /^“(.*)”$/s.exec(trimmed) ?? /^«(.*)»$/s.exec(trimmed);
     const text = interpolate(items.length > 1 ? trimmed : inner?.[1] ?? trimmed, variables);
 
-    return items.length > 1 ? { text: items.join(", "), quoted: false, items } : { text, quoted: !!inner, items: [text] };
+    return items.length > 1 ? { text: items.join(", "), quoted: false, items, source: text } : { text, quoted: !!inner, items: [text] };
 };
 
 const cleanNumber = (text: string) => text.replace(/[\s€$£%]/g, "").replace(/^\+/, "");
@@ -313,6 +321,9 @@ const isReference = (value: unknown): value is { id: string; entityType: string;
     return !!value && typeof value === "object" && "id" in value && "entityType" in value;
 };
 
+/** A text field has one value, so quotes between several words are a part of it */
+const asOneText = (arg: StepArg): string => arg.items.length > 1 ? arg.source ?? arg.text : arg.text;
+
 /**
  * Converts what was written in a step into the value which the attribute expects, depending on the type of the attribute
  */
@@ -380,7 +391,7 @@ export const coerceValue = (arg: StepArg, attribute: FormAttributeInfo): Coerced
             return { kind: "lookupByName", name: text };
         }
         default:
-            return value(text);
+            return value(asOneText(arg).trim());
     }
 };
 
@@ -474,7 +485,7 @@ export const valueMatches = (actual: unknown, expected: StepArg, attribute: Form
         }
         case "string":
         case "memo":
-            return `${actual as string}` === expected.text || `${actual as string}`.trim() === expected.text.trim();
+            return `${actual as string}` === asOneText(expected) || `${actual as string}`.trim() === asOneText(expected).trim();
         default:
             return actual === wanted;
     }

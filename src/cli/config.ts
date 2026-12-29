@@ -6,6 +6,9 @@ import type { BrowserName, XrmUiTest } from "../xrm/XrmUITest";
 
 export const CONFIG_FILE = "d365-test.config.json";
 
+/** The address of the example which `d365-test init` writes */
+export const isPlaceholder = (url?: string) => !url || new URL(url).hostname === "yourorg.crm4.dynamics.com";
+
 /**
  * Settings of the d365-test command line. They are read from d365-test.config.json, from environment variables (also from a .env file)
  * and from command line flags, the later ones winning.
@@ -33,6 +36,8 @@ export interface D365TestConfig {
     slowMo?: number;
     /** [scenarios] Files or folders with scenarios (*.d365.md) */
     scenarios?: Array<string>;
+    /** ["."] Folders in which the window looks for tests written in code for Playwright Test (*.spec.ts, *.test.ts) */
+    codeTests?: Array<string>;
     /** [reports] Folder for screenshots and reports */
     artifactsDir?: string;
     /** [reports/junit_d365.xml] JUnit report file. Set to false for writing none. */

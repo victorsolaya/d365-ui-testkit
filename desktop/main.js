@@ -30,8 +30,8 @@ const chooseFolder = async defaultPath => {
 };
 
 /** The .env file of a project is read once, so another project needs a new process */
-const changeProject = async () => {
-    const folder = await chooseFolder(process.cwd());
+const changeProject = async wanted => {
+    const folder = wanted ?? await chooseFolder(process.cwd());
 
     if (folder) {
         writeFileSync(settingsFile, JSON.stringify({ folder }));
@@ -110,7 +110,8 @@ if (app.requestSingleInstanceLock()) {
 
             ui = undefined;
             event.preventDefault();
-            closing.close().catch(() => undefined).finally(() => app.quit());
+            // A second quit never came to an end, and the program stayed without a window
+            closing.close().catch(() => undefined).finally(() => app.exit());
         }
     });
     app.whenReady().then(() => {

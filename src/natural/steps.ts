@@ -357,7 +357,7 @@ const plainText = (value: unknown, attribute: FormAttributeInfo): string => {
     }
 };
 
-const quote = (arg: StepArg) => arg.text === "" ? "empty" : `"${arg.text}"`;
+const quote = (arg: StepArg) => arg.text === "" ? "empty" : arg.items.length > 1 && arg.source ? arg.source : `"${arg.text}"`;
 
 const FIELD_STATE_TEXT: Record<string, string> = {
     visible: "visible", hidden: "hidden", editable: "editable", locked: "locked", required: "required", notRequired: "not required",
@@ -1609,6 +1609,7 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
             const entityType = await entity.getEntityName().catch(() => "");
             const wasNew = !!entityType && !await entity.getId();
             const isQuickCreate = await page.locator(D365Selectors.QuickCreate.root).filter({ visible: true }).count() > 0;
+            const start = Date.now();
             let confirmed: { id: string; name?: string } | undefined;
 
             try {
@@ -1616,8 +1617,11 @@ export const builtInSteps: Array<StepDefinition> = translateSteps([
             }
             finally {
                 const shown = await entity.getEntityReference().catch(() => NO_RECORD);
-                // Also if saving failed late, e.g. while the form was loading again. What is open after a quick create is another record, which must never be taken for the new one.
-                const record = confirmed ?? (!isQuickCreate && shown.id && shown.entityType === entityType ? shown : undefined);
+                // Also if saving failed late, e.g. while the form was loading again. But a script can have opened a record which existed before, e.g. a duplicate,
+                // and what is open after a quick create is another record too. Neither of them must ever be taken for the new one.
+                const isNew = async () => wasNew && !isQuickCreate && !!shown.id && shown.entityType === entityType
+                    && await context.xrm.WebApi.retrieveRecord(entityType, normalizeGuid(shown.id), "?$select=createdon").then(({ createdon }) => new Date(createdon as string).getTime() >= start - 2000, () => false);
+                const record = confirmed ?? (await isNew() ? shown : undefined);
 
                 const saved = wasNew && record ? { id: normalizeGuid(record.id), entityType, name: record.name ?? (shown.id && normalizeGuid(shown.id) === normalizeGuid(record.id) ? shown.name : undefined) } : undefined;
 

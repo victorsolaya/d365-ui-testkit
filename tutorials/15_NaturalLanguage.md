@@ -195,7 +195,7 @@ In tables and lists of values, quotes around the whole value are no part of it. 
 
 A quoted value is always taken literally. An unquoted `empty` clears a field, but `"empty"` writes the word.
 
-Several values in a row are a list: `"DHL", "FedEx"`.
+Several values in a row are a list: `"DHL", "FedEx"`. A text field has only one value, so there they are written and compared as they are, with their quotes. Steps "via API" always join them: `DHL, FedEx`.
 
 ## How things are found
 
@@ -296,7 +296,9 @@ A variable is written `{{name}}` and can be used inside any sentence, quoted or 
 | `{{random}}` | `{{aleatorio}}` | Six random letters and digits |
 | `{{timestamp}}` | | Milliseconds since 1970 |
 | `{{guid}}` | | A new GUID. `{{uuid}}` is the same |
-| `{{env.NAME}}` | | The environment variable `NAME` (case-sensitive) |
+| `{{env.NAME}}` | | The environment variable `NAME` (case-sensitive). The passwords, secrets and keys of the testkit are refused, as they would end up in reports |
+
+A backslash in front makes it a normal text: `Set Website to "\{{name}}"` enters `{{name}}`.
 
 `{{random}}`, `{{timestamp}}` and `{{guid}}` are sticky: they have one value for the whole scenario. That is why this works, the name is written and later checked with the same value:
 
